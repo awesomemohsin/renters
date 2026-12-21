@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
 import { getRequestActor, recordActivity } from '@/lib/activity-log'
-import { hashPasswordScrypt } from '@/lib/password'
+import { hashPasswordScrypt, verifyPasswordScrypt } from '@/lib/password'
 import { connectToDatabase } from '@/lib/mongodb'
 import { User } from '@/models/user'
 
@@ -11,7 +11,7 @@ export async function GET() {
   try {
     await connectToDatabase()
     const users = await User.find()
-      .select('-passwordHash')
+      .select('-passwordHash -totpSecret -totpPendingSecret')
       .sort({ createdAt: 1 })
       .lean()
 
@@ -49,9 +49,9 @@ export async function POST(request: Request) {
         { status: 400 },
       )
     }
-    if (password.length < 4) {
+    if (password.length < 8) {
       return NextResponse.json(
-        { error: 'Password must be at least 4 characters.' },
+        { error: 'Password must be at least 8 characters for strong security.' },
         { status: 400 },
       )
     }
@@ -105,6 +105,44 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const actor = await getRequestActor(request)
+    const body = await request.json()
+
+    // Self-service password change for any logged-in user
+    if (body.action === 'change_own_password') {
+      const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : ''
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : ''
+
+      if (!currentPassword || newPassword.length < 8) {
+        return NextResponse.json(
+          { error: 'New password must be at least 8 characters.' },
+          { status: 400 },
+        )
+      }
+
+      await connectToDatabase()
+      const selfUser = await User.findOne({ username: actor.username })
+      if (!selfUser) {
+        return NextResponse.json({ error: 'User account not found.' }, { status: 404 })
+      }
+
+      const ok = await verifyPasswordScrypt(currentPassword, selfUser.passwordHash)
+      if (!ok) {
+        return NextResponse.json({ error: 'Current password is incorrect.' }, { status: 401 })
+      }
+
+      selfUser.passwordHash = await hashPasswordScrypt(newPassword)
+      await selfUser.save()
+
+      await recordActivity(request, {
+        actor,
+        action: 'password_changed',
+        category: 'auth',
+        summary: `${selfUser.displayName} (@${selfUser.username}) changed their password`,
+      })
+
+      return NextResponse.json({ success: true })
+    }
+
     if (actor.role !== 'owner' && actor.role !== 'admin') {
       return NextResponse.json(
         { error: 'Only an owner account can modify user accounts.' },
@@ -112,7 +150,6 @@ export async function PATCH(request: Request) {
       )
     }
 
-    const body = await request.json()
     const userId = cleanString(body.userId)
     if (!mongoose.isValidObjectId(userId)) {
       return NextResponse.json({ error: 'Invalid user ID.' }, { status: 400 })
@@ -141,9 +178,9 @@ export async function PATCH(request: Request) {
       changes.push(`status=${body.status}`)
     }
     if (typeof body.password === 'string' && body.password.length > 0) {
-      if (body.password.length < 4) {
+      if (body.password.length < 8) {
         return NextResponse.json(
-          { error: 'New password must be at least 4 characters.' },
+          { error: 'New password must be at least 8 characters.' },
           { status: 400 },
         )
       }

@@ -2,6 +2,7 @@ import { connectToDatabase } from '@/lib/mongodb'
 import { LoginRateLimit } from '@/models/login-rate-limit'
 
 export const MAX_LOGIN_ATTEMPTS = 5
+export const MAX_ACCOUNT_ATTEMPTS = 8
 export const LOCKOUT_DURATION_MS = 15 * 60 * 1000 // 15 minutes
 export const ATTEMPT_WINDOW_MS = 15 * 60 * 1000 // 15 minutes
 
@@ -176,5 +177,106 @@ export async function resetLoginRateLimit(ip: string): Promise<void> {
     await LoginRateLimit.deleteOne({ ip })
   } catch (error) {
     console.error(`[RATE LIMIT] Failed to reset rate limit for IP ${ip}:`, error)
+  }
+}
+
+/**
+ * Per-username rate limiting to stop distributed brute-force attacks rotating IPs.
+ * Uses prefixed key `user:<username>` in the same LoginRateLimit collection.
+ */
+export async function checkAccountRateLimit(username: string): Promise<RateCheckResult> {
+  const clean = username.trim().toLowerCase()
+  if (!clean) return { allowed: true }
+  return checkLoginRateLimit(`user:${clean}`)
+}
+
+/**
+ * Records a failed attempt for a username with escalating lockouts:
+ * 8 attempts -> 15 min, 12+ -> 30 min, 16+ -> 60 min.
+ */
+export async function recordFailedAccountLogin(username: string): Promise<FailedLoginResult> {
+  const clean = username.trim().toLowerCase()
+  if (!clean) return { locked: false, attempts: 0 }
+
+  await connectToDatabase()
+  const key = `user:${clean}`
+  const now = new Date()
+  const windowExpiry = new Date(now.getTime() + ATTEMPT_WINDOW_MS * 2)
+
+  const existing = await LoginRateLimit.findOne({ ip: key })
+  if (
+    existing &&
+    now.getTime() - existing.firstAttemptAt.getTime() > ATTEMPT_WINDOW_MS * 4 &&
+    (!existing.lockedUntil || existing.lockedUntil.getTime() <= now.getTime())
+  ) {
+    await LoginRateLimit.deleteOne({ ip: key })
+  }
+
+  const updated = await LoginRateLimit.findOneAndUpdate(
+    { ip: key },
+    {
+      $inc: { attempts: 1 },
+      $setOnInsert: { firstAttemptAt: now },
+      $set: { expiresAt: windowExpiry },
+    },
+    { upsert: true, returnDocument: 'after' },
+  )
+
+  if (updated.attempts >= MAX_ACCOUNT_ATTEMPTS) {
+    const multiplier = updated.attempts >= 16 ? 4 : updated.attempts >= 12 ? 2 : 1
+    const durationMs = LOCKOUT_DURATION_MS * multiplier
+    const lockoutExpiry = new Date(now.getTime() + durationMs)
+
+    await LoginRateLimit.updateOne(
+      { ip: key },
+      { $set: { lockedUntil: lockoutExpiry, expiresAt: lockoutExpiry } },
+    )
+
+    return {
+      locked: true,
+      retryAfterSeconds: Math.ceil(durationMs / 1000),
+      attempts: updated.attempts,
+    }
+  }
+
+  return { locked: false, attempts: updated.attempts }
+}
+
+export async function resetAccountRateLimit(username: string): Promise<void> {
+  const clean = username.trim().toLowerCase()
+  if (!clean) return
+  try {
+    await connectToDatabase()
+    await LoginRateLimit.deleteOne({ ip: `user:${clean}` })
+  } catch (error) {
+    console.error(`[RATE LIMIT] Failed to reset account rate limit for ${clean}:`, error)
+  }
+}
+
+/**
+ * Verifies a Cloudflare Turnstile token when TURNSTILE_SECRET_KEY is configured.
+ * If TURNSTILE_SECRET_KEY is not set, returns true (graceful pass-through).
+ */
+export async function verifyTurnstileToken(token: string | undefined, ip: string): Promise<boolean> {
+  const secret = process.env.TURNSTILE_SECRET_KEY?.trim()
+  if (!secret) return true
+  if (!token || typeof token !== 'string' || !token.trim()) return false
+
+  try {
+    const formData = new URLSearchParams()
+    formData.append('secret', secret)
+    formData.append('response', token.trim())
+    if (ip && ip !== '127.0.0.1') formData.append('remoteip', ip)
+
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: formData.toString(),
+    })
+    if (!res.ok) return false
+    const data = (await res.json()) as { success?: boolean }
+    return Boolean(data.success)
+  } catch {
+    return false
   }
 }

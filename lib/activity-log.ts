@@ -7,7 +7,7 @@ export type RequestActor = {
   userId?: string
   username: string
   displayName: string
-  role: 'owner' | 'manager' | 'admin'
+  role: 'owner' | 'manager' | 'admin' | 'guest'
 }
 
 export async function getRequestActor(request: Request): Promise<RequestActor> {

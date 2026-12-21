@@ -28,6 +28,19 @@ const userSchema = new Schema(
       type: String,
       required: true,
     },
+    totpEnabled: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    totpSecret: {
+      type: String,
+      default: null,
+    },
+    totpPendingSecret: {
+      type: String,
+      default: null,
+    },
     status: {
       type: String,
       enum: ['active', 'disabled'],
