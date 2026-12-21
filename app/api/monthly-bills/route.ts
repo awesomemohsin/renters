@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+import { recordActivity } from '@/lib/activity-log'
 import { isValidBillingMonth } from '@/lib/electricity-calculations'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import {
@@ -248,25 +249,8 @@ export async function POST(request: Request) {
             ? (alloc?.finalElectricityAmount ?? 0)
             : 0
 
-          const activeWifi = wifiConfigByResidentId.get(resIdStr)
-          const defaultWifi = activeWifi
-            ? activeWifi.monthlyCharge
-            : Number((res as { wifiCharge?: number }).wifiCharge ?? 0)
-
-          let wifiCharge = Number(
-            wifiOverrides[resIdStr] !== undefined
-              ? wifiOverrides[resIdStr]
-              : defaultWifi,
-          )
-          if (!Number.isFinite(wifiCharge) || wifiCharge < 0) {
-            throw new Error('INVALID_WIFI_CHARGE')
-          }
-          wifiCharge = fromPaisa(toPaisa(wifiCharge))
-
-          if (wifiOverrides[resIdStr] !== undefined) {
-            ;(res as { wifiCharge?: number }).wifiCharge = wifiCharge
-            await res.save({ session })
-          }
+          // WiFi is managed completely separately in the standalone WiFi module (/wifi)
+          const wifiCharge = 0
 
           const rentPaymentType: 'running' | 'postpaid' =
             (res as { rentPaymentType?: string }).rentPaymentType === 'postpaid'
@@ -382,6 +366,12 @@ export async function POST(request: Request) {
     }
 
     const workspace = await getMonthlyBillingWorkspace(billingMonth)
+    await recordActivity(request, {
+      action: 'monthly_bills_generated',
+      category: 'bill',
+      summary: `Generated ${generatedCount} monthly bill(s) for ${billingMonth}`,
+      billingMonth,
+    })
     return NextResponse.json(
       { ...workspace, workspace, generatedCount, skippedCount },
       { status: 201 },

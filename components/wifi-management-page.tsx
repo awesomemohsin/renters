@@ -1,854 +1,815 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Calendar,
   CheckCircle2,
   Cpu,
-  History,
-  Laptop,
+  CreditCard,
   Pencil,
   Plus,
-  Power,
-  RotateCcw,
+  RefreshCw,
   Search,
-  Smartphone,
-  Tv,
+  Trash2,
+  Users,
   Wifi,
   X,
 } from 'lucide-react'
+import { useLanguage } from '@/components/language-provider'
 import { Button } from '@/components/ui/button'
-import { formatCurrency, formatRoomNumber } from '@/lib/utils'
-import { WIFI_DEVICE_TYPES, type WiFiDeviceType } from '@/lib/wifi-types'
+import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 
-type DeviceHistoryItem = {
-  action: string
-  timestamp: string
-  details: string
+type DeviceRef = {
+  label: string
+  macRef: string
 }
 
-type WiFiDeviceItem = {
+type WiFiSubscriberItem = {
   _id: string
-  wifiConfigurationId: string
-  residentId: string
-  deviceName: string
-  deviceType: WiFiDeviceType
-  macAddress: string
-  registrationDate: string
-  deactivatedDate?: string | null
-  status: 'active' | 'inactive'
-  notes?: string
-  history?: DeviceHistoryItem[]
-}
-
-type WiFiConfigHistoryItem = {
-  monthlyCharge: number
-  effectiveDate: string
-  changedAt: string
-  notes?: string
-}
-
-type WiFiConfigurationItem = {
-  _id: string
-  residentId: string
-  roomId: string
-  wifiName: string
-  monthlyCharge: number
-  startDate: string
-  endDate?: string | null
-  status: 'active' | 'inactive'
-  notes?: string
-  chargeHistory?: WiFiConfigHistoryItem[]
-}
-
-type WiFiTableRow = {
-  residentId: string
-  residentName: string
-  residentPhone: string
-  residentStatus: 'active' | 'inactive'
-  roomId: string
   roomNumber: number
   floor: number
-  hasConfiguration: boolean
-  configurationId: string | null
-  wifiName: string
+  personName: string
+  phone: string
   monthlyCharge: number
-  configuredCharge: number
-  startDate: string
-  endDate?: string | null
+  deviceCount: number
+  devices: DeviceRef[]
   status: 'active' | 'inactive'
   notes: string
-  activeDeviceCount: number
-  totalDeviceCount: number
-  devices: WiFiDeviceItem[]
-  configurationHistory: WiFiConfigurationItem[]
-  outstandingWiFi: number
+  paidForMonth: number
+  dueForMonth: number
+  paymentStatus: 'paid' | 'partial' | 'unpaid'
 }
 
-type WorkspaceSummary = {
-  totalResidentsUsingWiFi: number
-  totalRegisteredDevices: number
-  activeRegisteredDevices: number
-  activeWiFiConnections: number
-  totalMonthlyWiFiCharges: number
-  outstandingWiFiAmount: number
-}
-
-function getDeviceIcon(type: WiFiDeviceType) {
-  switch (type) {
-    case 'Mobile':
-      return <Smartphone className="size-3.5 text-slate-500" />
-    case 'Laptop':
-      return <Laptop className="size-3.5 text-slate-500" />
-    case 'Desktop':
-      return <Cpu className="size-3.5 text-slate-500" />
-    case 'Smart TV':
-      return <Tv className="size-3.5 text-slate-500" />
-    case 'Router':
-      return <Wifi className="size-3.5 text-slate-500" />
-    default:
-      return <Cpu className="size-3.5 text-slate-500" />
+type WiFiWorkspaceResponse = {
+  month: string
+  summary: {
+    totalActiveUsers: number
+    totalDevices: number
+    totalMonthlyBilled: number
+    totalCollected: number
+    totalDue: number
   }
+  subscribers: WiFiSubscriberItem[]
 }
+
+const ALL_ROOMS = Array.from({ length: 26 }, (_, i) => i + 1)
 
 export function WiFiManagementPage() {
-  const [rows, setRows] = useState<WiFiTableRow[]>([])
-  const [summary, setSummary] = useState<WorkspaceSummary>({
-    totalResidentsUsingWiFi: 0,
-    totalRegisteredDevices: 0,
-    activeRegisteredDevices: 0,
-    activeWiFiConnections: 0,
-    totalMonthlyWiFiCharges: 0,
-    outstandingWiFiAmount: 0,
-  })
+  const { lang } = useLanguage()
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [data, setData] = useState<WiFiWorkspaceResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
   // Filters
+  const [floorFilter, setFloorFilter] = useState(0)
+  const [statusFilter, setStatusFilter] = useState<'all' | 'due' | 'paid'>('all')
   const [search, setSearch] = useState('')
-  const [floorFilter, setFloorFilter] = useState('0')
-  const [statusFilter, setStatusFilter] = useState('all')
 
-  // Configuration Modal State
-  const [configModalRow, setConfigModalRow] = useState<WiFiTableRow | null>(null)
-  const [configForm, setConfigForm] = useState({
-    wifiName: '',
-    monthlyCharge: '0',
-    startDate: '',
-    status: 'active' as 'active' | 'inactive',
-    notes: '',
-  })
-  const [savingConfig, setSavingConfig] = useState(false)
-  const [configError, setConfigError] = useState('')
+  // Add / Edit WiFi User Modal
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [roomNumber, setRoomNumber] = useState('1')
+  const [personName, setPersonName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [monthlyCharge, setMonthlyCharge] = useState('')
+  const [deviceCount, setDeviceCount] = useState('1')
+  const [devices, setDevices] = useState<DeviceRef[]>([{ label: 'Device 1', macRef: '' }])
+  const [userStatus, setUserStatus] = useState<'active' | 'inactive'>('active')
+  const [notes, setNotes] = useState('')
+  const [savingUser, setSavingUser] = useState(false)
+  const [formError, setFormError] = useState('')
 
-  // Device Management Modal State
-  const [deviceModalRow, setDeviceModalRow] = useState<WiFiTableRow | null>(null)
-  const [deviceList, setDeviceList] = useState<WiFiDeviceItem[]>([])
-  const [loadingDevices, setLoadingDevices] = useState(false)
-  const [deviceError, setDeviceError] = useState('')
+  // Standalone WiFi Bill Collection Modal (per card)
+  const [payTarget, setPayTarget] = useState<WiFiSubscriberItem | null>(null)
+  const [payAmount, setPayAmount] = useState('')
+  const [payMethod, setPayMethod] = useState<'Cash' | 'bKash' | 'Nagad' | 'Bank'>('Cash')
+  const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [payNotes, setPayNotes] = useState('')
+  const [savingPay, setSavingPay] = useState(false)
+  const [payError, setPayError] = useState('')
 
-  // Add Device Form
-  const [newDeviceName, setNewDeviceName] = useState('')
-  const [newDeviceType, setNewDeviceType] = useState<WiFiDeviceType>('Mobile')
-  const [newDeviceMac, setNewDeviceMac] = useState('')
-  const [newDeviceRegDate, setNewDeviceRegDate] = useState(() => new Date().toISOString().slice(0, 10))
-  const [newDeviceNotes, setNewDeviceNotes] = useState('')
-  const [savingNewDevice, setSavingNewDevice] = useState(false)
+  // Fast Top Quick Collect WiFi Bill Modal (room/user chips like Dashboard)
+  const [quickCollectOpen, setQuickCollectOpen] = useState(false)
+  const [qcFloor, setQcFloor] = useState(0)
+  const [qcDueOnly, setQcDueOnly] = useState(true)
+  const [qcSelectedId, setQcSelectedId] = useState('')
+  const [qcAmount, setQcAmount] = useState('')
+  const [qcMethod, setQcMethod] = useState<'Cash' | 'bKash' | 'Nagad' | 'Bank'>('Cash')
+  const [qcDate, setQcDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [qcNotes, setQcNotes] = useState('')
+  const [qcSaving, setQcSaving] = useState(false)
+  const [qcError, setQcError] = useState('')
+  const qcAmountRef = useRef<HTMLInputElement>(null)
 
-  // Edit Device State
-  const [editingDevice, setEditingDevice] = useState<WiFiDeviceItem | null>(null)
-  const [editDeviceName, setEditDeviceName] = useState('')
-  const [editDeviceType, setEditDeviceType] = useState<WiFiDeviceType>('Mobile')
-  const [editDeviceMac, setEditDeviceMac] = useState('')
-  const [editDeviceRegDate, setEditDeviceRegDate] = useState('')
-  const [editDeviceNotes, setEditDeviceNotes] = useState('')
-  const [savingEditDevice, setSavingEditDevice] = useState(false)
+  const openQuickCollectModal = () => {
+    const subs = (data?.subscribers ?? []).filter((s) => s.status === 'active')
+    const dueSubs = subs.filter((s) => s.dueForMonth > 0)
+    const initialList = dueSubs.length > 0 ? dueSubs : subs
+    setQcFloor(0)
+    setQcDueOnly(dueSubs.length > 0)
+    setQcSelectedId(initialList[0]?._id ?? '')
+    setQcAmount('') // Always blank for easy partial payments
+    setQcMethod('Cash')
+    setQcDate(new Date().toISOString().slice(0, 10))
+    setQcNotes('')
+    setQcError('')
+    setQuickCollectOpen(true)
+    if (initialList[0]) {
+      setTimeout(() => qcAmountRef.current?.focus(), 80)
+    }
+  }
 
-  // History Drawer State
-  const [historyDevice, setHistoryDevice] = useState<WiFiDeviceItem | null>(null)
+  const selectQcSubscriber = (sub: WiFiSubscriberItem) => {
+    setQcSelectedId(sub._id)
+    setQcAmount('')
+    setQcError('')
+    setTimeout(() => qcAmountRef.current?.focus(), 60)
+  }
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const handleQuickCollectSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const target = (data?.subscribers ?? []).find((s) => s._id === qcSelectedId)
+    if (!target) return
+    const amt = Number(qcAmount)
+    if (!qcAmount || Number.isNaN(amt) || amt <= 0) {
+      setQcError(lang === 'bn' ? 'সঠিক টাকার পরিমাণ লিখুন।' : 'Enter a valid amount.')
+      return
+    }
+    setQcSaving(true)
+    setQcError('')
     try {
-      const response = await fetch('/api/wifi')
-      const data = await response.json()
-      if (!response.ok) {
-        setError(data.error ?? 'Failed to load WiFi records.')
+      const res = await fetch('/api/wifi/subscribers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'collect_payment',
+          id: target._id,
+          billingMonth: selectedMonth,
+          amount: amt,
+          method: qcMethod,
+          paidDate: qcDate,
+          notes: qcNotes.trim(),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setQcError(json.error || 'Failed to record WiFi payment.')
       } else {
-        setRows(data.rows ?? [])
-        setSummary(data.summary ?? {
-          totalResidentsUsingWiFi: 0,
-          totalRegisteredDevices: 0,
-          activeRegisteredDevices: 0,
-          activeWiFiConnections: 0,
-          totalMonthlyWiFiCharges: 0,
-          outstandingWiFiAmount: 0,
-        })
+        setNotice(
+          lang === 'bn'
+            ? `${target.personName} (রুম ${formatRoomNumber(target.roomNumber)})-এর ৳${amt.toLocaleString()} ওয়াইফাই বিল জমা হয়েছে!`
+            : `Collected ৳${amt.toLocaleString()} WiFi bill from ${target.personName}!`,
+        )
+        setQuickCollectOpen(false)
+        await loadData(selectedMonth)
+      }
+    } finally {
+      setQcSaving(false)
+    }
+  }
+
+  const loadData = useCallback(async (month = selectedMonth) => {
+    try {
+      setLoading(true)
+      setError('')
+      const res = await fetch(`/api/wifi/subscribers?month=${encodeURIComponent(month)}`)
+      const json = await res.json()
+      if (!res.ok) {
+        setError(json.error || 'Unable to load WiFi records.')
+      } else {
+        setData(json)
       }
     } catch {
       setError('Unable to load WiFi records.')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [selectedMonth])
 
   useEffect(() => {
-    loadData()
-  }, [loadData])
+    loadData(selectedMonth)
+  }, [selectedMonth, loadData])
 
-  // Filtered rows
-  const filteredRows = useMemo(() => {
+  const syncDeviceCount = (countStr: string) => {
+    setDeviceCount(countStr)
+    const count = Math.max(1, Math.min(10, Math.floor(Number(countStr) || 1)))
+    setDevices((prev) => {
+      const next: DeviceRef[] = []
+      for (let i = 0; i < count; i++) {
+        next.push(prev[i] ?? { label: `Device ${i + 1}`, macRef: '' })
+      }
+      return next
+    })
+  }
+
+  const openAddModal = () => {
+    setEditingId(null)
+    setRoomNumber('1')
+    setPersonName('')
+    setPhone('')
+    setMonthlyCharge('')
+    setDeviceCount('1')
+    setDevices([{ label: 'Device 1', macRef: '' }])
+    setUserStatus('active')
+    setNotes('')
+    setFormError('')
+    setFormOpen(true)
+  }
+
+  const openEditModal = (sub: WiFiSubscriberItem) => {
+    setEditingId(sub._id)
+    setRoomNumber(String(sub.roomNumber))
+    setPersonName(sub.personName)
+    setPhone(sub.phone || '')
+    setMonthlyCharge(String(sub.monthlyCharge))
+    const cnt = Math.max(1, sub.deviceCount || 1)
+    setDeviceCount(String(cnt))
+    const list: DeviceRef[] = []
+    for (let i = 0; i < cnt; i++) {
+      list.push(sub.devices[i] ?? { label: `Device ${i + 1}`, macRef: '' })
+    }
+    setDevices(list)
+    setUserStatus(sub.status)
+    setNotes(sub.notes || '')
+    setFormError('')
+    setFormOpen(true)
+  }
+
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setFormError('')
+    setSavingUser(true)
+    try {
+      const res = await fetch('/api/wifi/subscribers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: editingId ? 'update' : 'add',
+          id: editingId ?? undefined,
+          roomNumber: Number(roomNumber),
+          personName: personName.trim(),
+          phone: phone.trim(),
+          monthlyCharge: Number(monthlyCharge || 0),
+          deviceCount: Number(deviceCount || 1),
+          devices,
+          status: userStatus,
+          notes: notes.trim(),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setFormError(json.error || 'Failed to save WiFi user.')
+      } else {
+        setFormOpen(false)
+        setNotice(
+          editingId
+            ? lang === 'bn'
+              ? 'ওয়াইফাই তথ্য আপডেট হয়েছে।'
+              : 'WiFi user updated.'
+            : lang === 'bn'
+              ? 'নতুন ওয়াইফাই ইউজার যোগ হয়েছে!'
+              : 'New WiFi user added!',
+        )
+        await loadData(selectedMonth)
+      }
+    } finally {
+      setSavingUser(false)
+    }
+  }
+
+  const handleDeleteUser = async (sub: WiFiSubscriberItem) => {
+    const ok = window.confirm(
+      lang === 'bn'
+        ? `${sub.personName} (রুম ${formatRoomNumber(sub.roomNumber)}) কে ওয়াইফাই তালিকা থেকে মুছে ফেলবেন?`
+        : `Remove ${sub.personName} (Room ${formatRoomNumber(sub.roomNumber)}) from WiFi list?`,
+    )
+    if (!ok) return
+    const res = await fetch('/api/wifi/subscribers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete', id: sub._id }),
+    })
+    if (res.ok) {
+      await loadData(selectedMonth)
+    }
+  }
+
+  const openPayModal = (sub: WiFiSubscriberItem) => {
+    setPayTarget(sub)
+    setPayAmount('') // Always blank so partial payments are effortless
+    setPayMethod('Cash')
+    setPayDate(new Date().toISOString().slice(0, 10))
+    setPayNotes('')
+    setPayError('')
+  }
+
+  const handleCollectPayment = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!payTarget) return
+    const amt = Number(payAmount)
+    if (!payAmount || Number.isNaN(amt) || amt <= 0) {
+      setPayError(lang === 'bn' ? 'সঠিক টাকার পরিমাণ লিখুন।' : 'Enter a valid amount.')
+      return
+    }
+    setSavingPay(true)
+    setPayError('')
+    try {
+      const res = await fetch('/api/wifi/subscribers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'collect_payment',
+          id: payTarget._id,
+          billingMonth: selectedMonth,
+          amount: amt,
+          method: payMethod,
+          paidDate: payDate,
+          notes: payNotes.trim(),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setPayError(json.error || 'Failed to record WiFi payment.')
+      } else {
+        setPayTarget(null)
+        setNotice(
+          lang === 'bn'
+            ? `${payTarget.personName}-এর ৳${amt.toLocaleString()} ওয়াইফাই বিল জমা হয়েছে!`
+            : `Collected ৳${amt.toLocaleString()} WiFi bill from ${payTarget.personName}!`,
+        )
+        await loadData(selectedMonth)
+      }
+    } finally {
+      setSavingPay(false)
+    }
+  }
+
+  const filtered = useMemo(() => {
+    const list = data?.subscribers ?? []
     const q = search.trim().toLowerCase()
-    const floorNum = Number(floorFilter || 0)
-
-    return rows.filter((row) => {
-      if (floorNum && row.floor !== floorNum) return false
-      if (statusFilter !== 'all' && row.status !== statusFilter) return false
-      if (q) {
-        const roomStr = formatRoomNumber(row.roomNumber).toLowerCase()
-        const matchName = row.residentName.toLowerCase().includes(q)
-        const matchRoom =
-          roomStr.includes(q) || `room ${roomStr}`.includes(q) || String(row.roomNumber).includes(q)
-        const matchMac = row.devices.some((d) => d.macAddress.toLowerCase().includes(q))
-        const matchSsid = row.wifiName.toLowerCase().includes(q)
-        if (!matchName && !matchRoom && !matchMac && !matchSsid) return false
-      }
-      return true
+    return list.filter((sub) => {
+      if (floorFilter !== 0 && sub.floor !== floorFilter) return false
+      if (statusFilter === 'due' && sub.dueForMonth <= 0) return false
+      if (statusFilter === 'paid' && sub.dueForMonth > 0) return false
+      if (!q) return true
+      const macs = sub.devices.map((d) => d.macRef.toLowerCase()).join(' ')
+      return (
+        sub.personName.toLowerCase().includes(q) ||
+        sub.phone.includes(q) ||
+        `room ${sub.roomNumber} ${formatRoomNumber(sub.roomNumber)}`.includes(q) ||
+        macs.includes(q)
+      )
     })
-  }, [rows, search, floorFilter, statusFilter])
+  }, [data, floorFilter, statusFilter, search])
 
-  // Open Configuration Modal
-  const openConfigModal = (row: WiFiTableRow) => {
-    setConfigModalRow(row)
-    setConfigError('')
-    setConfigForm({
-      wifiName: row.wifiName === 'Not configured' ? `Room-${formatRoomNumber(row.roomNumber)}-WiFi` : row.wifiName,
-      monthlyCharge: String(row.hasConfiguration ? row.configuredCharge : row.monthlyCharge || 500),
-      startDate: row.startDate || new Date().toISOString().slice(0, 10),
-      status: row.status === 'inactive' && row.hasConfiguration ? 'inactive' : 'active',
-      notes: row.notes || '',
-    })
-  }
-
-  // Save Configuration
-  const handleSaveConfig = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!configModalRow) return
-    setSavingConfig(true)
-    setConfigError('')
-
-    try {
-      const response = await fetch('/api/wifi', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          residentId: configModalRow.residentId,
-          wifiName: configForm.wifiName,
-          monthlyCharge: Number(configForm.monthlyCharge),
-          startDate: configForm.startDate,
-          status: configForm.status,
-          notes: configForm.notes,
-        }),
-      })
-      const data = await response.json()
-      if (!response.ok) {
-        setConfigError(data.error ?? 'Failed to save WiFi configuration.')
-      } else {
-        setConfigModalRow(null)
-        setNotice(`WiFi configuration saved for ${configModalRow.residentName}.`)
-        await loadData()
-      }
-    } catch {
-      setConfigError('Network error while saving WiFi configuration.')
-    } finally {
-      setSavingConfig(false)
-    }
-  }
-
-  // Open Device Modal
-  const openDeviceModal = (row: WiFiTableRow) => {
-    setDeviceModalRow(row)
-    setDeviceError('')
-    setNewDeviceName('')
-    setNewDeviceType('Mobile')
-    setNewDeviceMac('')
-    setNewDeviceRegDate(new Date().toISOString().slice(0, 10))
-    setNewDeviceNotes('')
-    setEditingDevice(null)
-    setHistoryDevice(null)
-    loadDevicesForResident(row.residentId)
-  }
-
-  const loadDevicesForResident = async (residentId: string) => {
-    setLoadingDevices(true)
-    try {
-      const res = await fetch(`/api/wifi/devices?residentId=${encodeURIComponent(residentId)}`)
-      const data = await res.json()
-      if (res.ok) {
-        setDeviceList(data.devices ?? [])
-      }
-    } catch {
-      // ignore
-    } finally {
-      setLoadingDevices(false)
-    }
-  }
-
-  // Add Device
-  const handleAddDevice = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!deviceModalRow) return
-    setSavingNewDevice(true)
-    setDeviceError('')
-
-    try {
-      const response = await fetch('/api/wifi/devices', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          residentId: deviceModalRow.residentId,
-          deviceName: newDeviceName,
-          deviceType: newDeviceType,
-          macAddress: newDeviceMac,
-          registrationDate: newDeviceRegDate,
-          status: 'active',
-          notes: newDeviceNotes,
-        }),
-      })
-      const data = await response.json()
-      if (!response.ok) {
-        setDeviceError(data.error ?? 'Failed to register device.')
-      } else {
-        setNewDeviceName('')
-        setNewDeviceMac('')
-        setNewDeviceNotes('')
-        setNotice(`Device registered successfully.`)
-        await loadDevicesForResident(deviceModalRow.residentId)
-        await loadData()
-      }
-    } catch {
-      setDeviceError('Network error while registering device.')
-    } finally {
-      setSavingNewDevice(false)
-    }
-  }
-
-  // Toggle Device Status (Deactivate / Reactivate)
-  const handleToggleDeviceStatus = async (device: WiFiDeviceItem) => {
-    if (!deviceModalRow) return
-    setDeviceError('')
-    const nextStatus = device.status === 'active' ? 'inactive' : 'active'
-    try {
-      const res = await fetch(`/api/wifi/devices/${device._id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: nextStatus === 'active' ? 'reactivate' : 'deactivate',
-        }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setDeviceError(data.error ?? 'Failed to update device status.')
-      } else {
-        await loadDevicesForResident(deviceModalRow.residentId)
-        await loadData()
-      }
-    } catch {
-      setDeviceError('Network error while updating device status.')
-    }
-  }
-
-  // Start Edit Device
-  const startEditDevice = (device: WiFiDeviceItem) => {
-    setEditingDevice(device)
-    setEditDeviceName(device.deviceName)
-    setEditDeviceType(device.deviceType)
-    setEditDeviceMac(device.macAddress)
-    setEditDeviceRegDate(device.registrationDate)
-    setEditDeviceNotes(device.notes ?? '')
-    setDeviceError('')
-  }
-
-  // Save Edit Device
-  const handleSaveEditDevice = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!editingDevice || !deviceModalRow) return
-    setSavingEditDevice(true)
-    setDeviceError('')
-
-    try {
-      const res = await fetch(`/api/wifi/devices/${editingDevice._id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          deviceName: editDeviceName,
-          deviceType: editDeviceType,
-          macAddress: editDeviceMac,
-          registrationDate: editDeviceRegDate,
-          notes: editDeviceNotes,
-        }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setDeviceError(data.error ?? 'Failed to update device.')
-      } else {
-        setEditingDevice(null)
-        await loadDevicesForResident(deviceModalRow.residentId)
-        await loadData()
-      }
-    } catch {
-      setDeviceError('Network error while updating device.')
-    } finally {
-      setSavingEditDevice(false)
-    }
+  const summary = data?.summary ?? {
+    totalActiveUsers: 0,
+    totalDevices: 0,
+    totalMonthlyBilled: 0,
+    totalCollected: 0,
+    totalDue: 0,
   }
 
   return (
-    <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-      {/* Header */}
-      <div className="flex flex-col justify-between gap-2 lg:flex-row lg:items-end">
+    <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8">
+      {/* Header + Month Picker + Add WiFi User Button */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <div>
-          <div className="hidden sm:inline-flex mb-2 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
-            <Wifi aria-hidden="true" className="size-3 text-slate-700" />
-            WiFi & Device Registry
-          </div>
-          <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
-            WiFi Management
+          <h2 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-sky-700 via-indigo-700 to-violet-700 bg-clip-text text-transparent">
+            {lang === 'bn' ? 'ওয়াইফাই ও ডিভাইস' : 'WiFi & Devices'}
           </h2>
-          <p className="hidden sm:block mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
-            Maintain resident WiFi profiles, track registered devices and MAC addresses with building-wide uniqueness,
-            and manage per-resident monthly WiFi charges that integrate into monthly bills.
+          <p className="hidden sm:block text-xs sm:text-sm text-slate-500 mt-0.5">
+            {lang === 'bn'
+              ? 'রুম অনুযায়ী ওয়াইফাই ইউজার, ডিভাইস, MAC রেফারেন্স ও মাসিক বিল পরিচালনা করুন।'
+              : 'Manage WiFi users by room, device counts, MAC references, and monthly bills.'}
           </p>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1 rounded-xl border border-sky-200 bg-white px-2 py-1 shadow-2xs">
+            <Calendar className="size-3.5 text-sky-600 shrink-0" />
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => e.target.value && setSelectedMonth(e.target.value)}
+              className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none"
+            />
+          </div>
+          <Button size="sm" onClick={openAddModal} className="h-8 sm:h-9 px-3 text-xs sm:text-sm">
+            <Plus className="size-3.5" />
+            {lang === 'bn' ? 'ইউজার যোগ করুন' : 'Add WiFi User'}
+          </Button>
+          <button
+            type="button"
+            onClick={() => loadData(selectedMonth)}
+            aria-label="Refresh WiFi"
+            className="flex size-8 sm:size-9 items-center justify-center rounded-xl border border-sky-200 bg-white text-sky-600 hover:bg-sky-50 shrink-0"
+          >
+            <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
       </div>
 
       {notice && (
-        <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+        <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="size-3.5" /> {notice}
           </span>
           <button type="button" onClick={() => setNotice('')} className="text-emerald-700 hover:text-emerald-950">
-            Dismiss
+            <X className="size-3.5" />
           </button>
         </div>
       )}
 
       {error && (
-        <div className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+        <div className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
           {error}
         </div>
       )}
 
-      {/* Compact Colorful Summary Cards (3 + 2 on mobile, 5 in 1 row on desktop) */}
-      <section aria-label="WiFi summary" className="mt-2.5 sm:mt-6 space-y-2 lg:space-y-0 lg:grid lg:grid-cols-5 lg:gap-3.5">
-        <div className="grid grid-cols-3 gap-2 lg:contents">
-          <article className="rounded-2xl border border-sky-200/80 bg-gradient-to-br from-white to-sky-50/60 p-2.5 sm:p-4 shadow-2xs">
-            <p className="text-[11px] sm:text-xs font-semibold text-sky-800/80">Users</p>
-            <p className="mt-0.5 sm:mt-1.5 text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">
-              {summary.totalResidentsUsingWiFi}
-            </p>
-            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500">Active connections</p>
-          </article>
+      {/* Fast 1-Tap Quick Actions for WiFi */}
+      <section aria-label="Quick WiFi actions" className="mt-2.5 grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={openQuickCollectModal}
+          className="flex items-center justify-center gap-2 rounded-2xl border border-sky-200/90 bg-gradient-to-br from-sky-50 via-white to-indigo-50 px-3 py-2.5 shadow-2xs transition-all hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99]"
+        >
+          <span className="flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm shadow-sky-500/25">
+            <CreditCard className="size-4" />
+          </span>
+          <span className="text-left min-w-0">
+            <span className="block text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+              {lang === 'bn' ? 'ওয়াইফাই বিল নিন' : 'Collect WiFi Bill'}
+            </span>
+            <span className="block text-[10px] sm:text-xs font-medium text-sky-700/80 truncate">
+              {lang === 'bn' ? `বকেয়া: ${formatCurrency(summary.totalDue)}` : `Due: ${formatCurrency(summary.totalDue)}`}
+            </span>
+          </span>
+        </button>
 
-          <article className="rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/60 p-2.5 sm:p-4 shadow-2xs">
-            <p className="text-[11px] sm:text-xs font-semibold text-indigo-800/80">Devices</p>
-            <p className="mt-0.5 sm:mt-1.5 text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">
-              {summary.totalRegisteredDevices}
-            </p>
-            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500">
-              {summary.activeRegisteredDevices} active
-            </p>
-          </article>
+        <button
+          type="button"
+          onClick={openAddModal}
+          className="flex items-center justify-center gap-2 rounded-2xl border border-emerald-200/90 bg-gradient-to-br from-emerald-50 via-white to-teal-50 px-3 py-2.5 shadow-2xs transition-all hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99]"
+        >
+          <span className="flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm shadow-emerald-500/25">
+            <Plus className="size-4" />
+          </span>
+          <span className="text-left min-w-0">
+            <span className="block text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+              {lang === 'bn' ? 'ইউজার যোগ করুন' : 'Add WiFi User'}
+            </span>
+            <span className="block text-[10px] sm:text-xs font-medium text-emerald-700/80 truncate">
+              {summary.totalActiveUsers} {lang === 'bn' ? 'জন সক্রিয়' : 'active'}
+            </span>
+          </span>
+        </button>
+      </section>
 
-          <article className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 p-2.5 sm:p-4 shadow-2xs">
-            <p className="text-[11px] sm:text-xs font-semibold text-emerald-800/80">Active</p>
-            <p className="mt-0.5 sm:mt-1.5 text-base sm:text-2xl font-extrabold tracking-tight text-emerald-700">
-              {summary.activeWiFiConnections}
+      {/* Colorful 2x2 KPI Strip */}
+      <section className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3.5">
+        <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-sky-200/80 bg-gradient-to-br from-white to-sky-50/70 px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex size-8 items-center justify-center rounded-xl bg-sky-100 text-sky-700 shrink-0 sm:mb-1.5">
+            <Users className="size-4" />
+          </div>
+          <div>
+            <p className="text-[11px] sm:text-xs font-semibold text-sky-800/80">
+              {lang === 'bn' ? 'ওয়াইফাই ইউজার' : 'WiFi Users'}
             </p>
-            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500">Active profiles</p>
-          </article>
+            <p className="text-base sm:text-2xl font-extrabold text-slate-900">{summary.totalActiveUsers}</p>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 lg:contents">
-          <article className="flex items-center justify-between sm:block rounded-2xl border border-violet-200/80 bg-gradient-to-br from-white to-violet-50/60 px-3 py-2 sm:p-4 shadow-2xs">
-            <p className="text-xs font-semibold text-violet-800/80">Monthly Total</p>
-            <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">
-              {formatCurrency(summary.totalMonthlyWiFiCharges)}
+        <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/70 px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex size-8 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 shrink-0 sm:mb-1.5">
+            <Cpu className="size-4" />
+          </div>
+          <div>
+            <p className="text-[11px] sm:text-xs font-semibold text-indigo-800/80">
+              {lang === 'bn' ? 'মোট ডিভাইস' : 'Total Devices'}
             </p>
-            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500">Monthly recurring</p>
-          </article>
+            <p className="text-base sm:text-2xl font-extrabold text-slate-900">{summary.totalDevices}</p>
+          </div>
+        </div>
 
-          <article className="flex items-center justify-between sm:block rounded-2xl border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/60 px-3 py-2 sm:p-4 shadow-2xs">
-            <p className="text-xs font-semibold text-rose-800/80">WiFi Due</p>
-            <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-rose-600">
-              {formatCurrency(summary.outstandingWiFiAmount)}
+        <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/70 px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex size-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 shrink-0 sm:mb-1.5">
+            <CheckCircle2 className="size-4" />
+          </div>
+          <div>
+            <p className="text-[11px] sm:text-xs font-semibold text-emerald-800/80">
+              {lang === 'bn' ? 'ওয়াইফাই আদায়' : 'Collected'}
             </p>
-            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500">Unpaid dues</p>
-          </article>
+            <p className="text-base sm:text-2xl font-extrabold text-emerald-700">
+              {formatCurrency(summary.totalCollected)}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/70 px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex size-8 items-center justify-center rounded-xl bg-rose-100 text-rose-600 shrink-0 sm:mb-1.5">
+            <Wifi className="size-4" />
+          </div>
+          <div>
+            <p className="text-[11px] sm:text-xs font-semibold text-rose-800/80">
+              {lang === 'bn' ? 'ওয়াইফাই বকেয়া' : 'WiFi Due'}
+            </p>
+            <p className="text-base sm:text-2xl font-extrabold text-rose-600">
+              {formatCurrency(summary.totalDue)}
+            </p>
+          </div>
         </div>
       </section>
 
-      {/* Search and Filters in 1 Row on Mobile */}
-      <div className="mt-2.5 sm:mt-5 flex items-center gap-1.5 sm:gap-2.5">
-        <label className="relative flex-1 min-w-0">
-          <Search aria-hidden="true" className="absolute left-2.5 top-2 sm:top-2.5 size-3.5 sm:size-4 text-slate-400" />
-          <input
-            aria-label="Search WiFi records"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search room, name, MAC..."
-            className="h-8 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-7 sm:pl-9 pr-2 text-[11px] sm:text-sm outline-none focus:border-slate-400"
-          />
-        </label>
-        <select
-          aria-label="Filter WiFi by floor"
-          value={floorFilter}
-          onChange={(e) => setFloorFilter(e.target.value)}
-          className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
-        >
-          <option value="0">Floors</option>
-          {[1, 2, 3, 4, 5].map((f) => (
-            <option key={f} value={f}>
-              F{f}
-            </option>
+      {/* Zero-Scroll Floor Pills + Search */}
+      <div className="mt-3 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:justify-between gap-2">
+        <div className="grid grid-cols-6 sm:flex gap-1 sm:gap-1.5">
+          {[0, 1, 2, 3, 4, 5].map((fl) => (
+            <button
+              key={fl}
+              type="button"
+              onClick={() => setFloorFilter(fl)}
+              className={`rounded-full px-1 py-1 sm:px-3 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-center whitespace-nowrap transition ${
+                floorFilter === fl
+                  ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-xs'
+                  : 'bg-white border border-sky-100 text-slate-600 hover:bg-sky-50'
+              }`}
+            >
+              {fl === 0 ? (lang === 'bn' ? 'সব' : 'All') : lang === 'bn' ? `${fl} তলা` : `F${fl}`}
+            </button>
           ))}
-        </select>
-        <select
-          aria-label="Filter WiFi by connection status"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
-        >
-          <option value="all">All</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-          <option value="has_due">Has Due</option>
-        </select>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-sky-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={lang === 'bn' ? 'রুম, নাম বা MAC (fc-ed)...' : 'Room, name, or MAC (fc-ed)...'}
+              className="h-8 w-full rounded-full border border-sky-100 bg-white pl-7 pr-3 text-xs focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+            className="h-8 rounded-full border border-sky-100 bg-white px-2.5 text-xs font-semibold text-slate-700 shrink-0"
+          >
+            <option value="all">{lang === 'bn' ? 'সব' : 'All'}</option>
+            <option value="due">{lang === 'bn' ? 'বাকি' : 'Due'}</option>
+            <option value="paid">{lang === 'bn' ? 'পরিশোধিত' : 'Paid'}</option>
+          </select>
+        </div>
       </div>
 
-      {/* Mobile & Tablet Card View (No Side-Scrolling!) */}
-      <div className="mt-4 space-y-3 lg:hidden">
-        {filteredRows.map((row) => (
+      {/* WiFi Subscriber Cards Grid (Zero Side-Scrolling) */}
+      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
+        {filtered.map((sub) => (
           <article
-            key={row.residentId}
-            className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs transition hover:border-slate-300"
+            key={sub._id}
+            className={`rounded-2xl border p-3 sm:p-4 shadow-2xs transition hover:shadow-md ${
+              sub.dueForMonth > 0
+                ? 'border-rose-200/80 bg-gradient-to-b from-white to-rose-50/25'
+                : 'border-sky-200/80 bg-gradient-to-b from-white to-sky-50/25'
+            }`}
           >
-            {/* Header: Room + Resident + Status */}
-            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+            <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-slate-950 text-sm">
-                    Room {formatRoomNumber(row.roomNumber)}
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 px-2 py-0.5 text-xs font-extrabold text-white">
+                    {lang === 'bn' ? `রুম ${formatRoomNumber(sub.roomNumber)}` : `Room ${formatRoomNumber(sub.roomNumber)}`}
                   </span>
-                  <span className="text-[11px] font-medium text-slate-400">
-                    Floor {row.floor}
-                  </span>
+                  <span className="text-[11px] font-semibold text-slate-400">F{sub.floor}</span>
                 </div>
-                <Link
-                  href={`/residents/${row.residentId}`}
-                  className="font-medium text-xs text-slate-800 hover:underline mt-0.5 block"
-                >
-                  {row.residentName}
-                </Link>
-                <p className="text-[10px] text-slate-400">{row.residentPhone}</p>
+                <h3 className="mt-1 text-sm font-bold text-slate-900">{sub.personName}</h3>
+                {sub.phone && <p className="text-[11px] font-mono text-slate-400">{sub.phone}</p>}
               </div>
+
               <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium shrink-0 ${
-                  row.status === 'active'
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    : 'border-slate-200 bg-slate-50 text-slate-600'
+                className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold border shrink-0 ${
+                  sub.paymentStatus === 'paid'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : sub.paymentStatus === 'partial'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-rose-50 text-rose-700 border-rose-200'
                 }`}
               >
-                {row.status === 'active' ? 'Active' : 'Inactive'}
+                {sub.paymentStatus === 'paid'
+                  ? lang === 'bn'
+                    ? 'পরিশোধিত'
+                    : 'Paid'
+                  : `${lang === 'bn' ? 'বাকি' : 'Due'} ${formatCurrency(sub.dueForMonth)}`}
               </span>
             </div>
 
-            {/* WiFi Details Row */}
-            <div className="grid grid-cols-3 gap-1.5 py-2.5 text-center border-b border-slate-100 bg-slate-50/60 rounded-xl my-2 px-1">
-              <div>
-                <p className="text-[10px] text-slate-400">WiFi SSID</p>
-                <p className="text-xs font-semibold text-slate-800 mt-0.5 truncate px-1">
-                  {row.wifiName === 'Not configured' ? 'None' : row.wifiName}
-                </p>
+            {/* Devices & Optional MAC References */}
+            <div className="mt-2.5 rounded-xl bg-slate-50/80 border border-slate-100 p-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-slate-600 flex items-center gap-1">
+                  <Cpu className="size-3 text-sky-500" />
+                  {sub.deviceCount} {lang === 'bn' ? 'টি ডিভাইস' : sub.deviceCount === 1 ? 'device' : 'devices'}
+                </span>
+                <span className="font-bold text-slate-900">
+                  {formatCurrency(sub.monthlyCharge)}/{lang === 'bn' ? 'মাস' : 'mo'}
+                </span>
               </div>
-              <div>
-                <p className="text-[10px] text-slate-400">Devices</p>
-                <p className="text-xs font-semibold text-slate-800 mt-0.5">
-                  {row.activeDeviceCount} active
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] text-slate-400">Monthly</p>
-                <p className="text-xs font-semibold text-slate-800 mt-0.5">
-                  {formatCurrency(row.monthlyCharge)}
-                </p>
-              </div>
+              {sub.devices.some((d) => d.macRef) && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {sub.devices
+                    .filter((d) => d.macRef)
+                    .map((d, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center rounded-md bg-white border border-sky-200 px-1.5 py-0.5 text-[10.5px] font-mono font-bold text-sky-800"
+                      >
+                        {d.macRef}
+                      </span>
+                    ))}
+                </div>
+              )}
             </div>
 
-            {/* Footer: Outstanding & Actions */}
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <div>
-                <p className="text-xs text-slate-500">
-                  Outstanding:{' '}
-                  <span
-                    className={`font-semibold ${
-                      row.outstandingWiFi > 0 ? 'text-rose-600' : 'text-slate-700'
-                    }`}
-                  >
-                    {formatCurrency(row.outstandingWiFi)}
-                  </span>
-                </p>
+            {/* Action Row */}
+            <div className="mt-2.5 flex items-center justify-between gap-1.5 pt-2 border-t border-slate-100">
+              <div className="text-[11px] text-slate-500">
+                {lang === 'bn' ? 'জমা:' : 'Paid:'}{' '}
+                <span className="font-bold text-emerald-700">{formatCurrency(sub.paidForMonth)}</span>
               </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  className="border-slate-300 bg-white text-slate-800 shadow-xs hover:bg-slate-100 hover:text-slate-900"
-                  onClick={() => openConfigModal(row)}
-                >
-                  <Pencil className="size-3 text-slate-600" />
-                  <span className="font-medium">Profile</span>
+              <div className="flex items-center gap-1">
+                {sub.dueForMonth > 0 && (
+                  <Button size="xs" onClick={() => openPayModal(sub)} className="h-7 px-2.5 text-[11px]">
+                    <CreditCard className="size-3" />
+                    {lang === 'bn' ? 'বিল নিন' : 'Collect'}
+                  </Button>
+                )}
+                <Button size="icon-xs" variant="outline" onClick={() => openEditModal(sub)} aria-label="Edit">
+                  <Pencil className="size-3" />
                 </Button>
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  className="border border-slate-200 bg-slate-100 text-slate-800 shadow-xs hover:bg-slate-200 hover:text-slate-900"
-                  onClick={() => openDeviceModal(row)}
-                  disabled={!row.hasConfiguration && row.residentStatus === 'inactive'}
-                >
-                  <Cpu className="size-3 text-slate-600" />
-                  <span className="font-medium">Devices ({row.activeDeviceCount})</span>
+                <Button size="icon-xs" variant="destructive" onClick={() => handleDeleteUser(sub)} aria-label="Delete">
+                  <Trash2 className="size-3" />
                 </Button>
               </div>
             </div>
           </article>
         ))}
 
-        {!loading && filteredRows.length === 0 && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-            No WiFi records found.
+        {!loading && filtered.length === 0 && (
+          <div className="col-span-full rounded-2xl border border-dashed border-sky-200 bg-white py-10 text-center">
+            <Wifi className="mx-auto size-8 text-sky-300" />
+            <p className="mt-2 text-xs sm:text-sm font-semibold text-slate-600">
+              {lang === 'bn' ? 'কোনো ওয়াইফাই ইউজার যোগ করা হয়নি।' : 'No WiFi users yet.'}
+            </p>
+            <Button size="sm" onClick={openAddModal} className="mt-3">
+              <Plus className="size-3.5" />
+              {lang === 'bn' ? 'প্রথম ওয়াইফাই ইউজার যোগ করুন' : 'Add First WiFi User'}
+            </Button>
           </div>
         )}
       </div>
 
-      {/* Desktop WiFi Table */}
-      <div className="mt-5 hidden lg:block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-left text-sm">
-            <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-400">
-              <tr>
-                <th className="px-4 py-3.5">Room</th>
-                <th className="px-4 py-3.5">Resident</th>
-                <th className="px-4 py-3.5">Floor</th>
-                <th className="px-4 py-3.5">WiFi Name</th>
-                <th className="px-4 py-3.5">Devices</th>
-                <th className="px-4 py-3.5">Monthly Charge</th>
-                <th className="px-4 py-3.5">Outstanding</th>
-                <th className="px-4 py-3.5">Status</th>
-                <th className="px-4 py-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredRows.map((row) => (
-                <tr key={row.residentId} className="hover:bg-slate-50/80">
-                  <td className="px-4 py-3.5 font-medium text-slate-900">
-                    Room {formatRoomNumber(row.roomNumber)}
-                    {row.residentStatus === 'inactive' && (
-                      <p className="text-[11px] font-normal text-slate-400">Vacated</p>
-                    )}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <Link
-                      href={`/residents/${row.residentId}`}
-                      className="font-medium text-slate-900 hover:underline"
-                    >
-                      {row.residentName}
-                    </Link>
-                    <p className="text-xs text-slate-400">{row.residentPhone}</p>
-                  </td>
-                  <td className="px-4 py-3.5 text-slate-700">Floor {row.floor}</td>
-                  <td className="px-4 py-3.5 font-medium text-slate-800">
-                    {row.wifiName === 'Not configured' ? (
-                      <span className="text-slate-400">Not configured</span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5">
-                        <Wifi className="size-3.5 text-indigo-600" />
-                        {row.wifiName}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3.5 text-slate-700">
-                    <span className="font-semibold text-slate-900">{row.activeDeviceCount}</span> active
-                    <span className="text-xs text-slate-400"> ({row.totalDeviceCount} registered)</span>
-                  </td>
-                  <td className="px-4 py-3.5 font-semibold text-slate-900">
-                    {formatCurrency(row.monthlyCharge)}
-                  </td>
-                  <td className="px-4 py-3.5 text-slate-700">
-                    {row.outstandingWiFi > 0 ? (
-                      <span className="font-medium text-rose-600">{formatCurrency(row.outstandingWiFi)}</span>
-                    ) : (
-                      <span className="text-slate-400">{formatCurrency(0)}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${row.status === 'active'
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'border-slate-200 bg-slate-50 text-slate-600'
-                        }`}
-                    >
-                      {row.status === 'active' ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        className="border-slate-300 bg-white text-slate-800 shadow-xs hover:bg-slate-100 hover:text-slate-900"
-                        onClick={() => openConfigModal(row)}
-                      >
-                        <Pencil className="size-3 text-slate-600" />
-                        <span className="font-medium">Profile</span>
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="secondary"
-                        className="border border-slate-200 bg-slate-100 text-slate-800 shadow-xs hover:bg-slate-200 hover:text-slate-900"
-                        onClick={() => openDeviceModal(row)}
-                        disabled={!row.hasConfiguration && row.residentStatus === 'inactive'}
-                      >
-                        <Cpu className="size-3 text-slate-600" />
-                        <span className="font-medium">Devices ({row.activeDeviceCount})</span>
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {!loading && filteredRows.length === 0 && (
-                <tr>
-                  <td colSpan={9} className="px-5 py-14 text-center text-sm text-slate-500">
-                    No WiFi records match your criteria.
-                  </td>
-                </tr>
-              )}
-              {loading && (
-                <tr>
-                  <td colSpan={9} className="px-5 py-14 text-center text-sm text-slate-400">
-                    Loading WiFi management records...
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Configure WiFi Modal */}
-      {configModalRow && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/40 p-4 sm:items-center">
+      {/* ADD / EDIT WIFI USER MODAL (2-Column Compact on Mobile) */}
+      {formOpen && (
+        <div
+          onClick={() => setFormOpen(false)}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-2 sm:p-4"
+        >
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="wifi-config-title"
-            className="my-8 w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl sm:p-7"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-sky-100"
           >
-            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                  WiFi Configuration
-                </p>
-                <h3 id="wifi-config-title" className="mt-1 text-xl font-semibold text-slate-950">
-                  {configModalRow.residentName} · Room {formatRoomNumber(configModalRow.roomNumber)}
-                </h3>
-                <p className="text-xs text-slate-500">Floor {configModalRow.floor}</p>
-              </div>
-              <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setConfigModalRow(null)}>
-                <X />
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+              <h3 className="text-base font-bold text-slate-950">
+                {editingId
+                  ? lang === 'bn'
+                    ? 'ওয়াইফাই ইউজার এডিট করুন'
+                    : 'Edit WiFi User'
+                  : lang === 'bn'
+                    ? 'নতুন ওয়াইফাই ইউজার যোগ করুন'
+                    : 'Add WiFi User'}
+              </h3>
+              <Button variant="ghost" size="icon-sm" onClick={() => setFormOpen(false)}>
+                <X className="size-4" />
               </Button>
             </div>
 
-            <form onSubmit={handleSaveConfig} className="mt-5 space-y-4">
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
-                WiFi Name / SSID *
+            <form onSubmit={handleSaveUser} className="mt-3 grid grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
+                {lang === 'bn' ? 'রুম নাম্বার *' : 'Room *'}
+                <select
+                  value={roomNumber}
+                  onChange={(e) => setRoomNumber(e.target.value)}
+                  className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold focus:border-sky-500 focus:outline-none"
+                >
+                  {ALL_ROOMS.map((rn) => (
+                    <option key={rn} value={rn}>
+                      Room {formatRoomNumber(rn)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
+                {lang === 'bn' ? 'নাম *' : 'Person Name *'}
                 <input
-                  required
                   type="text"
-                  placeholder="e.g. Room-01-WiFi"
-                  value={configForm.wifiName}
-                  onChange={(e) => setConfigForm((c) => ({ ...c, wifiName: e.target.value }))}
-                  className="h-9 rounded-md border border-slate-200 px-3 text-sm font-normal"
+                  required
+                  value={personName}
+                  onChange={(e) => setPersonName(e.target.value)}
+                  placeholder="e.g. Nazrul"
+                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs font-semibold focus:border-sky-500 focus:outline-none"
                 />
               </label>
 
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
-                Monthly WiFi Charge (BDT) *
+              <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
+                {lang === 'bn' ? 'মাসিক ওয়াইফাই বিল (৳) *' : 'Monthly Bill (৳) *'}
                 <input
+                  type="number"
                   required
                   min="0"
-                  step="0.01"
-                  type="number"
-                  value={configForm.monthlyCharge}
-                  onChange={(e) => setConfigForm((c) => ({ ...c, monthlyCharge: e.target.value }))}
-                  className="h-9 rounded-md border border-slate-200 px-3 text-sm font-normal"
+                  value={monthlyCharge}
+                  onChange={(e) => setMonthlyCharge(e.target.value)}
+                  placeholder="e.g. 500"
+                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs font-bold focus:border-sky-500 focus:outline-none"
                 />
-                <span className="text-[11px] font-normal text-slate-400">
-                  Used for upcoming monthly bills. Historical bills remain unchanged.
-                </span>
               </label>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
-                  Connection Start Date *
-                  <input
-                    required
-                    type="date"
-                    value={configForm.startDate}
-                    onChange={(e) => setConfigForm((c) => ({ ...c, startDate: e.target.value }))}
-                    className="h-9 rounded-md border border-slate-200 px-3 text-sm font-normal"
-                  />
-                </label>
+              <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
+                {lang === 'bn' ? 'কতটি ডিভাইস? *' : 'How Many Devices? *'}
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  max="10"
+                  value={deviceCount}
+                  onChange={(e) => syncDeviceCount(e.target.value)}
+                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs font-bold focus:border-sky-500 focus:outline-none"
+                />
+              </label>
 
-                <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
-                  Status *
-                  <select
-                    value={configForm.status}
-                    onChange={(e) =>
-                      setConfigForm((c) => ({ ...c, status: e.target.value as 'active' | 'inactive' }))
-                    }
-                    className="h-9 rounded-md border border-slate-200 bg-white px-3 text-sm font-normal"
-                  >
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                  </select>
-                </label>
-              </div>
+              <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
+                {lang === 'bn' ? 'ফোন (ঐচ্ছিক)' : 'Phone (optional)'}
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="017XXXXXXXX"
+                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs focus:border-sky-500 focus:outline-none"
+                />
+              </label>
 
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
-                Notes (optional)
+              <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
+                {lang === 'bn' ? 'নোট (ঐচ্ছিক)' : 'Note (optional)'}
                 <input
                   type="text"
-                  placeholder="Plan details, credentials, or remarks"
-                  value={configForm.notes}
-                  onChange={(e) => setConfigForm((c) => ({ ...c, notes: e.target.value }))}
-                  className="h-9 rounded-md border border-slate-200 px-3 text-sm font-normal"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Optional note"
+                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs focus:border-sky-500 focus:outline-none"
                 />
               </label>
 
-              {configError && (
-                <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{configError}</p>
-              )}
+              {/* Dynamic Optional Short MAC Reference Inputs (e.g. fc-ed) */}
+              <div className="col-span-2 rounded-xl border border-sky-100 bg-sky-50/50 p-2.5 space-y-2">
+                <p className="text-[11px] font-bold text-sky-900">
+                  {lang === 'bn'
+                    ? 'ডিভাইস MAC রেফারেন্স (ঐচ্ছিক — প্রথম ও শেষ অক্ষর যেমন fc-ed)'
+                    : 'Device MAC References (Optional — e.g. first & last like fc-ed)'}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {devices.map((dev, idx) => (
+                    <div key={idx} className="flex items-center gap-1">
+                      <span className="text-[10px] font-bold text-sky-700 shrink-0">#{idx + 1}</span>
+                      <input
+                        type="text"
+                        value={dev.macRef}
+                        onChange={(e) =>
+                          setDevices((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, macRef: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        placeholder="e.g. fc-ed"
+                        className="h-8 w-full rounded-lg border border-sky-200 bg-white px-2 text-xs font-mono uppercase placeholder:normal-case placeholder:text-slate-400 focus:border-sky-500 focus:outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
 
-              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-                <Button type="button" variant="outline" onClick={() => setConfigModalRow(null)}>
-                  Cancel
+              {formError && <p className="col-span-2 text-xs font-semibold text-rose-600">{formError}</p>}
+
+              <div className="col-span-2 flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
+                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
                 </Button>
-                <Button type="submit" disabled={savingConfig}>
-                  {savingConfig ? 'Saving...' : 'Save WiFi Profile'}
+                <Button type="submit" size="sm" disabled={savingUser}>
+                  {savingUser ? 'Saving...' : lang === 'bn' ? 'সেভ করুন' : 'Save User'}
                 </Button>
               </div>
             </form>
@@ -856,284 +817,309 @@ export function WiFiManagementPage() {
         </div>
       )}
 
-      {/* Device Management Modal */}
-      {deviceModalRow && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/40 p-4 sm:items-center">
+      {/* COLLECT STANDALONE WIFI BILL MODAL */}
+      {payTarget && (
+        <div
+          onClick={() => setPayTarget(null)}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-2 sm:p-4"
+        >
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="device-management-title"
-            className="my-8 max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl sm:p-7"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-sky-100"
           >
-            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                  Device Registry · Room {formatRoomNumber(deviceModalRow.roomNumber)}
-                </p>
-                <h3 id="device-management-title" className="mt-1 text-xl font-semibold text-slate-950">
-                  {deviceModalRow.residentName} · {deviceModalRow.wifiName}
+                <h3 className="text-base font-bold text-slate-950">
+                  {lang === 'bn' ? 'ওয়াইফাই বিল জমা নিন' : 'Collect WiFi Bill'}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {deviceList.filter((d) => d.status === 'active').length} active registered device(s)
+                  Room {formatRoomNumber(payTarget.roomNumber)} · {payTarget.personName} · {formatBillingMonth(selectedMonth)}
                 </p>
               </div>
-              <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setDeviceModalRow(null)}>
-                <X />
+              <Button variant="ghost" size="icon-sm" onClick={() => setPayTarget(null)}>
+                <X className="size-4" />
               </Button>
             </div>
 
-            {deviceError && (
-              <div className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{deviceError}</div>
-            )}
-
-            {/* Device List Table */}
-            <div className="mt-5">
-              <h4 className="text-sm font-semibold text-slate-900">Registered Devices</h4>
-              <div className="mt-2.5 overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-100 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-400">
-                    <tr>
-                      <th className="px-3 py-2.5">Device</th>
-                      <th className="px-3 py-2.5">Type</th>
-                      <th className="px-3 py-2.5">MAC Address</th>
-                      <th className="px-3 py-2.5">Registered</th>
-                      <th className="px-3 py-2.5">Status</th>
-                      <th className="px-3 py-2.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {deviceList.map((dev) => (
-                      <tr key={dev._id} className={dev.status === 'inactive' ? 'bg-slate-50/60 opacity-60' : ''}>
-                        <td className="px-3 py-2.5 font-medium text-slate-800">
-                          {dev.deviceName}
-                          {dev.notes && <p className="text-[10px] text-slate-400">{dev.notes}</p>}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <span className="inline-flex items-center gap-1 text-slate-700">
-                            {getDeviceIcon(dev.deviceType)} {dev.deviceType}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-slate-900">{dev.macAddress}</td>
-                        <td className="px-3 py-2.5 text-slate-600">{dev.registrationDate}</td>
-                        <td className="px-3 py-2.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${dev.status === 'active'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-slate-100 text-slate-600'
-                              }`}
-                          >
-                            {dev.status === 'active' ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Button size="xs" variant="ghost" onClick={() => startEditDevice(dev)}>
-                              <Pencil className="size-3" /> Edit
-                            </Button>
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              onClick={() => handleToggleDeviceStatus(dev)}
-                              title={dev.status === 'active' ? 'Deactivate device' : 'Reactivate device'}
-                            >
-                              <Power className="size-3" />
-                              {dev.status === 'active' ? 'Deactivate' : 'Reactivate'}
-                            </Button>
-                            <Button size="xs" variant="ghost" onClick={() => setHistoryDevice(dev)}>
-                              <History className="size-3" /> History
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                    {deviceList.length === 0 && !loadingDevices && (
-                      <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-xs text-slate-400">
-                          No devices registered for this resident yet.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Edit Device Inline Form */}
-            {editingDevice && (
-              <form
-                onSubmit={handleSaveEditDevice}
-                className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4"
-              >
-                <div className="flex items-center justify-between border-b border-indigo-100 pb-2">
-                  <span className="text-xs font-semibold text-indigo-950">Edit Device: {editingDevice.deviceName}</span>
+            <form onSubmit={handleCollectPayment} className="mt-3 space-y-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-800">
+                    {lang === 'bn' ? 'টাকার পরিমাণ (৳)' : 'Amount (BDT)'}
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setEditingDevice(null)}
-                    className="text-xs text-slate-500 hover:text-slate-800"
+                    onClick={() => setPayAmount(String(payTarget.dueForMonth))}
+                    className="text-[11px] font-bold text-sky-600 hover:underline"
                   >
-                    Cancel
+                    {lang === 'bn' ? 'বাকি:' : 'Due:'} {formatCurrency(payTarget.dueForMonth)}
                   </button>
                 </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-4">
-                  <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
-                    Device Name *
-                    <input
-                      required
-                      type="text"
-                      value={editDeviceName}
-                      onChange={(e) => setEditDeviceName(e.target.value)}
-                      className="h-8 rounded border border-slate-200 bg-white px-2.5 text-xs"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
-                    Device Type *
-                    <select
-                      value={editDeviceType}
-                      onChange={(e) => setEditDeviceType(e.target.value as WiFiDeviceType)}
-                      className="h-8 rounded border border-slate-200 bg-white px-2 text-xs"
-                    >
-                      {WIFI_DEVICE_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
-                    MAC Address *
-                    <input
-                      required
-                      type="text"
-                      value={editDeviceMac}
-                      onChange={(e) => setEditDeviceMac(e.target.value)}
-                      className="h-8 rounded border border-slate-200 bg-white px-2.5 font-mono text-xs"
-                    />
-                  </label>
-                  <div className="flex items-end">
-                    <Button type="submit" size="xs" disabled={savingEditDevice}>
-                      {savingEditDevice ? 'Saving...' : 'Save Changes'}
-                    </Button>
-                  </div>
-                </div>
-              </form>
-            )}
-
-            {/* Add Device Section */}
-            {!editingDevice && (
-              <form onSubmit={handleAddDevice} className="mt-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-                  Register New Device
-                </h4>
-                <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                  <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
-                    Device Name *
-                    <input
-                      required
-                      type="text"
-                      placeholder="e.g. iPhone 15, Dell XPS"
-                      value={newDeviceName}
-                      onChange={(e) => setNewDeviceName(e.target.value)}
-                      className="h-8 rounded border border-slate-200 bg-white px-2.5 text-xs"
-                    />
-                  </label>
-
-                  <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
-                    Device Type *
-                    <select
-                      value={newDeviceType}
-                      onChange={(e) => setNewDeviceType(e.target.value as WiFiDeviceType)}
-                      className="h-8 rounded border border-slate-200 bg-white px-2 text-xs"
-                    >
-                      {WIFI_DEVICE_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
-                    MAC Address *
-                    <input
-                      required
-                      type="text"
-                      placeholder="AA:BB:CC:11:22:33"
-                      value={newDeviceMac}
-                      onChange={(e) => setNewDeviceMac(e.target.value)}
-                      className="h-8 rounded border border-slate-200 bg-white px-2.5 font-mono text-xs"
-                    />
-                  </label>
-                </div>
-
-                <div className="mt-2.5 grid gap-3 sm:grid-cols-3">
-                  <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
-                    Registration Date *
-                    <input
-                      required
-                      type="date"
-                      value={newDeviceRegDate}
-                      onChange={(e) => setNewDeviceRegDate(e.target.value)}
-                      className="h-8 rounded border border-slate-200 bg-white px-2.5 text-xs"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-medium text-slate-700 sm:col-span-2">
-                    Notes (optional)
-                    <input
-                      type="text"
-                      placeholder="e.g. Work laptop, 5GHz only"
-                      value={newDeviceNotes}
-                      onChange={(e) => setNewDeviceNotes(e.target.value)}
-                      className="h-8 rounded border border-slate-200 bg-white px-2.5 text-xs"
-                    />
-                  </label>
-                </div>
-
-                <div className="mt-3 flex items-center justify-between border-t border-slate-200/80 pt-3">
-                  <span className="text-[11px] text-slate-500">
-                    MAC format is normalized automatically. Must be unique across active devices in the building.
-                  </span>
-                  <Button type="submit" size="xs" disabled={savingNewDevice}>
-                    <Plus className="size-3" />
-                    {savingNewDevice ? 'Registering...' : 'Register Device'}
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            {/* Device History Modal */}
-            {historyDevice && (
-              <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <span className="text-xs font-semibold text-slate-900">
-                    Device History: {historyDevice.deviceName} ({historyDevice.macAddress})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setHistoryDevice(null)}
-                    className="text-xs text-slate-500 hover:text-slate-800"
-                  >
-                    Close
-                  </button>
-                </div>
-                <ul className="mt-2.5 space-y-2 text-xs">
-                  {historyDevice.history && historyDevice.history.length > 0 ? (
-                    historyDevice.history.map((h, i) => (
-                      <li key={i} className="flex items-start justify-between gap-4 border-b border-slate-50 pb-1.5">
-                        <span className="font-medium text-slate-800">{h.details}</span>
-                        <span className="text-[11px] text-slate-400">
-                          {new Date(h.timestamp).toLocaleString()}
-                        </span>
-                      </li>
-                    ))
-                  ) : (
-                    <li className="text-slate-400">No additional history logs recorded.</li>
-                  )}
-                </ul>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  placeholder="0"
+                  className="w-full rounded-xl border-2 border-sky-200 px-3 py-2 text-lg font-extrabold text-slate-950 focus:border-sky-600 focus:outline-none"
+                />
               </div>
-            )}
+
+              <div className="grid grid-cols-4 gap-1.5">
+                {(['Cash', 'bKash', 'Nagad', 'Bank'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setPayMethod(m)}
+                    className={`rounded-xl border py-1.5 text-xs font-bold transition ${
+                      payMethod === m
+                        ? 'border-sky-600 bg-gradient-to-r from-sky-500 to-indigo-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-sky-50'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  value={payDate}
+                  onChange={(e) => setPayDate(e.target.value)}
+                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={payNotes}
+                  onChange={(e) => setPayNotes(e.target.value)}
+                  placeholder={lang === 'bn' ? 'নোট (ঐচ্ছিক)' : 'Note (optional)'}
+                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs"
+                />
+              </div>
+
+              {payError && <p className="text-xs font-semibold text-rose-600">{payError}</p>}
+
+              <Button type="submit" disabled={savingPay} className="w-full py-2.5">
+                {savingPay
+                  ? 'Saving...'
+                  : `${lang === 'bn' ? 'জমা নিশ্চিত করুন' : 'Confirm Collection'}${payAmount ? ` · ৳${Number(payAmount).toLocaleString()}` : ''}`}
+              </Button>
+            </form>
           </div>
         </div>
       )}
+      {/* Fast Top Quick Collect WiFi Bill Modal */}
+      {quickCollectOpen && (() => {
+        const activeSubs = (data?.subscribers ?? []).filter((s) => s.status === 'active')
+        const visibleSubs = activeSubs.filter((s) => {
+          if (qcFloor !== 0 && s.floor !== qcFloor) return false
+          if (qcDueOnly && s.dueForMonth <= 0) return false
+          return true
+        })
+        const selectedSub = activeSubs.find((s) => s._id === qcSelectedId) ?? visibleSubs[0] ?? null
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4 sm:items-center"
+            onClick={() => setQuickCollectOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg max-h-[96vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-4 sm:p-5 shadow-2xl border border-sky-100"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm">
+                    <Wifi className="size-4" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-extrabold text-slate-950">
+                      {lang === 'bn' ? 'ওয়াইফাই বিল আদায়' : 'Collect WiFi Bill'}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">{formatBillingMonth(selectedMonth)}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickCollectOpen(false)}
+                  className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              {/* Floor Filter + Due Only Toggle */}
+              <div className="mt-3 space-y-2">
+                <div className="grid grid-cols-6 gap-1">
+                  {[0, 1, 2, 3, 4, 5].map((fl) => (
+                    <button
+                      key={fl}
+                      type="button"
+                      onClick={() => setQcFloor(fl)}
+                      className={`rounded-lg py-1.5 text-[11px] font-bold transition-all ${
+                        qcFloor === fl
+                          ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-sky-50'
+                      }`}
+                    >
+                      {fl === 0 ? (lang === 'bn' ? 'সব' : 'All') : lang === 'bn' ? `${fl}ত` : `F${fl}`}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-600">
+                    {lang === 'bn' ? `ইউজার বাছুন (${visibleSubs.length})` : `Select User (${visibleSubs.length})`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setQcDueOnly((v) => !v)}
+                    className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold border transition-all ${
+                      qcDueOnly
+                        ? 'border-rose-300 bg-rose-50 text-rose-700'
+                        : 'border-slate-200 bg-slate-50 text-slate-600'
+                    }`}
+                  >
+                    {qcDueOnly ? (lang === 'bn' ? 'শুধু বাকি ✓' : 'Due Only ✓') : lang === 'bn' ? 'সব ইউজার' : 'All Users'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Compact 4-Col Room / User Chips */}
+              {visibleSubs.length === 0 ? (
+                <div className="mt-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-xs text-slate-500">
+                  {activeSubs.length === 0
+                    ? lang === 'bn'
+                      ? 'এখনো কোনো ওয়াইফাই ইউজার যোগ করা হয়নি।'
+                      : 'No WiFi users added yet.'
+                    : lang === 'bn'
+                      ? 'এই ফিল্টারে কোনো বকেয়া ইউজার নেই।'
+                      : 'No matching users with due balance.'}
+                </div>
+              ) : (
+                <div className="mt-2 grid grid-cols-4 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
+                  {visibleSubs.map((sub) => {
+                    const active = selectedSub?._id === sub._id
+                    return (
+                      <button
+                        key={sub._id}
+                        type="button"
+                        onClick={() => selectQcSubscriber(sub)}
+                        className={`rounded-xl border px-1.5 py-1.5 text-center transition-all ${
+                          active
+                            ? 'border-sky-600 bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm'
+                            : sub.dueForMonth > 0
+                              ? 'border-rose-200 bg-rose-50/50 text-slate-800 hover:border-sky-400'
+                              : 'border-emerald-200 bg-emerald-50/50 text-emerald-900 hover:border-sky-400'
+                        }`}
+                      >
+                        <span className="block text-[11px] font-extrabold leading-tight">
+                          R{formatRoomNumber(sub.roomNumber)}
+                        </span>
+                        <span
+                          className={`block text-[9.5px] font-semibold truncate ${
+                            active ? 'text-white/90' : 'text-slate-600'
+                          }`}
+                        >
+                          {sub.personName}
+                        </span>
+                        <span
+                          className={`block text-[9.5px] font-bold ${
+                            active ? 'text-amber-200' : sub.dueForMonth > 0 ? 'text-rose-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {sub.dueForMonth > 0 ? `৳${sub.dueForMonth}` : lang === 'bn' ? 'পরিশোধ' : 'Paid'}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              {selectedSub && (
+                <form onSubmit={handleQuickCollectSubmit} className="mt-3 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-900 truncate">
+                      {lang === 'bn' ? 'রুম' : 'Room'} {formatRoomNumber(selectedSub.roomNumber)} · {selectedSub.personName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQcAmount(String(selectedSub.dueForMonth))}
+                      className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-extrabold text-sky-800 hover:bg-sky-200"
+                    >
+                      {lang === 'bn' ? 'বাকি:' : 'Due:'} {formatCurrency(selectedSub.dueForMonth)}
+                    </button>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700">
+                      {lang === 'bn' ? 'টাকার পরিমাণ (৳)' : 'Amount (BDT)'}
+                    </label>
+                    <input
+                      ref={qcAmountRef}
+                      type="number"
+                      required
+                      min="1"
+                      inputMode="numeric"
+                      value={qcAmount}
+                      onChange={(e) => setQcAmount(e.target.value)}
+                      placeholder={lang === 'bn' ? 'টাকা লিখুন...' : 'Enter amount...'}
+                      className="mt-1 w-full rounded-xl border-2 border-sky-300 bg-white px-3 py-2 text-base font-extrabold text-slate-950 focus:border-sky-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(['Cash', 'bKash', 'Nagad', 'Bank'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setQcMethod(m)}
+                        className={`rounded-xl border py-1.5 text-[11px] font-bold transition ${
+                          qcMethod === m
+                            ? 'border-sky-600 bg-gradient-to-r from-sky-500 to-indigo-600 text-white'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-sky-50'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="date"
+                      value={qcDate}
+                      onChange={(e) => setQcDate(e.target.value)}
+                      className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={qcNotes}
+                      onChange={(e) => setQcNotes(e.target.value)}
+                      placeholder={lang === 'bn' ? 'নোট (ঐচ্ছিক)' : 'Note (optional)'}
+                      className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                    />
+                  </div>
+
+                  {qcError && <p className="text-xs font-semibold text-rose-600">{qcError}</p>}
+
+                  <Button type="submit" disabled={qcSaving} className="w-full py-2.5">
+                    {qcSaving
+                      ? lang === 'bn'
+                        ? 'সেভ হচ্ছে...'
+                        : 'Saving...'
+                      : `${lang === 'bn' ? 'জমা নিশ্চিত করুন' : 'Confirm Collection'}${qcAmount ? ` · ৳${Number(qcAmount).toLocaleString()}` : ''}`}
+                  </Button>
+                </form>
+              )}
+            </div>
+          </div>
+        )
+      })()}
     </main>
   )
 }
