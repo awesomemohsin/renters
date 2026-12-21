@@ -4,11 +4,16 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   CheckCircle2,
   Clock,
+  Copy,
   History,
   KeyRound,
+  Lock,
   RefreshCw,
   Search,
   Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
   UserCheck,
   UserPlus,
   Users,
@@ -54,7 +59,7 @@ const CATEGORY_BADGES: Record<string, string> = {
 
 export function LogsAndAccountsPage() {
   const { lang } = useLanguage()
-  const [tab, setTab] = useState<'logs' | 'accounts'>('logs')
+  const [tab, setTab] = useState<'logs' | 'accounts' | 'security'>('logs')
 
   // Logs state
   const [logs, setLogs] = useState<ActivityLogItem[]>([])
@@ -79,6 +84,23 @@ export function LogsAndAccountsPage() {
   const [resetUserId, setResetUserId] = useState<string | null>(null)
   const [resetPassword, setResetPassword] = useState('')
 
+  // Security tab state (Change Own Password + 2FA TOTP)
+  const [curPw, setCurPw] = useState('')
+  const [nextPw, setNextPw] = useState('')
+  const [confirmPw, setConfirmPw] = useState('')
+  const [pwSaving, setPwSaving] = useState(false)
+  const [pwMsg, setPwMsg] = useState<{ text: string; isError: boolean } | null>(null)
+
+  const [totpEnabled, setTotpEnabled] = useState(false)
+  const [canConfigure2FA, setCanConfigure2FA] = useState(false)
+  const [setupSecret, setSetupSecret] = useState('')
+  const [setupOtpAuth, setSetupOtpAuth] = useState('')
+  const [verifyCode, setVerifyCode] = useState('')
+  const [disablePw, setDisablePw] = useState('')
+  const [twoFaBusy, setTwoFaBusy] = useState(false)
+  const [twoFaMsg, setTwoFaMsg] = useState<{ text: string; isError: boolean } | null>(null)
+  const [copiedSecret, setCopiedSecret] = useState(false)
+
   const loadLogs = useCallback(async () => {
     try {
       setLoadingLogs(true)
@@ -101,7 +123,11 @@ export function LogsAndAccountsPage() {
   }, [categoryFilter, actorFilter, search])
 
   const loadAccounts = useCallback(async () => {
-    const [uRes, meRes] = await Promise.all([fetch('/api/users'), fetch('/api/auth/me')])
+    const [uRes, meRes, tfaRes] = await Promise.all([
+      fetch('/api/users'),
+      fetch('/api/auth/me'),
+      fetch('/api/auth/2fa'),
+    ])
     if (uRes.ok) {
       const d = await uRes.json()
       setUsers(d.users ?? [])
@@ -111,6 +137,11 @@ export function LogsAndAccountsPage() {
       if (m.authenticated) {
         setMe({ username: m.username, displayName: m.displayName, role: m.role })
       }
+    }
+    if (tfaRes.ok) {
+      const t = await tfaRes.json()
+      setTotpEnabled(Boolean(t.totpEnabled))
+      setCanConfigure2FA(Boolean(t.canConfigure2FA))
     }
   }, [])
 
@@ -171,8 +202,11 @@ export function LogsAndAccountsPage() {
   }
 
   const handleResetPassword = async (userId: string) => {
-    if (resetPassword.length < 4) {
-      setAccountMsg({ text: 'Password must be at least 4 characters.', isError: true })
+    if (resetPassword.length < 8) {
+      setAccountMsg({
+        text: lang === 'bn' ? 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।' : 'Password must be at least 8 characters.',
+        isError: true,
+      })
       return
     }
     const res = await fetch('/api/users', {
@@ -188,6 +222,133 @@ export function LogsAndAccountsPage() {
       setResetUserId(null)
       setResetPassword('')
       await loadLogs()
+    }
+  }
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setPwMsg(null)
+    if (nextPw.length < 8) {
+      setPwMsg({
+        text: lang === 'bn' ? 'নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।' : 'New password must be at least 8 characters.',
+        isError: true,
+      })
+      return
+    }
+    if (nextPw !== confirmPw) {
+      setPwMsg({
+        text: lang === 'bn' ? 'নতুন পাসওয়ার্ড দুটি মিলছে না।' : 'New passwords do not match.',
+        isError: true,
+      })
+      return
+    }
+    setPwSaving(true)
+    try {
+      const res = await fetch('/api/users', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'change_own_password',
+          currentPassword: curPw,
+          newPassword: nextPw,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setPwMsg({ text: data.error || 'Unable to change password.', isError: true })
+      } else {
+        setPwMsg({
+          text: lang === 'bn' ? 'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!' : 'Password changed successfully!',
+          isError: false,
+        })
+        setCurPw('')
+        setNextPw('')
+        setConfirmPw('')
+        await loadLogs()
+      }
+    } finally {
+      setPwSaving(false)
+    }
+  }
+
+  const handleStart2FASetup = async () => {
+    setTwoFaMsg(null)
+    setTwoFaBusy(true)
+    try {
+      const res = await fetch('/api/auth/2fa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'setup' }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setTwoFaMsg({ text: data.error || 'Unable to start 2FA setup.', isError: true })
+      } else {
+        setSetupSecret(data.secret)
+        setSetupOtpAuth(data.otpauthUrl)
+        setVerifyCode('')
+      }
+    } finally {
+      setTwoFaBusy(false)
+    }
+  }
+
+  const handleEnable2FA = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setTwoFaMsg(null)
+    setTwoFaBusy(true)
+    try {
+      const res = await fetch('/api/auth/2fa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'enable', code: verifyCode.trim() }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setTwoFaMsg({ text: data.error || 'Invalid 6-digit code.', isError: true })
+      } else {
+        setTotpEnabled(true)
+        setSetupSecret('')
+        setSetupOtpAuth('')
+        setVerifyCode('')
+        setTwoFaMsg({
+          text:
+            lang === 'bn'
+              ? '২-ধাপ যাচাই (Google Authenticator) সফলভাবে চালু হয়েছে!'
+              : '2FA (Authenticator app) enabled successfully!',
+          isError: false,
+        })
+        await loadLogs()
+      }
+    } finally {
+      setTwoFaBusy(false)
+    }
+  }
+
+  const handleDisable2FA = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setTwoFaMsg(null)
+    setTwoFaBusy(true)
+    try {
+      const res = await fetch('/api/auth/2fa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'disable', password: disablePw }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setTwoFaMsg({ text: data.error || 'Unable to disable 2FA.', isError: true })
+      } else {
+        setTotpEnabled(false)
+        setDisablePw('')
+        setTwoFaMsg({
+          text: lang === 'bn' ? '২-ধাপ যাচাই বন্ধ করা হয়েছে।' : '2FA has been disabled.',
+          isError: false,
+        })
+        await loadLogs()
+      }
+    } finally {
+      setTwoFaBusy(false)
     }
   }
 
@@ -223,30 +384,42 @@ export function LogsAndAccountsPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:inline-flex rounded-2xl border border-indigo-200/80 bg-indigo-50/70 p-1 gap-1">
+        <div className="grid grid-cols-3 sm:inline-flex rounded-2xl border border-indigo-200/80 bg-indigo-50/70 p-1 gap-1">
           <button
             type="button"
             onClick={() => setTab('logs')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-xl px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition ${
               tab === 'logs'
                 ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
                 : 'text-indigo-800/70 hover:text-indigo-950'
             }`}
           >
-            <History className="size-3.5" />
-            {lang === 'bn' ? `সব লগ (${totalCount})` : `Activity Logs (${totalCount})`}
+            <History className="size-3.5 shrink-0" />
+            <span className="truncate">{lang === 'bn' ? `লগ (${totalCount})` : `Logs (${totalCount})`}</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('accounts')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-xl px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition ${
               tab === 'accounts'
                 ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
                 : 'text-indigo-800/70 hover:text-indigo-950'
             }`}
           >
-            <Users className="size-3.5" />
-            {lang === 'bn' ? `অ্যাকাউন্ট (${users.length + 1})` : `Accounts (${users.length + 1})`}
+            <Users className="size-3.5 shrink-0" />
+            <span className="truncate">{lang === 'bn' ? `অ্যাকাউন্ট (${users.length})` : `Users (${users.length})`}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('security')}
+            className={`inline-flex items-center justify-center gap-1 rounded-xl px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition ${
+              tab === 'security'
+                ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
+                : 'text-indigo-800/70 hover:text-indigo-950'
+            }`}
+          >
+            <ShieldCheck className="size-3.5 shrink-0" />
+            <span className="truncate">{lang === 'bn' ? 'নিরাপত্তা' : 'Security'}</span>
           </button>
         </div>
       </div>
@@ -306,24 +479,43 @@ export function LogsAndAccountsPage() {
 
           {/* Log Feed Cards */}
           <div className="space-y-2">
-            {logs.map((log) => (
+            {logs.map((log) => {
+              const isFailedLogin = log.action === 'login_failed'
+              return (
               <article
                 key={log._id}
-                className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-2xs hover:border-indigo-200 transition"
+                className={`rounded-2xl border p-3 shadow-2xs transition ${
+                  isFailedLogin
+                    ? 'border-rose-200 bg-rose-50/40 hover:border-rose-300'
+                    : 'border-slate-200/80 bg-white hover:border-indigo-200'
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-bold text-indigo-800">
-                      <UserCheck className="size-3" />
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                        isFailedLogin
+                          ? 'bg-rose-100 border-rose-200 text-rose-800'
+                          : 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                      }`}
+                    >
+                      {isFailedLogin ? <ShieldAlert className="size-3" /> : <UserCheck className="size-3" />}
                       {log.actorName} (@{log.actorUsername})
                     </span>
                     <span
                       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        CATEGORY_BADGES[log.category] || 'bg-slate-100 text-slate-700 border-slate-200'
+                        isFailedLogin
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : CATEGORY_BADGES[log.category] || 'bg-slate-100 text-slate-700 border-slate-200'
                       }`}
                     >
-                      {log.category}
+                      {isFailedLogin ? (lang === 'bn' ? 'ব্যর্থ লগইন' : 'FAILED LOGIN') : log.category}
                     </span>
+                    {log.ipAddress && isFailedLogin && (
+                      <span className="rounded-full bg-white border border-rose-200 px-2 py-0.5 text-[10px] font-mono font-semibold text-rose-700">
+                        IP: {log.ipAddress}
+                      </span>
+                    )}
                     {log.roomNumber ? (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
                         Room {String(log.roomNumber).padStart(2, '0')}
@@ -340,7 +532,8 @@ export function LogsAndAccountsPage() {
                   {log.summary}
                 </p>
               </article>
-            ))}
+              )
+            })}
 
             {!loadingLogs && logs.length === 0 && (
               <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-10 text-center text-xs text-slate-400">
@@ -544,7 +737,7 @@ export function LogsAndAccountsPage() {
                       type="password"
                       value={resetPassword}
                       onChange={(e) => setResetPassword(e.target.value)}
-                      placeholder="New password (min 4 chars)"
+                      placeholder={lang === 'bn' ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)' : 'New password (min 8 chars)'}
                       className="h-8 flex-1 rounded-lg border border-slate-200 px-2.5 text-xs focus:border-indigo-500 focus:outline-none"
                     />
                     <Button size="xs" onClick={() => handleResetPassword(u._id)}>
@@ -554,6 +747,251 @@ export function LogsAndAccountsPage() {
                 )}
               </div>
             ))}
+          </div>
+        </section>
+      )}
+
+      {/* TAB 3: SECURITY, 2FA & CHANGE PASSWORD */}
+      {tab === 'security' && (
+        <section className="mt-3 sm:mt-5 grid gap-4 lg:grid-cols-2">
+          {/* Card 1: Change My Password */}
+          <div className="rounded-2xl border border-indigo-200/80 bg-white p-4 shadow-xs space-y-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shrink-0">
+                <Lock className="size-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  {lang === 'bn' ? 'নিজের পাসওয়ার্ড পরিবর্তন করুন' : 'Change My Password'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {me ? `@${me.username}` : ''} · {lang === 'bn' ? 'কমপক্ষে ৮ অক্ষরের শক্তিশালী পাসওয়ার্ড দিন' : 'Use a strong password (8+ chars)'}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleChangeOwnPassword} className="space-y-2.5">
+              <input
+                type="password"
+                required
+                value={curPw}
+                onChange={(e) => setCurPw(e.target.value)}
+                placeholder={lang === 'bn' ? 'বর্তমান পাসওয়ার্ড *' : 'Current password *'}
+                className="h-9 w-full rounded-xl border border-slate-200 px-3 text-xs focus:border-indigo-500 focus:outline-none"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={nextPw}
+                  onChange={(e) => setNextPw(e.target.value)}
+                  placeholder={lang === 'bn' ? 'নতুন পাসওয়ার্ড (৮+) *' : 'New password (8+) *'}
+                  className="h-9 w-full rounded-xl border border-slate-200 px-3 text-xs focus:border-indigo-500 focus:outline-none"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={confirmPw}
+                  onChange={(e) => setConfirmPw(e.target.value)}
+                  placeholder={lang === 'bn' ? 'পুনরায় লিখুন *' : 'Confirm password *'}
+                  className="h-9 w-full rounded-xl border border-slate-200 px-3 text-xs focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              {pwMsg && (
+                <p
+                  className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                    pwMsg.isError ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'
+                  }`}
+                >
+                  {pwMsg.text}
+                </p>
+              )}
+
+              <Button type="submit" size="sm" disabled={pwSaving} className="w-full">
+                {pwSaving
+                  ? lang === 'bn'
+                    ? 'আপডেট হচ্ছে...'
+                    : 'Updating...'
+                  : lang === 'bn'
+                    ? 'পাসওয়ার্ড আপডেট করুন'
+                    : 'Update Password'}
+              </Button>
+            </form>
+          </div>
+
+          {/* Card 2: Google Authenticator 2FA */}
+          <div className="rounded-2xl border border-emerald-200/80 bg-white p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shrink-0">
+                  <Smartphone className="size-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    {lang === 'bn' ? '২-ধাপ যাচাই (Google Authenticator)' : 'Two-Factor Auth (2FA)'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {lang === 'bn'
+                      ? 'লগইনের সময় ৬ সংখ্যার কোড লাগবে'
+                      : 'Require a 6-digit authenticator code on sign-in'}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold shrink-0 ${
+                  totpEnabled
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {totpEnabled ? (lang === 'bn' ? 'চালু আছে' : 'Enabled') : lang === 'bn' ? 'বন্ধ আছে' : 'Off'}
+              </span>
+            </div>
+
+            {twoFaMsg && (
+              <p
+                className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                  twoFaMsg.isError ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'
+                }`}
+              >
+                {twoFaMsg.text}
+              </p>
+            )}
+
+            {!canConfigure2FA ? (
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? '২-ধাপ যাচাই চালু করতে আপনার ইউজারনেম দিয়ে লগইন করুন।'
+                  : 'Sign in with a database username account to configure 2FA.'}
+              </p>
+            ) : totpEnabled ? (
+              <form onSubmit={handleDisable2FA} className="space-y-2.5 pt-1">
+                <p className="text-xs text-emerald-700 font-medium">
+                  {lang === 'bn'
+                    ? 'আপনার অ্যাকাউন্টটি Google Authenticator দ্বারা সুরক্ষিত আছে।'
+                    : 'Your account is protected with 2FA. Enter your password below only if you want to disable it.'}
+                </p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    required
+                    value={disablePw}
+                    onChange={(e) => setDisablePw(e.target.value)}
+                    placeholder={lang === 'bn' ? 'বন্ধ করতে পাসওয়ার্ড দিন' : 'Current password to disable'}
+                    className="h-9 flex-1 rounded-xl border border-slate-200 px-3 text-xs focus:border-rose-500 focus:outline-none"
+                  />
+                  <Button type="submit" size="sm" variant="outline" disabled={twoFaBusy}>
+                    {lang === 'bn' ? 'বন্ধ করুন' : 'Disable'}
+                  </Button>
+                </div>
+              </form>
+            ) : setupSecret ? (
+              <form onSubmit={handleEnable2FA} className="space-y-3 pt-1">
+                <div className="flex flex-col sm:flex-row items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(setupOtpAuth)}`}
+                    alt="2FA QR Code"
+                    className="size-32 rounded-xl border border-white bg-white p-1 shadow-xs shrink-0"
+                  />
+                  <div className="space-y-1.5 text-center sm:text-left min-w-0">
+                    <p className="text-xs font-bold text-slate-800">
+                      {lang === 'bn'
+                        ? '১. Google Authenticator অ্যাপে QR কোড স্ক্যান করুন'
+                        : '1. Scan QR in Google Authenticator / Authy'}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {lang === 'bn' ? 'অথবা ম্যানুয়াল কী কপি করুন:' : 'Or copy setup key manually:'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(setupSecret)
+                        setCopiedSecret(true)
+                        setTimeout(() => setCopiedSecret(false), 1800)
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-mono font-bold text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <Copy className="size-3" />
+                      {copiedSecret ? (lang === 'bn' ? 'কপি হয়েছে!' : 'Copied!') : setupSecret}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    value={verifyCode}
+                    onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder={lang === 'bn' ? '৬ সংখ্যার কোড লিখুন' : 'Enter 6-digit code'}
+                    className="h-9 flex-1 rounded-xl border-2 border-emerald-300 px-3 text-center text-sm font-extrabold tracking-widest focus:border-emerald-600 focus:outline-none"
+                  />
+                  <Button type="submit" size="sm" disabled={twoFaBusy || verifyCode.length !== 6}>
+                    {lang === 'bn' ? 'চালু করুন' : 'Verify & Enable'}
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <Button size="sm" onClick={handleStart2FASetup} disabled={twoFaBusy} className="w-full">
+                <ShieldCheck className="size-4 mr-1.5" />
+                {lang === 'bn' ? 'Google Authenticator সেটআপ করুন' : 'Set up Google Authenticator'}
+              </Button>
+            )}
+          </div>
+
+          {/* Card 3: Active Login Protections Summary */}
+          <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-indigo-50/40 p-4 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Shield className="size-4 text-indigo-600" />
+              <h3 className="text-sm font-extrabold text-slate-900">
+                {lang === 'bn' ? 'সক্রিয় লগইন নিরাপত্তা ব্যবস্থা' : 'Active Login Protections'}
+              </h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+              <div className="rounded-xl border border-emerald-200 bg-white p-2.5">
+                <p className="font-bold text-emerald-700 flex items-center gap-1">
+                  <CheckCircle2 className="size-3.5" /> {lang === 'bn' ? 'IP রেট-লিমিট' : 'IP Rate Limit'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {lang === 'bn' ? '৫ বার ভুল করলে ১৫ মিনিট লক' : '5 failed tries → 15m IP lock'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-emerald-200 bg-white p-2.5">
+                <p className="font-bold text-emerald-700 flex items-center gap-1">
+                  <CheckCircle2 className="size-3.5" /> {lang === 'bn' ? 'অ্যাকাউন্ট লকআউট' : 'Account Lockout'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {lang === 'bn' ? '৮+ বার ভুল করলে ১৫→৬০ মিনিট লক' : '8+ tries → 15m/30m/60m lock'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-emerald-200 bg-white p-2.5">
+                <p className="font-bold text-emerald-700 flex items-center gap-1">
+                  <CheckCircle2 className="size-3.5" /> {lang === 'bn' ? 'ব্যর্থ লগইন লগ' : 'Failed Login Logs'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {lang === 'bn' ? 'সব ভুল চেষ্টার IP ও সময় সংরক্ষিত' : 'Every failed attempt & IP logged'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-indigo-200 bg-white p-2.5">
+                <p className="font-bold text-indigo-700 flex items-center gap-1">
+                  <ShieldCheck className="size-3.5" /> Cloudflare Turnstile
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
+                    ? lang === 'bn'
+                      ? 'সক্রিয় আছে ✓'
+                      : 'Active on /login ✓'
+                    : lang === 'bn'
+                      ? 'চালু করতে env-এ Turnstile key দিন'
+                      : 'Set NEXT_PUBLIC_TURNSTILE_SITE_KEY & TURNSTILE_SECRET_KEY'}
+                </p>
+              </div>
+            </div>
           </div>
         </section>
       )}

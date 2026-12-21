@@ -1,10 +1,31 @@
 'use client'
 
-import { Suspense, useState, useTransition } from 'react'
+import { Suspense, useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Building2, Eye, EyeOff, Lock, ShieldAlert, User } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Lock, ShieldAlert, ShieldCheck, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { sanitizeRedirectPath } from '@/lib/redirect'
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        el: HTMLElement,
+        options: {
+          sitekey: string
+          callback: (token: string) => void
+          'expired-callback'?: () => void
+          'error-callback'?: () => void
+          theme?: 'light' | 'dark' | 'auto'
+        },
+      ) => string
+      reset: (widgetId?: string) => void
+      remove: (widgetId?: string) => void
+    }
+  }
+}
 
 function LoginForm() {
   const router = useRouter()
@@ -12,10 +33,51 @@ function LoginForm() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [requires2FA, setRequires2FA] = useState(false)
+  const [totpCode, setTotpCode] = useState('')
+  const [turnstileToken, setTurnstileToken] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isPending, startTransition] = useTransition()
+  const totpInputRef = useRef<HTMLInputElement>(null)
+  const turnstileRef = useRef<HTMLDivElement>(null)
+  const turnstileWidgetId = useRef<string | undefined>(undefined)
 
   const destination = sanitizeRedirectPath(searchParams.get('from'))
+
+  useEffect(() => {
+    if (!TURNSTILE_SITE_KEY || !turnstileRef.current) return
+
+    const renderWidget = () => {
+      if (!window.turnstile || !turnstileRef.current) return
+      if (turnstileWidgetId.current) return
+      turnstileWidgetId.current = window.turnstile.render(turnstileRef.current, {
+        sitekey: TURNSTILE_SITE_KEY,
+        theme: 'light',
+        callback: (token: string) => setTurnstileToken(token),
+        'expired-callback': () => setTurnstileToken(''),
+        'error-callback': () => setTurnstileToken(''),
+      })
+    }
+
+    if (window.turnstile) {
+      renderWidget()
+      return
+    }
+
+    const script = document.createElement('script')
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    script.async = true
+    script.defer = true
+    script.onload = renderWidget
+    document.head.appendChild(script)
+
+    return () => {
+      if (turnstileWidgetId.current && window.turnstile) {
+        window.turnstile.remove(turnstileWidgetId.current)
+        turnstileWidgetId.current = undefined
+      }
+    }
+  }, [])
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
@@ -26,18 +88,44 @@ function LoginForm() {
       return
     }
 
+    if (requires2FA && totpCode.trim().length !== 6) {
+      setErrorMessage('Please enter the 6-digit code from your Authenticator app.')
+      return
+    }
+
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setErrorMessage('Please complete the human verification check.')
+      return
+    }
+
     startTransition(async () => {
       try {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: username.trim(), password }),
+          body: JSON.stringify({
+            username: username.trim(),
+            password,
+            totpCode: requires2FA ? totpCode.trim() : undefined,
+            turnstileToken: TURNSTILE_SITE_KEY ? turnstileToken : undefined,
+          }),
         })
 
         const data = await res.json()
 
         if (!res.ok) {
           setErrorMessage(data.error || 'Authentication failed. Please check your credentials.')
+          if (turnstileWidgetId.current && window.turnstile) {
+            window.turnstile.reset(turnstileWidgetId.current)
+            setTurnstileToken('')
+          }
+          return
+        }
+
+        if (data.requires2FA) {
+          setRequires2FA(true)
+          setTotpCode('')
+          setTimeout(() => totpInputRef.current?.focus(), 60)
           return
         }
 
@@ -122,12 +210,66 @@ function LoginForm() {
           </div>
         </div>
 
+        {requires2FA && (
+          <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <label htmlFor="totp-code" className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+                <ShieldCheck className="size-4 text-indigo-600" />
+                2FA Authenticator Code (6 digits) *
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setRequires2FA(false)
+                  setTotpCode('')
+                  setErrorMessage('')
+                }}
+                className="text-[11px] font-semibold text-indigo-600 hover:underline"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="relative">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-indigo-400">
+                <KeyRound aria-hidden="true" className="size-4" />
+              </div>
+              <input
+                ref={totpInputRef}
+                id="totp-code"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                autoComplete="one-time-code"
+                required
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                className="block w-full rounded-xl border-2 border-indigo-300 bg-white py-2.5 pl-9 pr-3 text-center text-lg font-extrabold tracking-[0.35em] text-slate-900 placeholder:tracking-normal placeholder:text-slate-300 focus:border-indigo-600 focus:outline-none"
+              />
+            </div>
+            <p className="text-[11px] text-indigo-700/80">
+              Open Google Authenticator or Authy and enter the current 6-digit code.
+            </p>
+          </div>
+        )}
+
+        {TURNSTILE_SITE_KEY && (
+          <div className="flex justify-center pt-1">
+            <div ref={turnstileRef} />
+          </div>
+        )}
+
         <Button
           type="submit"
           disabled={isPending}
           className="mt-2 w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 py-2.5 text-sm font-bold text-white shadow-md shadow-indigo-500/20 transition hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50"
         >
-          {isPending ? 'Verifying credentials...' : 'Sign in to workspace'}
+          {isPending
+            ? 'Verifying credentials...'
+            : requires2FA
+              ? 'Verify 2FA & Sign in'
+              : 'Sign in to workspace'}
         </Button>
       </form>
 
