@@ -14,6 +14,7 @@ import {
   CircleDollarSign,
   ClipboardList,
   Droplets,
+  History,
   Home,
   LayoutDashboard,
   MoreHorizontal,
@@ -39,6 +40,7 @@ const navigation: NavItem[] = [
   { labelKey: 'navUtilities', icon: Zap, href: '/utilities' },
   { labelKey: 'navWifi', icon: Wifi, href: '/wifi' },
   { labelKey: 'navReports', icon: BarChart3, href: '/reports' },
+  { labelKey: 'navLogs', icon: History, href: '/logs' },
 ]
 
 const pageTitleKeys: Record<string, TranslationKey> = {
@@ -49,6 +51,7 @@ const pageTitleKeys: Record<string, TranslationKey> = {
   '/wifi': 'titleWifi',
   '/monthly-records': 'titleBills',
   '/reports': 'titleReports',
+  '/logs': 'titleLogs',
 }
 
 const foundationCards: { label: string; value: string; detail: string; icon: LucideIcon }[] = [
@@ -81,7 +84,8 @@ export function RentersShell({
   const headerTitle = titleKey ? t(titleKey) : title ?? t('titleOverview')
 
   // Primary mobile tabs (5 core destinations + 1 dynamic/more tab)
-  const isSecondaryActive = pathname === '/rooms' || pathname === '/reports'
+  const isSecondaryActive =
+    pathname === '/rooms' || pathname === '/reports' || pathname === '/logs'
 
   const secondaryActiveItem = isSecondaryActive
     ? navigation.find((n) => n.href === pathname)
@@ -92,9 +96,11 @@ export function RentersShell({
       {/* Desktop Sidebar */}
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-indigo-100/80 bg-white/95 backdrop-blur-md lg:flex z-30">
         <div className="flex h-20 items-center gap-3 border-b border-indigo-100/60 px-7">
-          <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 text-white shadow-md shadow-indigo-500/25">
-            <Building2 aria-hidden="true" className="size-5" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="Renters logo"
+            className="size-10 rounded-xl object-contain shadow-xs shrink-0"
+          />
           <div>
             <p className="text-base font-bold tracking-tight bg-gradient-to-r from-indigo-700 to-violet-700 bg-clip-text text-transparent">{t('appName')}</p>
             <p className="text-xs text-slate-500">{t('appSubtitle')}</p>
@@ -146,9 +152,11 @@ export function RentersShell({
         <header className="sticky top-0 z-30 flex flex-col border-b border-indigo-100/80 bg-white/90 backdrop-blur-xl shadow-[0_1px_12px_rgba(79,70,229,0.05)]">
           <div className="flex h-13 sm:h-16 lg:h-20 items-center justify-between px-3 sm:px-6 lg:px-8 gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex size-8 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 text-white lg:hidden shadow-sm shadow-indigo-500/25 shrink-0">
-                <Building2 aria-hidden="true" className="size-4" />
-              </div>
+              <img
+                src="/logo.png"
+                alt="Renters logo"
+                className="size-8 rounded-xl object-contain lg:hidden shadow-xs shrink-0"
+              />
               <div className="min-w-0">
                 <p className="text-[10px] font-semibold text-indigo-500 uppercase tracking-wider hidden sm:block">
                   {t('appSubtitle')}
@@ -448,8 +456,8 @@ export function RentersShell({
           </button>
         </div>
 
-        {/* On Tablet Screens (sm to lg): All 7 Apps Laid Out */}
-        <div className="hidden sm:grid sm:grid-cols-7 items-center gap-1">
+        {/* On Tablet Screens (sm to lg): All 8 Apps Laid Out */}
+        <div className="hidden sm:grid sm:grid-cols-8 items-center gap-1">
           {navigation.map((item) => {
             const Icon = item.icon
             const isActive = item.href === pathname || (item.href === '/residents' && pathname.startsWith('/residents/'))
@@ -530,6 +538,13 @@ export function RentersShell({
                   iconColor: 'bg-indigo-100 text-indigo-700',
                   desc: t('moreReportsDesc'),
                 },
+                {
+                  label: t('moreLogsTitle'),
+                  href: '/logs',
+                  icon: History,
+                  iconColor: 'bg-violet-100 text-violet-700',
+                  desc: t('moreLogsDesc'),
+                },
               ].map((item) => {
                 const Icon = item.icon
                 const isActive = pathname === item.href
@@ -566,9 +581,11 @@ export function RentersShell({
             {/* Quick summary, Language Switcher & Sign out */}
             <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="flex size-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 shrink-0">
-                  <Building2 className="size-3.5" />
-                </div>
+                <img
+                  src="/logo.png"
+                  alt="Renters logo"
+                  className="size-7 rounded-lg object-contain shrink-0"
+                />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-slate-800 truncate">{t('buildingSummary')}</p>
                   <p className="text-[10px] text-slate-400 truncate">{t('appSubtitle')}</p>

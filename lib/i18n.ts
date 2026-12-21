@@ -19,6 +19,7 @@ export const translations = {
     navUtilities: 'বিদ্যুৎ',
     navWifi: 'ওয়াইফাই',
     navReports: 'রিপোর্ট',
+    navLogs: 'লগ ও অ্যাকাউন্ট',
     navMore: 'আরও',
 
     // Page titles
@@ -29,6 +30,7 @@ export const translations = {
     titleWifi: 'ওয়াইফাই ও ডিভাইস',
     titleBills: 'মাসিক বিল ও আদায়',
     titleReports: 'আর্থিক রিপোর্ট',
+    titleLogs: 'লগ ও অ্যাকাউন্ট',
 
     // More sheet
     moreTitle: 'আরও অপশন',
@@ -37,6 +39,8 @@ export const translations = {
     moreRoomsDesc: 'খালি/ভাড়া রুম, ফ্লোর ও মাসিক ভাড়া সেট করুন',
     moreReportsTitle: 'আর্থিক রিপোর্ট',
     moreReportsDesc: 'মাসিক আয়, আদায়ের হার ও স্থায়ী হিসাব',
+    moreLogsTitle: 'লগ ইতিহাস ও অ্যাকাউন্ট',
+    moreLogsDesc: 'সব ইউজারের কাজের লগ দেখুন ও নতুন লগইন অ্যাকাউন্ট তৈরি করুন',
     currentBadge: 'চালু আছে',
 
     // Overview Top Header & Quick Actions
@@ -157,6 +161,7 @@ export const translations = {
     navUtilities: 'Utilities',
     navWifi: 'WiFi',
     navReports: 'Reports',
+    navLogs: 'Logs & Users',
     navMore: 'More',
 
     // Page titles
@@ -167,6 +172,7 @@ export const translations = {
     titleWifi: 'WiFi & devices',
     titleBills: 'Monthly billing & payments',
     titleReports: 'Financial reports & analytics',
+    titleLogs: 'Activity Logs & Accounts',
 
     // More sheet
     moreTitle: 'Building Workspace',
@@ -175,6 +181,8 @@ export const translations = {
     moreRoomsDesc: 'Occupancy, floor assignments & base monthly rents',
     moreReportsTitle: 'Financial Reports',
     moreReportsDesc: 'Income trends, collection rates & permanent ledger',
+    moreLogsTitle: 'Activity Logs & Accounts',
+    moreLogsDesc: 'View all user logs and manage multiple login accounts',
     currentBadge: 'Current',
 
     // Overview Top Header & Quick Actions

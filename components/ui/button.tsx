@@ -4,20 +4,21 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-current [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 cursor-pointer items-center justify-center rounded-xl border border-transparent bg-clip-padding text-sm font-semibold whitespace-nowrap transition-all duration-200 outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:text-current [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: 'bg-slate-950 text-white shadow-xs hover:bg-slate-800 [a]:hover:bg-slate-800',
+        default:
+          'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25 hover:from-indigo-700 hover:to-violet-700 hover:shadow-md hover:shadow-indigo-500/35 hover:-translate-y-0.5',
         outline:
-          'border border-slate-300 bg-white text-slate-800 shadow-xs hover:bg-slate-100 hover:text-slate-950 aria-expanded:bg-slate-100 aria-expanded:text-slate-950',
+          'border border-indigo-200/80 bg-white text-slate-700 shadow-2xs hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-800 hover:-translate-y-0.5 aria-expanded:bg-indigo-50 aria-expanded:text-indigo-900',
         secondary:
-          'border border-slate-200 bg-slate-100 text-slate-800 hover:bg-slate-200 hover:text-slate-950 aria-expanded:bg-slate-200 aria-expanded:text-slate-950',
+          'border border-indigo-100 bg-indigo-50/80 text-indigo-800 hover:bg-indigo-100 hover:text-indigo-950 aria-expanded:bg-indigo-100 aria-expanded:text-indigo-950',
         ghost:
-          'text-slate-700 hover:bg-slate-100 hover:text-slate-950 aria-expanded:bg-slate-100 aria-expanded:text-slate-950',
+          'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700 aria-expanded:bg-indigo-50 aria-expanded:text-indigo-800',
         destructive:
-          'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 focus-visible:border-rose-400 focus-visible:ring-rose-200',
-        link: 'text-slate-900 underline-offset-4 hover:underline',
+          'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-600 hover:text-white hover:border-rose-600 hover:shadow-sm focus-visible:border-rose-400 focus-visible:ring-rose-200',
+        link: 'text-indigo-600 underline-offset-4 hover:underline hover:text-indigo-800',
       },
       size: {
         default:
