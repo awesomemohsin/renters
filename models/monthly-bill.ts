@@ -66,6 +66,12 @@ const monthlyBillSchema = new Schema(
 
     // A. Rent
     monthlyRent: { type: Number, required: true, min: 0 },
+    rentPaymentType: {
+      type: String,
+      enum: ['running', 'postpaid'],
+      default: 'running',
+    },
+    rentForMonth: { type: String, default: '', trim: true },
 
     // B. Electricity (from finalized MonthlyElectricityAllocation)
     electricityAllocationId: {
@@ -75,7 +81,7 @@ const monthlyBillSchema = new Schema(
     },
     electricityUnits: { type: Number, required: true, min: 0, default: 0 },
     electricityMainMeterShare: { type: Number, required: true, min: 0, default: 0 },
-    electricityAdditionalCharge: { type: Number, required: true, min: 0, default: 0 },
+    electricityAdditionalCharge: { type: Number, required: true, default: 0 },
     totalElectricity: { type: Number, required: true, min: 0, default: 0 },
 
     // C. WiFi

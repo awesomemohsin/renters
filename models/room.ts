@@ -7,6 +7,7 @@ const roomSchema = new Schema(
     status: { type: String, enum: ['occupied', 'vacant'], default: 'vacant', required: true },
     monthlyRent: { type: Number, default: null, min: 0 },
     currentResident: { type: String, default: null, trim: true },
+    currentResidentNickname: { type: String, default: null, trim: true },
   },
   { timestamps: true },
 )

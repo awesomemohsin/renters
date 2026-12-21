@@ -83,6 +83,8 @@ export async function POST(
             oldRoomNumber = oldRoom.roomNumber
             oldRoomFloor = oldRoom.floor
             oldRoom.status = 'vacant'
+            oldRoom.currentResident = null
+            oldRoom.currentResidentNickname = null
             await oldRoom.save(queryOpts)
           }
         }
@@ -136,6 +138,8 @@ export async function POST(
 
         // Mark new room as occupied
         newRoom.status = 'occupied'
+        newRoom.currentResident = resident.fullName
+        newRoom.currentResidentNickname = resident.nickname || ''
         if (newMonthlyRent > 0) {
           newRoom.monthlyRent = newMonthlyRent
         }

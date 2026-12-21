@@ -9,7 +9,19 @@ export async function GET() {
     await connectToDatabase()
     await ensureRoomsExist()
     const rooms = await Room.find().sort({ roomNumber: 1 }).lean()
-    return NextResponse.json({ rooms })
+    const activeResidents = await Resident.find({ status: 'active', roomId: { $ne: null } })
+      .select('roomId fullName nickname')
+      .lean()
+    const resByRoomId = new Map(activeResidents.map((r: { roomId: unknown; fullName: string; nickname?: string }) => [String(r.roomId), r]))
+    const enrichedRooms = rooms.map((room) => {
+      const active = resByRoomId.get(String(room._id))
+      return {
+        ...room,
+        currentResident: active ? active.fullName : room.currentResident,
+        currentResidentNickname: active ? active.nickname || '' : room.currentResidentNickname || '',
+      }
+    })
+    return NextResponse.json({ rooms: enrichedRooms })
   } catch {
     return NextResponse.json({ error: 'Unable to load rooms.' }, { status: 500 })
   }

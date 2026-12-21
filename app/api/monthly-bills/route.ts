@@ -268,6 +268,27 @@ export async function POST(request: Request) {
             await res.save({ session })
           }
 
+          const rentPaymentType: 'running' | 'postpaid' =
+            (res as { rentPaymentType?: string }).rentPaymentType === 'postpaid'
+              ? 'postpaid'
+              : 'running'
+
+          // Determine which month's rent this bill covers
+          const getPrevMonth = (ym: string) => {
+            const [y, m] = ym.split('-').map(Number)
+            const d = new Date(Date.UTC(y, m - 2, 1))
+            return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+          }
+          const rentForMonth =
+            rentPaymentType === 'postpaid' ? getPrevMonth(billingMonth) : billingMonth
+
+          // If resident pays after 1 month of stay (postpaid) and moved in this very month,
+          // no rent is due yet on this month's bill (they pay next month after completing 1 month).
+          const moveInMonth = (res.moveInDate || '').slice(0, 7)
+          if (rentPaymentType === 'postpaid' && moveInMonth && moveInMonth >= billingMonth) {
+            effectiveRent = 0
+          }
+
           await MonthlyBill.create(
             [
               {
@@ -279,6 +300,8 @@ export async function POST(request: Request) {
                 roomNumber: effectiveRoomNumber,
                 floor: effectiveFloor,
                 monthlyRent: effectiveRent,
+                rentPaymentType,
+                rentForMonth,
                 electricityAllocationId:
                   hasUsableAllocation && alloc ? alloc._id : null,
                 electricityUnits,

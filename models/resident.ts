@@ -21,6 +21,7 @@ const roomHistorySchema = new Schema(
 
 const residentSchema = new Schema({
   fullName: { type: String, required: true, trim: true, minlength: 2 },
+  nickname: { type: String, trim: true, default: '' },
   partnerName: { type: String, trim: true, default: '' },
   partnerPhone: { type: String, trim: true, default: '' },
   partnerNid: { type: String, trim: true, default: '' },
@@ -41,6 +42,12 @@ const residentSchema = new Schema({
   otherDocuments: { type: [documentSchema], default: [] },
   roomId: { type: Schema.Types.ObjectId, ref: 'Room', default: null },
   monthlyRent: { type: Number, required: true, min: 0 },
+  rentPaymentType: {
+    type: String,
+    enum: ['running', 'postpaid'],
+    default: 'running',
+    required: true,
+  },
   wifiCharge: { type: Number, default: 0, min: 0 },
   advanceBalance: { type: Number, default: 0, min: 0 },
   securityDeposit: { type: Number, default: null, min: 0 },
@@ -51,6 +58,6 @@ const residentSchema = new Schema({
 }, { timestamps: true })
 
 residentSchema.index({ status: 1, roomId: 1 }, { unique: true, partialFilterExpression: { status: 'active', roomId: { $type: 'objectId' } } })
-residentSchema.index({ fullName: 'text', phone: 'text' })
+residentSchema.index({ fullName: 'text', nickname: 'text', phone: 'text' })
 export type ResidentDocument = InferSchemaType<typeof residentSchema> & { _id: mongoose.Types.ObjectId }
 export const Resident = mongoose.models.Resident || mongoose.model('Resident', residentSchema)

@@ -150,6 +150,7 @@ export async function GET(request: Request) {
           ? {
               _id: String(resident._id),
               fullName: resident.fullName,
+              nickname: resident.nickname || '',
               phone: resident.phone,
               email: resident.email,
               nidNumber: resident.nidNumber || '',
@@ -161,6 +162,7 @@ export async function GET(request: Request) {
               nidFrontUrl: resident.nidFront?.url || '',
               nidBackUrl: resident.nidBack?.url || '',
               moveInDate: resident.moveInDate || '',
+              rentPaymentType: resident.rentPaymentType === 'postpaid' ? 'postpaid' : 'running',
               advanceBalance: Number(resident.advanceBalance ?? 0),
               roomHistory: resident.roomHistory || [],
               status: resident.status,
@@ -169,6 +171,7 @@ export async function GET(request: Request) {
         pastResidents: (pastResidentsByRoomId.get(roomIdStr) || []).map((pr) => ({
           _id: String(pr._id),
           fullName: pr.fullName,
+          nickname: pr.nickname || '',
           phone: pr.phone,
           nidNumber: pr.nidNumber || '',
           photoUrl: pr.profilePhoto?.url || '',
@@ -211,13 +214,19 @@ export async function GET(request: Request) {
               billingMonth: bill.billingMonth,
               status: bill.status,
               monthlyRent: bill.monthlyRent,
+              rentPaymentType: bill.rentPaymentType === 'postpaid' ? 'postpaid' : 'running',
+              rentForMonth: bill.rentForMonth || bill.billingMonth,
+              rentPaid: Number(bill.rentPaid ?? 0),
               electricityUnits: bill.electricityUnits,
               totalElectricity: bill.totalElectricity,
+              electricityPaid: Number(bill.electricityPaid ?? 0),
               wifiCharge: bill.wifiCharge,
+              wifiPaid: Number(bill.wifiPaid ?? 0),
               totalPayable: bill.totalPayable,
               totalPaid: bill.totalPaid,
               remainingDue: bill.remainingDue,
               previousOutstanding: bill.previousOutstanding,
+              previousOutstandingPaid: Number(bill.previousOutstandingPaid ?? 0),
             }
           : null,
       }

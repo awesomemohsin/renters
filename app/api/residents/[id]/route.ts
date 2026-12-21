@@ -12,6 +12,7 @@ import { WiFiDevice } from '@/models/wifi-device'
 
 const STRING_FIELDS = [
   'fullName',
+  'nickname',
   'partnerName',
   'partnerPhone',
   'partnerNid',
@@ -91,7 +92,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           if (resident.roomId) {
             await Room.findByIdAndUpdate(
               resident.roomId,
-              { $set: { status: 'vacant', currentResident: null } },
+              { $set: { status: 'vacant', currentResident: null, currentResidentNickname: null } },
               { session, runValidators: true },
             )
           }
@@ -163,6 +164,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             }
           }
 
+          if (body.rentPaymentType !== undefined) {
+            resident.rentPaymentType = body.rentPaymentType === 'postpaid' ? 'postpaid' : 'running'
+          }
+
           if (body.wifiCharge !== undefined) {
             if (body.wifiCharge === '' || body.wifiCharge === null) {
               resident.wifiCharge = 0
@@ -197,6 +202,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
                 $set: {
                   status: 'occupied',
                   currentResident: resident.fullName,
+                  currentResidentNickname: resident.nickname || '',
                   monthlyRent: resident.monthlyRent,
                 },
               },

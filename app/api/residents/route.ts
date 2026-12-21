@@ -24,6 +24,7 @@ export async function GET(request: Request) {
       const safeSearch = escapeRegex(search)
       query.$or = [
         { fullName: { $regex: safeSearch, $options: 'i' } },
+        { nickname: { $regex: safeSearch, $options: 'i' } },
         { phone: { $regex: safeSearch, $options: 'i' } },
       ]
     }
@@ -113,6 +114,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json()
     const fullName = cleanString(body.fullName)
+    const nickname = cleanString(body.nickname)
     const phone = cleanString(body.phone)
     const nidNumber = cleanString(body.nidNumber)
     const moveInDate = cleanString(body.moveInDate) || new Date().toISOString().slice(0, 10)
@@ -174,6 +176,7 @@ export async function POST(request: Request) {
             $set: {
               status: 'occupied',
               currentResident: fullName,
+              currentResidentNickname: nickname || '',
               monthlyRent,
             },
           },
@@ -187,6 +190,7 @@ export async function POST(request: Request) {
           [
             {
               fullName,
+              nickname,
               partnerName,
               partnerPhone,
               partnerNid,
@@ -203,6 +207,7 @@ export async function POST(request: Request) {
               emergencyContact: cleanString(body.emergencyContact),
               roomId: room._id,
               monthlyRent,
+              rentPaymentType: body.rentPaymentType === 'postpaid' ? 'postpaid' : 'running',
               wifiCharge,
               advanceBalance: 0,
               securityDeposit,
