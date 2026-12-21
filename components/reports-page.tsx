@@ -24,6 +24,7 @@ import {
   Wifi,
   Zap,
 } from 'lucide-react'
+import { useLanguage } from '@/components/language-provider'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -188,6 +189,8 @@ type TabType =
   | 'unpaid'
 
 export function ReportsPage() {
+  const { lang } = useLanguage()
+  const isBn = lang === 'bn'
   const [data, setData] = useState<ReportsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -286,10 +289,12 @@ export function ReportsPage() {
         <div className="min-w-0">
           <h1 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-foreground flex items-center gap-1.5 sm:gap-2 truncate">
             <BarChart3 className="size-4 sm:size-6 text-primary shrink-0" />
-            <span className="truncate">Financial Reports</span>
+            <span className="truncate">{isBn ? 'আর্থিক রিপোর্ট' : 'Financial Reports'}</span>
           </h1>
           <p className="hidden sm:block mt-0.5 text-xs sm:text-sm text-muted-foreground">
-            Complete financial visibility across rent, electricity, WiFi, collections, and dues.
+            {isBn
+              ? 'ভাড়া, বিদ্যুৎ, আদায় এবং বকেয়ার সম্পূর্ণ আর্থিক বিশ্লেষণ।'
+              : 'Complete financial visibility across rent, electricity, collections, and dues.'}
           </p>
         </div>
 
@@ -302,7 +307,7 @@ export function ReportsPage() {
             className="h-7.5 sm:h-9 px-2 sm:px-3 text-[11px] sm:text-sm"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
+            <span className="hidden sm:inline">{isBn ? 'রিফ্রেশ' : 'Refresh'}</span>
           </Button>
           <Button
             variant="outline"
@@ -311,7 +316,7 @@ export function ReportsPage() {
             className="h-7.5 sm:h-9 px-2 sm:px-3 text-[11px] sm:text-sm"
           >
             <Printer className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Print</span>
+            <span className="hidden sm:inline">{isBn ? 'প্রিন্ট' : 'Print'}</span>
           </Button>
         </div>
       </div>
@@ -326,7 +331,7 @@ export function ReportsPage() {
             onChange={(e) => setSelectedMonth(e.target.value)}
             className="w-full h-8 sm:h-9 bg-background border border-input rounded-lg sm:rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
           >
-            <option value="all">All Months</option>
+            <option value="all">{isBn ? 'সব মাস' : 'All Months'}</option>
             {data?.availableMonths?.map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -341,10 +346,10 @@ export function ReportsPage() {
             onChange={(e) => setSelectedFloor(e.target.value)}
             className="w-full h-8 sm:h-9 bg-background border border-input rounded-lg sm:rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
           >
-            <option value="all">All Floors</option>
+            <option value="all">{isBn ? 'সব তলা' : 'All Floors'}</option>
             {[1, 2, 3, 4, 5].map((fl) => (
               <option key={fl} value={String(fl)}>
-                Floor {fl}
+                {isBn ? `${fl} তলা` : `Floor ${fl}`}
               </option>
             ))}
           </select>
@@ -356,7 +361,7 @@ export function ReportsPage() {
             onChange={(e) => setSelectedRoom(e.target.value)}
             className="w-full h-8 sm:h-9 bg-background border border-input rounded-lg sm:rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
           >
-            <option value="all">All Rooms</option>
+            <option value="all">{isBn ? 'সব রুম' : 'All Rooms'}</option>
             {Array.from({ length: 26 }, (_, i) => i + 1).map((rn) => (
               <option key={rn} value={String(rn)}>
                 {formatRoomNumber(rn)}
@@ -369,7 +374,7 @@ export function ReportsPage() {
             <Search className="absolute left-2.5 top-2 sm:top-2.5 size-3.5 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Search name, room, phone..."
+              placeholder={isBn ? 'নাম, রুম, ফোন খুঁজুন...' : 'Search name, room, phone...'}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full h-8 sm:h-9 bg-background border border-input rounded-lg sm:rounded-xl pl-7 sm:pl-8 pr-2.5 text-[11px] sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
@@ -390,120 +395,120 @@ export function ReportsPage() {
         {/* 1. Monthly Rent Collection */}
         <div className="flex items-center justify-between sm:block border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
           <div className="flex items-center justify-between text-emerald-800/80 sm:mb-2">
-            <span className="text-xs font-semibold">Rent</span>
+            <span className="text-xs font-semibold">{isBn ? 'ভাড়া আদায়' : 'Rent'}</span>
             <DollarSign className="hidden sm:block size-4 text-emerald-600 shrink-0" />
           </div>
           <div className="text-sm sm:text-xl font-extrabold text-slate-900">
             {formatCurrency(data?.summary.monthlyRentCollection ?? 0)}
           </div>
-          <div className="hidden sm:block text-xs text-slate-500 mt-1">Paid on rent</div>
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">{isBn ? 'মোট ভাড়া জমা' : 'Paid on rent'}</div>
         </div>
 
         {/* 2. Monthly Electricity Collection */}
         <div className="flex items-center justify-between sm:block border border-amber-200/80 bg-gradient-to-br from-white to-amber-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
           <div className="flex items-center justify-between text-amber-800/80 sm:mb-2">
-            <span className="text-xs font-semibold">Electricity</span>
+            <span className="text-xs font-semibold">{isBn ? 'বিদ্যুৎ আদায়' : 'Electricity'}</span>
             <Zap className="hidden sm:block size-4 text-amber-500 shrink-0" />
           </div>
           <div className="text-sm sm:text-xl font-extrabold text-slate-900">
             {formatCurrency(data?.summary.monthlyElectricityCollection ?? 0)}
           </div>
-          <div className="hidden sm:block text-xs text-slate-500 mt-1">Meter & surcharge</div>
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">{isBn ? 'মিটার ও চার্জ' : 'Meter & surcharge'}</div>
         </div>
 
         {/* 3. Monthly WiFi Collection */}
         <div className="flex items-center justify-between sm:block border border-sky-200/80 bg-gradient-to-br from-white to-sky-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
           <div className="flex items-center justify-between text-sky-800/80 sm:mb-2">
-            <span className="text-xs font-semibold">WiFi</span>
+            <span className="text-xs font-semibold">{isBn ? 'ওয়াইফাই' : 'WiFi'}</span>
             <Wifi className="hidden sm:block size-4 text-sky-500 shrink-0" />
           </div>
           <div className="text-sm sm:text-xl font-extrabold text-slate-900">
             {formatCurrency(data?.summary.monthlyWifiCollection ?? 0)}
           </div>
-          <div className="hidden sm:block text-xs text-slate-500 mt-1">Paid on WiFi</div>
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">{isBn ? 'ওয়াইফাই জমা' : 'Paid on WiFi'}</div>
         </div>
 
         {/* 4. Total Amount Billed */}
         <div className="flex items-center justify-between sm:block border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
           <div className="flex items-center justify-between text-indigo-800/80 sm:mb-2">
-            <span className="text-xs font-semibold">Billed</span>
+            <span className="text-xs font-semibold">{isBn ? 'মোট বিল' : 'Billed'}</span>
             <Layers className="hidden sm:block size-4 text-indigo-600 shrink-0" />
           </div>
           <div className="text-sm sm:text-xl font-extrabold text-slate-900">
             {formatCurrency(data?.summary.totalAmountBilled ?? 0)}
           </div>
           <div className="hidden sm:block text-xs text-slate-500 mt-1">
-            {data?.summary.totalBillsCount ?? 0} invoices
+            {data?.summary.totalBillsCount ?? 0} {isBn ? 'টি বিল' : 'invoices'}
           </div>
         </div>
 
         {/* 5. Total Amount Collected */}
         <div className="flex items-center justify-between sm:block border border-teal-200/80 bg-gradient-to-br from-white to-teal-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
           <div className="flex items-center justify-between text-teal-800/80 sm:mb-2">
-            <span className="text-xs font-semibold">Collected</span>
+            <span className="text-xs font-semibold">{isBn ? 'মোট আদায়' : 'Collected'}</span>
             <CheckCircle2 className="hidden sm:block size-4 text-teal-600 shrink-0" />
           </div>
           <div className="text-sm sm:text-xl font-extrabold text-teal-700">
             {formatCurrency(data?.summary.totalAmountCollected ?? 0)}
           </div>
           <div className="hidden sm:block text-xs text-slate-500 mt-1">
-            {data?.summary.paidBillsCount ?? 0} paid bills
+            {data?.summary.paidBillsCount ?? 0} {isBn ? 'টি পরিশোধিত' : 'paid bills'}
           </div>
         </div>
 
         {/* 6. Total Outstanding Due */}
         <div className="flex items-center justify-between sm:block border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
           <div className="flex items-center justify-between text-rose-800/80 sm:mb-2">
-            <span className="text-xs font-semibold">Due</span>
+            <span className="text-xs font-semibold">{isBn ? 'মোট বকেয়া' : 'Due'}</span>
             <AlertTriangle className="hidden sm:block size-4 text-rose-500 shrink-0" />
           </div>
           <div className="text-sm sm:text-xl font-extrabold text-rose-600">
             {formatCurrency(data?.summary.totalOutstandingDue ?? 0)}
           </div>
           <div className="hidden sm:block text-xs text-slate-500 mt-1">
-            {data?.summary.unpaidBillsCount ?? 0} unpaid / {data?.summary.partiallyPaidBillsCount ?? 0} partial
+            {data?.summary.unpaidBillsCount ?? 0} {isBn ? 'বাকি' : 'unpaid'} / {data?.summary.partiallyPaidBillsCount ?? 0} {isBn ? 'আংশিক' : 'partial'}
           </div>
         </div>
 
         {/* 7. Previous Month Outstanding */}
         <div className="flex items-center justify-between sm:block border border-orange-200/80 bg-gradient-to-br from-white to-orange-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
           <div className="flex items-center justify-between text-orange-800/80 sm:mb-2">
-            <span className="text-xs font-semibold">Carried</span>
+            <span className="text-xs font-semibold">{isBn ? 'আগের বাকি' : 'Carried'}</span>
             <Clock className="hidden sm:block size-4 text-orange-500 shrink-0" />
           </div>
           <div className="text-sm sm:text-xl font-extrabold text-orange-600">
             {formatCurrency(data?.summary.previousMonthOutstanding ?? 0)}
           </div>
-          <div className="hidden sm:block text-xs text-slate-500 mt-1">From prior months</div>
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">{isBn ? 'আগের মাস থেকে' : 'From prior months'}</div>
         </div>
 
         {/* 8. Current Collection Rate */}
         <div className="flex items-center justify-between sm:block border border-violet-200/80 bg-gradient-to-br from-white to-violet-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
           <div className="flex items-center justify-between text-violet-800/80 sm:mb-2">
-            <span className="text-xs font-semibold">Rate</span>
+            <span className="text-xs font-semibold">{isBn ? 'আদায়ের হার' : 'Rate'}</span>
             <TrendingUp className="hidden sm:block size-4 text-violet-600 shrink-0" />
           </div>
           <div className="text-sm sm:text-xl font-extrabold text-violet-700">
             {data?.summary.collectionRate ?? 0}%
           </div>
           <div className="hidden sm:block text-xs text-slate-500 mt-1">
-            {(data?.summary.collectionRate ?? 0) >= 80 ? 'Good pacing' : 'Action needed'}
+            {(data?.summary.collectionRate ?? 0) >= 80 ? (isBn ? 'ভালো গতি' : 'Good pacing') : isBn ? 'বকেয়া আছে' : 'Action needed'}
           </div>
         </div>
       </div>
 
-      {/* PART C: NAVIGATION TABS */}
-      <div className="border-b border-border print:hidden overflow-x-auto scrollbar-none">
-        <nav className="flex space-x-1 sm:space-x-3 pb-1 text-xs sm:text-sm font-medium">
+      {/* PART C: NAVIGATION TABS (Compact 4x2 grid on mobile — zero horizontal scroll) */}
+      <div className="print:hidden">
+        <nav className="grid grid-cols-4 sm:flex sm:flex-wrap gap-1.5 text-[11px] sm:text-xs font-semibold">
           {[
-            { id: 'income', label: 'Income & Collections', icon: TrendingUp },
-            { id: 'residents', label: 'Resident Balances', icon: User },
-            { id: 'rooms', label: 'Room Billing (26 Rooms)', icon: Layers },
-            { id: 'electricity', label: 'Electricity Consumption', icon: Zap },
-            { id: 'meters', label: 'Main Meter Distribution', icon: BarChart3 },
-            { id: 'wifi', label: 'WiFi Services', icon: Wifi },
-            { id: 'payments', label: 'Payment Ledger', icon: CreditCard },
-            { id: 'unpaid', label: 'Unpaid & Partial Bills', icon: AlertTriangle },
+            { id: 'income', label: isBn ? 'আয়' : 'Income', full: isBn ? 'আয় ও আদায়' : 'Income & Collections', icon: TrendingUp },
+            { id: 'residents', label: isBn ? 'ভাড়াটিয়া' : 'Residents', full: isBn ? 'ভাড়াটিয়া হিসাব' : 'Resident Balances', icon: User },
+            { id: 'rooms', label: isBn ? 'রুম' : 'Rooms', full: isBn ? 'রুম বিলিং' : 'Room Billing', icon: Layers },
+            { id: 'electricity', label: isBn ? 'বিদ্যুৎ' : 'Electric', full: isBn ? 'বিদ্যুৎ ব্যবহার' : 'Electricity', icon: Zap },
+            { id: 'meters', label: isBn ? 'মিটার' : 'Meters', full: isBn ? 'মেইন মিটার' : 'Main Meters', icon: BarChart3 },
+            { id: 'wifi', label: isBn ? 'ওয়াইফাই' : 'WiFi', full: isBn ? 'ওয়াইফাই' : 'WiFi Services', icon: Wifi },
+            { id: 'payments', label: isBn ? 'পেমেন্ট' : 'Payments', full: isBn ? 'পেমেন্ট লগ' : 'Payment Ledger', icon: CreditCard },
+            { id: 'unpaid', label: isBn ? 'বাকি' : 'Unpaid', full: isBn ? 'বাকি বিল' : 'Unpaid & Partial', icon: AlertTriangle },
           ].map((tab) => {
             const Icon = tab.icon
             const isActive = activeTab === tab.id
@@ -511,14 +516,15 @@ export function ReportsPage() {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as TabType)}
-                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm border-b-2 whitespace-nowrap transition-colors ${
+                className={`flex items-center justify-center gap-1 px-2 py-1.5 sm:px-3 sm:py-2 rounded-xl border transition-all ${
                   isActive
-                    ? 'border-primary text-primary font-semibold'
-                    : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/30'
+                    ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
+                    : 'border-indigo-100 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-700'
                 }`}
               >
-                <Icon className="size-3.5 sm:size-4 shrink-0" />
-                {tab.label}
+                <Icon className="size-3 sm:size-3.5 shrink-0" />
+                <span className="sm:hidden">{tab.label}</span>
+                <span className="hidden sm:inline">{tab.full}</span>
               </button>
             )
           })}

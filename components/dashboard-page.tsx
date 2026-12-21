@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   AlertCircle,
   ArrowRight,
@@ -172,6 +173,7 @@ const floors = [
 ]
 
 export function DashboardPage() {
+  const router = useRouter()
   const { t, lang } = useLanguage()
   const currentMonth = new Date().toISOString().slice(0, 7)
   const [selectedMonth, setSelectedMonth] = useState(currentMonth)
@@ -838,7 +840,7 @@ export function DashboardPage() {
           <h2 className="text-xs sm:text-sm font-bold text-slate-800">{t('quickActionsTitle')}</h2>
           <span className="text-[11px] font-medium text-indigo-500">{t('quickActionsHint')}</span>
         </div>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-2.5">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
           {[
             {
               mode: 'rent' as QuickActionMode,
@@ -855,32 +857,11 @@ export function DashboardPage() {
               iconCls: 'bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-amber-500/30',
             },
             {
-              mode: 'wifi' as QuickActionMode,
-              label: t('collectWifi'),
-              icon: Wifi,
-              cardCls: 'border-sky-200 bg-gradient-to-br from-sky-50 to-blue-50/80 hover:from-sky-100 hover:to-blue-100 text-sky-950 shadow-sky-500/10',
-              iconCls: 'bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sky-500/30',
-            },
-            {
               mode: 'all' as QuickActionMode,
               label: t('collectAll'),
               icon: Banknote,
               cardCls: 'border-indigo-200 bg-gradient-to-br from-indigo-50 to-violet-50/80 hover:from-indigo-100 hover:to-violet-100 text-indigo-950 shadow-indigo-500/10',
               iconCls: 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-indigo-500/30',
-            },
-            {
-              mode: 'reading' as QuickActionMode,
-              label: t('quickMeterReading'),
-              icon: Gauge,
-              cardCls: 'border-rose-200 bg-gradient-to-br from-rose-50 to-pink-50/80 hover:from-rose-100 hover:to-pink-100 text-rose-950 shadow-rose-500/10',
-              iconCls: 'bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-rose-500/30',
-            },
-            {
-              mode: 'advance' as QuickActionMode,
-              label: t('quickAdvance'),
-              icon: Wallet,
-              cardCls: 'border-cyan-200 bg-gradient-to-br from-cyan-50 to-teal-50/80 hover:from-cyan-100 hover:to-teal-100 text-cyan-950 shadow-cyan-500/10',
-              iconCls: 'bg-gradient-to-br from-cyan-500 to-teal-600 text-white shadow-cyan-500/30',
             },
           ].map((btn) => {
             const Icon = btn.icon
@@ -889,7 +870,7 @@ export function DashboardPage() {
                 key={btn.mode}
                 type="button"
                 onClick={() => setQuickAction(btn.mode)}
-                className={`group flex flex-col items-center justify-center gap-1 rounded-2xl border px-2 py-2 sm:p-3 text-center shadow-sm transition-all active:scale-95 ${btn.cardCls}`}
+                className={`group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2.5 rounded-2xl border px-2 py-2.5 sm:p-3.5 text-center shadow-sm transition-all active:scale-95 ${btn.cardCls}`}
               >
                 <div className={`flex size-8 sm:size-9 items-center justify-center rounded-xl shadow-sm transition group-hover:scale-105 ${btn.iconCls}`}>
                   <Icon className="size-4 sm:size-[18px]" />
@@ -974,24 +955,32 @@ export function DashboardPage() {
 
       {/* ----------------- Filters & Floor Pills ----------------- */}
       <div className="mt-2.5 sm:mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-indigo-100 pb-2.5 sm:pb-3.5">
-        {/* Floor Pills */}
-        <div className="flex overflow-x-auto gap-1.5 scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none]">
+        {/* Floor Pills — All 6 fit in 1 row with zero horizontal scroll */}
+        <div className="grid grid-cols-6 sm:flex gap-1 sm:gap-1.5">
           {floors.map((floor) => (
             <button
               key={floor.value}
               type="button"
               onClick={() => setSelectedFloor(floor.value)}
-              className={`rounded-full px-3 py-1 sm:px-3.5 sm:py-1.5 text-xs font-semibold whitespace-nowrap transition-all ${
+              className={`rounded-full px-1 py-1 sm:px-3.5 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-center whitespace-nowrap transition-all ${
                 selectedFloor === floor.value
                   ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25'
                   : 'bg-white border border-indigo-100 text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/50'
               }`}
             >
-              {floor.value === 0
-                ? t('allFloors')
-                : lang === 'bn'
-                  ? `${floor.value} ${t('floorPrefix')}`
-                  : floor.label}
+              {floor.value === 0 ? (
+                <>
+                  <span className="sm:hidden">{lang === 'bn' ? 'সব' : 'All'}</span>
+                  <span className="hidden sm:inline">{t('allFloors')}</span>
+                </>
+              ) : lang === 'bn' ? (
+                `${floor.value} ${t('floorPrefix')}`
+              ) : (
+                <>
+                  <span className="sm:hidden">F{floor.value}</span>
+                  <span className="hidden sm:inline">{floor.label}</span>
+                </>
+              )}
             </button>
           ))}
         </div>
@@ -1152,18 +1141,6 @@ export function DashboardPage() {
                       {room.monthlyRent ? `৳${room.monthlyRent.toLocaleString()}` : '—'}
                     </span>
                   </div>
-
-                  <div className="hidden sm:flex items-center justify-between rounded-xl bg-sky-50/60 border border-sky-100/80 px-2.5 py-1 text-xs">
-                    <span className="flex items-center gap-1.5 font-semibold text-sky-900">
-                      <Wifi className="size-3 text-sky-500" />
-                      <span>{t('wifiLabel')}</span>
-                    </span>
-                    <span className="font-bold text-slate-900">
-                      {room.wifi && room.wifi.hasConfig && room.wifi.monthlyCharge > 0
-                        ? `৳${room.wifi.monthlyCharge}`
-                        : t('noneWord')}
-                    </span>
-                  </div>
                 </div>
               </div>
 
@@ -1233,7 +1210,7 @@ export function DashboardPage() {
                       className="size-9 sm:size-10 rounded-2xl object-cover border border-slate-200 shadow-xs"
                     />
                   ) : (
-                    <div className="flex size-9 sm:size-10 items-center justify-center rounded-2xl bg-slate-900 text-xs font-bold text-white">
+                    <div className="flex size-9 sm:size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-xs font-bold text-white shadow-sm">
                       {formatRoomNumber(activeRoom.roomNumber)}
                     </div>
                   )}
@@ -1275,8 +1252,8 @@ export function DashboardPage() {
                 onClick={() => setDrawerTab('renter')}
                 className={`flex items-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs font-semibold whitespace-nowrap transition ${
                   drawerTab === 'renter'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25'
+                    : 'text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
                 }`}
               >
                 <User className="size-3.5" /> {t('tabRenter')}
@@ -1292,18 +1269,6 @@ export function DashboardPage() {
                 }`}
               >
                 <Zap className="size-3.5" /> {t('tabElectricity')}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDrawerTab('wifi')}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs font-semibold whitespace-nowrap transition ${
-                  drawerTab === 'wifi'
-                    ? 'bg-sky-500 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Wifi className="size-3.5" /> {t('tabWifi')}
               </button>
 
               <button
@@ -1348,7 +1313,7 @@ export function DashboardPage() {
                               className="size-20 rounded-2xl object-cover border-2 border-white shadow-md"
                             />
                           ) : (
-                            <div className="flex size-20 items-center justify-center rounded-2xl bg-slate-900 text-white font-bold text-xl">
+                            <div className="flex size-20 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white font-bold text-xl shadow-sm">
                               {activeRoom.resident.fullName.charAt(0)}
                             </div>
                           )}
@@ -1979,7 +1944,7 @@ export function DashboardPage() {
                       <button
                         type="submit"
                         disabled={savingRenter}
-                        className="w-full rounded-full bg-slate-950 py-3 text-sm font-semibold text-white shadow-xs hover:bg-slate-800 transition disabled:opacity-50"
+                        className="w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 py-3 text-sm font-bold text-white shadow-md shadow-indigo-500/25 hover:from-indigo-700 hover:to-violet-700 hover:-translate-y-0.5 transition-all disabled:opacity-50"
                       >
                         {savingRenter ? 'Adding Renter...' : 'Add Renter & Assign to Room'}
                       </button>
@@ -2082,16 +2047,16 @@ export function DashboardPage() {
 
                   {/* Live Calculation Preview */}
                   {readingCurr !== '' && Number(readingCurr) >= readingPrev && (
-                    <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white p-3.5">
+                    <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 text-amber-950 p-3.5">
                       <div>
-                        <div className="text-xs text-slate-400">Units Consumed</div>
-                        <div className="text-lg font-bold">
+                        <div className="text-xs font-medium text-amber-700">Units Consumed</div>
+                        <div className="text-lg font-extrabold text-amber-900">
                           {Number(readingCurr) - readingPrev} kWh
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-xs text-slate-400">Additional +৳1/unit</div>
-                        <div className="text-xs font-semibold text-amber-400">
+                        <div className="text-xs font-medium text-amber-700">Additional +৳1/unit</div>
+                        <div className="text-xs font-bold text-orange-700">
                           +৳{Number(readingCurr) - readingPrev} charge
                         </div>
                       </div>
@@ -2125,7 +2090,7 @@ export function DashboardPage() {
                   <button
                     type="submit"
                     disabled={savingReading}
-                    className="w-full rounded-full bg-slate-950 py-3 text-sm font-semibold text-white shadow-xs hover:bg-slate-800 transition disabled:opacity-50"
+                    className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3 text-sm font-bold text-white shadow-md shadow-amber-500/25 hover:from-amber-600 hover:to-orange-600 hover:-translate-y-0.5 transition-all disabled:opacity-50"
                   >
                     {savingReading ? 'Saving Reading...' : 'Save Meter Reading'}
                   </button>
@@ -2179,7 +2144,7 @@ export function DashboardPage() {
                   <button
                     type="submit"
                     disabled={savingWifi || !activeRoom.resident}
-                    className="w-full rounded-full bg-slate-950 py-3 text-sm font-semibold text-white shadow-xs hover:bg-slate-800 transition disabled:opacity-50"
+                    className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-md shadow-sky-500/25 hover:from-sky-600 hover:to-blue-700 hover:-translate-y-0.5 transition-all disabled:opacity-50"
                   >
                     {savingWifi ? 'Saving...' : 'Update WiFi Package'}
                   </button>
@@ -2285,7 +2250,7 @@ export function DashboardPage() {
                       type="button"
                       disabled={generatingBill}
                       onClick={handleGenerateBill}
-                      className="w-full rounded-full bg-slate-950 py-3 text-sm font-semibold text-white shadow-xs hover:bg-slate-800 transition disabled:opacity-50"
+                      className="w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 py-3 text-sm font-bold text-white shadow-md shadow-indigo-500/25 hover:from-indigo-700 hover:to-violet-700 hover:-translate-y-0.5 transition-all disabled:opacity-50"
                     >
                       {generatingBill
                         ? 'Generating...'
@@ -2489,10 +2454,10 @@ export function DashboardPage() {
                     <button
                       type="submit"
                       disabled={savingPayment || !activeRoom.resident || (payMode === 'bill' && !activeRoom.bill)}
-                      className={`w-full rounded-full py-3 text-sm font-semibold text-white shadow-xs transition disabled:opacity-50 ${
+                      className={`w-full rounded-xl py-3 text-sm font-bold text-white shadow-md transition-all hover:-translate-y-0.5 disabled:opacity-50 ${
                         payMode === 'advance'
-                          ? 'bg-emerald-700 hover:bg-emerald-800'
-                          : 'bg-slate-950 hover:bg-slate-800'
+                          ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/25 hover:from-emerald-600 hover:to-teal-700'
+                          : 'bg-gradient-to-r from-indigo-600 to-violet-600 shadow-indigo-500/25 hover:from-indigo-700 hover:to-violet-700'
                       }`}
                     >
                       {savingPayment

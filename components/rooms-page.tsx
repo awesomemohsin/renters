@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronRight, CircleDollarSign, DoorOpen, Pencil, Users, type LucideIcon } from 'lucide-react'
+import { useLanguage } from '@/components/language-provider'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -24,6 +25,8 @@ const floors = [
 ]
 
 export function RoomsPage() {
+  const { lang } = useLanguage()
+  const isBn = lang === 'bn'
   const [rooms, setRooms] = useState<Room[]>([])
   const [selectedFloor, setSelectedFloor] = useState(0)
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null)
@@ -46,9 +49,9 @@ export function RoomsPage() {
   const occupied = rooms.filter((room) => room.status === 'occupied').length
 
   const summaryCards: { label: string; value: number; detail: string; icon: LucideIcon }[] = [
-    { label: 'Total rooms', value: rooms.length, detail: 'Across 5 floors', icon: DoorOpen },
-    { label: 'Occupied', value: occupied, detail: 'Current status', icon: Users },
-    { label: 'Vacant', value: rooms.length - occupied, detail: 'Available rooms', icon: CircleDollarSign },
+    { label: isBn ? 'মোট রুম' : 'Total rooms', value: rooms.length, detail: isBn ? '৫ তলা জুড়ে' : 'Across 5 floors', icon: DoorOpen },
+    { label: isBn ? 'ভাড়া আছে' : 'Occupied', value: occupied, detail: isBn ? 'বর্তমান অবস্থা' : 'Current status', icon: Users },
+    { label: isBn ? 'খালি রুম' : 'Vacant', value: rooms.length - occupied, detail: isBn ? 'ভাড়ার জন্য খালি' : 'Available rooms', icon: CircleDollarSign },
   ]
 
   const openRoom = (room: Room) => {
@@ -88,10 +91,12 @@ export function RoomsPage() {
             <DoorOpen aria-hidden="true" className="size-3 text-slate-700" /> Rooms & floors
           </div>
           <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
-            Your building at a glance.
+            {isBn ? 'সকল রুম ও ফ্লোর' : 'Rooms & Floors'}
           </h2>
           <p className="hidden sm:block mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-slate-500">
-            Manage the 26 rooms across five floors. Resident details stay connected to each assigned room.
+            {isBn
+              ? '৫ তলার ২৬টি রুম ও মাসিক ভাড়া সহজে পরিচালনা করুন।'
+              : 'Manage the 26 rooms across five floors. Resident details stay connected to each assigned room.'}
           </p>
         </div>
       </section>
@@ -122,16 +127,17 @@ export function RoomsPage() {
         })}
       </section>
 
-      <div className="mt-2.5 sm:mt-5 flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none" aria-label="Filter rooms by floor">
+      <div className="mt-2.5 sm:mt-5 grid grid-cols-6 sm:flex items-center gap-1 sm:gap-1.5" aria-label="Filter rooms by floor">
         {floors.map((floor) => (
           <Button
             key={floor.value}
             variant={selectedFloor === floor.value ? 'default' : 'outline'}
             size="xs"
-            className="h-7 sm:h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs shrink-0"
+            className="h-7 sm:h-8 px-1 sm:px-3 text-[11px] sm:text-xs"
             onClick={() => setSelectedFloor(floor.value)}
           >
-            {floor.label}
+            <span className="sm:hidden">{floor.value === 0 ? (isBn ? 'সব' : 'All') : isBn ? `${floor.value} তলা` : `F${floor.value}`}</span>
+            <span className="hidden sm:inline">{floor.value === 0 ? (isBn ? 'সব ফ্লোর' : 'All floors') : isBn ? `${floor.value} তলা` : floor.label}</span>
           </Button>
         ))}
       </div>
@@ -148,11 +154,11 @@ export function RoomsPage() {
               <div className="min-w-0">
                 <p className="text-xs sm:text-xl font-bold tracking-tight text-slate-950 truncate">
                   {room.status === 'occupied' && room.currentResidentNickname
-                    ? `(${room.currentResidentNickname} - Room ${formatRoomNumber(room.roomNumber)})`
-                    : `Room ${formatRoomNumber(room.roomNumber)}`}
+                    ? `(${room.currentResidentNickname} - ${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(room.roomNumber)})`
+                    : `${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(room.roomNumber)}`}
                 </p>
                 <p className="mt-0.5 text-[10.5px] sm:text-xs text-slate-500 truncate">
-                  F{room.floor}
+                  {isBn ? `${room.floor} তলা` : `F${room.floor}`}
                   {room.currentResident ? ` · ${room.currentResident}` : ''}
                 </p>
               </div>
@@ -167,7 +173,7 @@ export function RoomsPage() {
                 <span
                   className={`size-1.5 sm:size-2 rounded-full ${room.status === 'occupied' ? 'bg-emerald-500' : 'bg-slate-300'}`}
                 />
-                {room.status === 'occupied' ? 'Occupied' : 'Vacant'}
+                {room.status === 'occupied' ? (isBn ? 'ভাড়া আছে' : 'Occupied') : isBn ? 'খালি' : 'Vacant'}
               </span>
               <span className="text-[11px] sm:text-sm font-semibold text-slate-900">{formatCurrency(room.monthlyRent, '—')}</span>
             </div>

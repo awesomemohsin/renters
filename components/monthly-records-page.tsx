@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
+import { useLanguage } from '@/components/language-provider'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -212,7 +213,9 @@ function formatStatusLabel(status: 'paid' | 'partially_paid' | 'unpaid'): string
 }
 
 export function MonthlyRecordsPage() {
-  const [selectedMonth, setSelectedMonth] = useState('2026-10')
+  const { lang } = useLanguage()
+  const isBn = lang === 'bn'
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7))
   const [workspace, setWorkspace] = useState<WorkspaceResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -489,11 +492,12 @@ export function MonthlyRecordsPage() {
             Monthly billing & due management
           </div>
           <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
-            {formatMonthLabel(selectedMonth)} Billing
+            {isBn ? `${formatMonthLabel(selectedMonth)} বিলিং` : `${formatMonthLabel(selectedMonth)} Billing`}
           </h2>
           <p className="hidden sm:block mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
-            Generate monthly bills from rent, finalized electricity shares, and WiFi charges. Collect partial or full
-            payments with manual category allocation and automatic carry-forward of unpaid dues.
+            {isBn
+              ? 'প্রতি মাসের ভাড়া ও বিদ্যুৎ বিল তৈরি করুন এবং আংশিক বা পূর্ণ পেমেন্ট আদায় করুন।'
+              : 'Generate monthly bills from rent and finalized electricity shares. Collect partial or full payments with automatic carry-forward.'}
           </p>
         </div>
 
@@ -531,7 +535,7 @@ export function MonthlyRecordsPage() {
             }}
           >
             <FileSpreadsheet data-icon="inline-start" className="size-3.5" />
-            Generate
+            {isBn ? 'বিল তৈরি' : 'Generate'}
           </Button>
         </div>
       </div>
@@ -542,11 +546,13 @@ export function MonthlyRecordsPage() {
           <div className="flex items-center gap-1.5 min-w-0">
             <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
             <span className="truncate sm:whitespace-normal">
-              <strong>Electricity not finalized</strong> for {formatMonthLabel(selectedMonth)}.
+              {isBn
+                ? `${formatMonthLabel(selectedMonth)}-এর বিদ্যুৎ বিল এখনো চূড়ান্ত হয়নি।`
+                : `Electricity not finalized for ${formatMonthLabel(selectedMonth)}.`}
             </span>
           </div>
           <Link href="/utilities" className="font-semibold underline hover:text-amber-950 shrink-0">
-            Utilities →
+            {isBn ? 'বিদ্যুৎ →' : 'Utilities →'}
           </Link>
         </div>
       )}
@@ -572,49 +578,49 @@ export function MonthlyRecordsPage() {
       <section aria-label="Monthly billing summary" className="mt-2.5 sm:mt-6 space-y-2 sm:space-y-3">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3.5">
           <article className="flex items-center justify-between sm:block rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/60 px-3 py-2 sm:p-4 shadow-2xs">
-            <p className="text-xs font-semibold text-indigo-800/80">Monthly Bills</p>
+            <p className="text-xs font-semibold text-indigo-800/80">{isBn ? 'মোট বিল' : 'Monthly Bills'}</p>
             <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">{summary.totalMonthlyBills}</p>
-            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">For {selectedMonth}</p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">{selectedMonth}</p>
           </article>
 
           <article className="flex items-center justify-between sm:block rounded-2xl border border-violet-200/80 bg-gradient-to-br from-white to-violet-50/60 px-3 py-2 sm:p-4 shadow-2xs">
-            <p className="text-xs font-semibold text-violet-800/80">Payable</p>
+            <p className="text-xs font-semibold text-violet-800/80">{isBn ? 'মোট প্রদেয়' : 'Payable'}</p>
             <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">
               {formatCurrency(summary.totalPayable)}
             </p>
-            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">Includes prior dues</p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">{isBn ? 'আগের বকেয়াসহ' : 'Includes prior dues'}</p>
           </article>
 
           <article className="flex items-center justify-between sm:block rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 px-3 py-2 sm:p-4 shadow-2xs">
-            <p className="text-xs font-semibold text-emerald-800/80">Collected</p>
+            <p className="text-xs font-semibold text-emerald-800/80">{isBn ? 'মোট আদায়' : 'Collected'}</p>
             <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-emerald-700">
               {formatCurrency(summary.totalCollected)}
             </p>
-            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">Payments & credits</p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">{isBn ? 'পেমেন্ট ও অ্যাডভান্স' : 'Payments & credits'}</p>
           </article>
 
           <article className="flex items-center justify-between sm:block rounded-2xl border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/60 px-3 py-2 sm:p-4 shadow-2xs">
-            <p className="text-xs font-semibold text-rose-800/80">Due</p>
+            <p className="text-xs font-semibold text-rose-800/80">{isBn ? 'মোট বকেয়া' : 'Due'}</p>
             <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-rose-600">
               {formatCurrency(summary.totalOutstanding)}
             </p>
-            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">Remaining unpaid</p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">{isBn ? 'অপরিশোধিত' : 'Remaining unpaid'}</p>
           </article>
         </div>
 
         <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
           <article className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 sm:p-3.5">
-            <p className="text-xs font-semibold text-emerald-800">Paid</p>
+            <p className="text-xs font-semibold text-emerald-800">{isBn ? 'পরিশোধিত' : 'Paid'}</p>
             <p className="text-sm sm:text-xl font-extrabold text-emerald-700">{summary.fullyPaidResidents}</p>
           </article>
 
           <article className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 sm:p-3.5">
-            <p className="text-xs font-semibold text-amber-900">Partial</p>
+            <p className="text-xs font-semibold text-amber-900">{isBn ? 'আংশিক' : 'Partial'}</p>
             <p className="text-sm sm:text-xl font-extrabold text-amber-700">{summary.partiallyPaidResidents}</p>
           </article>
 
           <article className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50/80 px-2.5 py-1.5 sm:p-3.5">
-            <p className="text-xs font-semibold text-rose-800">Unpaid</p>
+            <p className="text-xs font-semibold text-rose-800">{isBn ? 'বাকি' : 'Unpaid'}</p>
             <p className="text-sm sm:text-xl font-extrabold text-rose-700">{summary.unpaidResidents}</p>
           </article>
         </div>
@@ -628,7 +634,7 @@ export function MonthlyRecordsPage() {
             aria-label="Search monthly bills"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search room or name..."
+            placeholder={isBn ? 'রুম বা নাম খুঁজুন...' : 'Search room or name...'}
             className="h-8 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-7 sm:pl-9 pr-2 text-[11px] sm:text-sm outline-none focus:border-slate-400"
           />
         </label>
@@ -638,10 +644,10 @@ export function MonthlyRecordsPage() {
           onChange={(e) => setFloorFilter(e.target.value)}
           className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
         >
-          <option value="0">Floors</option>
+          <option value="0">{isBn ? 'সব তলা' : 'Floors'}</option>
           {[1, 2, 3, 4, 5].map((f) => (
             <option key={f} value={f}>
-              F{f}
+              {isBn ? `${f} তলা` : `F${f}`}
             </option>
           ))}
         </select>
@@ -651,10 +657,10 @@ export function MonthlyRecordsPage() {
           onChange={(e) => setStatusFilter(e.target.value)}
           className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
         >
-          <option value="all">All</option>
-          <option value="paid">Paid</option>
-          <option value="partially_paid">Partial</option>
-          <option value="unpaid">Unpaid</option>
+          <option value="all">{isBn ? 'সব' : 'All'}</option>
+          <option value="paid">{isBn ? 'পরিশোধিত' : 'Paid'}</option>
+          <option value="partially_paid">{isBn ? 'আংশিক' : 'Partial'}</option>
+          <option value="unpaid">{isBn ? 'বাকি' : 'Unpaid'}</option>
         </select>
       </div>
 
@@ -754,8 +760,12 @@ export function MonthlyRecordsPage() {
         {!loading && filteredBills.length === 0 && (
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
             {workspace?.bills.length === 0
-              ? `No monthly bills generated for ${formatMonthLabel(selectedMonth)} yet. Click "Generate Monthly Bills" above to start.`
-              : 'No monthly bills match the current filters.'}
+              ? isBn
+                ? `${formatMonthLabel(selectedMonth)}-এর কোনো মাসিক বিল এখনো তৈরি হয়নি। উপরের "বিল তৈরি" বাটনে ক্লিক করুন।`
+                : `No monthly bills generated for ${formatMonthLabel(selectedMonth)} yet. Click "Generate" above to start.`
+              : isBn
+                ? 'এই ফিল্টারে কোনো বিল পাওয়া যায়নি।'
+                : 'No monthly bills match the current filters.'}
           </div>
         )}
       </div>

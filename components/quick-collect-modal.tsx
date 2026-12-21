@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   Banknote,
   CheckCircle2,
@@ -80,14 +80,13 @@ function getCategoryDue(room: QuickRoomItem, mode: QuickActionMode): number {
     if (mode === 'wifi') return Math.max(0, bill.wifiCharge - (bill.wifiPaid ?? 0))
     return Math.max(0, bill.remainingDue)
   }
-  // Fallback estimate if monthly bill is not generated yet
+  // Fallback estimate if monthly bill is not generated yet (Rent + Electricity only; WiFi is separate)
   if (mode === 'rent') return Number(room.monthlyRent ?? 0)
   if (mode === 'electricity') return Number(room.electricityAllocation?.finalElectricityAmount ?? 0)
-  if (mode === 'wifi') return Number(room.wifi?.monthlyCharge ?? 0)
+  if (mode === 'wifi') return 0
   return (
     Number(room.monthlyRent ?? 0) +
-    Number(room.electricityAllocation?.finalElectricityAmount ?? 0) +
-    Number(room.wifi?.monthlyCharge ?? 0)
+    Number(room.electricityAllocation?.finalElectricityAmount ?? 0)
   )
 }
 
@@ -137,6 +136,9 @@ export function QuickCollectModal({
   const [advanceApplyAmt, setAdvanceApplyAmt] = useState('')
   const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null)
 
+  const readingInputRef = useRef<HTMLInputElement>(null)
+  const amountInputRef = useRef<HTMLInputElement>(null)
+
   const selectedRoom = useMemo(
     () => eligibleRooms.find((r) => r._id === selectedRoomId) ?? eligibleRooms[0] ?? null,
     [eligibleRooms, selectedRoomId],
@@ -161,9 +163,16 @@ export function QuickCollectModal({
     setFeedback(null)
     if (mode === 'reading') {
       setCurrReading(room.reading ? String(room.reading.currentReading) : '')
+      setTimeout(() => {
+        readingInputRef.current?.focus()
+        readingInputRef.current?.select()
+      }, 30)
     } else {
       setAmount('')
       setAdvanceApplyAmt('')
+      setTimeout(() => {
+        amountInputRef.current?.focus()
+      }, 30)
     }
   }
 
@@ -298,7 +307,7 @@ export function QuickCollectModal({
       subtitle: t('quickMeterReadingDesc'),
       icon: Gauge,
       accent: 'bg-orange-50 text-orange-700 border-orange-200',
-      btnClass: 'bg-slate-950 hover:bg-slate-800 text-white',
+      btnClass: 'bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white shadow-orange-500/25',
     },
   }
 
@@ -497,7 +506,7 @@ export function QuickCollectModal({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200/80 max-h-[92vh] flex flex-col overflow-hidden"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200/80 max-h-[96vh] flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
@@ -601,22 +610,24 @@ export function QuickCollectModal({
               )}
             </div>
 
-            {/* Floor Filter Pills (1-tap jump to Floor 1..5) */}
+            {/* Floor Filter Pills — All 6 fit in 1 row with zero scroll */}
             {eligibleRooms.length > 5 && (
-              <div className="flex items-center gap-1 overflow-x-auto scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none]">
+              <div className="grid grid-cols-6 gap-1">
                 {[0, 1, 2, 3, 4, 5].map((fl) => (
                   <button
                     key={fl}
                     type="button"
                     onClick={() => setFloorFilter(fl)}
-                    className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold whitespace-nowrap transition ${
+                    className={`rounded-full px-1 py-0.5 text-[10.5px] font-bold text-center whitespace-nowrap transition ${
                       floorFilter === fl
-                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-2xs'
                         : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
                     }`}
                   >
                     {fl === 0
-                      ? t('allFloors')
+                      ? lang === 'bn'
+                        ? 'সব'
+                        : 'All'
                       : lang === 'bn'
                         ? `${fl} ${t('floorPrefix')}`
                         : `F${fl}`}
@@ -631,7 +642,7 @@ export function QuickCollectModal({
                 {t('qcNoOccupiedRooms')}
               </p>
             ) : (
-              <div className="grid grid-cols-5 gap-1.5 max-h-28 overflow-y-auto pr-0.5">
+              <div className="grid grid-cols-5 sm:grid-cols-6 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
                 {filteredRooms.map((r) => {
                   const isSelected = selectedRoom?._id === r._id
                   const due = getCategoryDue(r, mode)
@@ -687,14 +698,16 @@ export function QuickCollectModal({
                     {t('qcCurrReading')} *
                   </label>
                   <input
+                    ref={readingInputRef}
                     type="number"
+                    inputMode="decimal"
                     required
                     min={prevReading}
                     step="0.01"
                     value={currReading}
                     onChange={(e) => setCurrReading(e.target.value)}
                     placeholder={String(prevReading)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-950 font-mono focus:border-slate-950 focus:outline-none"
+                    className="w-full rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-sm font-bold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
                   />
                 </div>
               </div>
@@ -794,7 +807,7 @@ export function QuickCollectModal({
                       </div>
                     </div>
                   )}
-                  <div className="grid grid-cols-4 gap-1.5 text-center">
+                  <div className="grid grid-cols-3 gap-1.5 text-center">
                     <div className="rounded-xl bg-white p-2 border border-slate-100">
                       <p className="text-[10px] text-slate-400">{t('qcRentDue')}</p>
                       <p className="text-xs font-bold text-slate-900 mt-0.5">
@@ -805,12 +818,6 @@ export function QuickCollectModal({
                       <p className="text-[10px] text-slate-400">{t('qcElecDue')}</p>
                       <p className="text-xs font-bold text-amber-700 mt-0.5">
                         ৳{getCategoryDue(selectedRoom, 'electricity').toLocaleString()}
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-white p-2 border border-slate-100">
-                      <p className="text-[10px] text-slate-400">{t('qcWifiDue')}</p>
-                      <p className="text-xs font-bold text-sky-700 mt-0.5">
-                        ৳{getCategoryDue(selectedRoom, 'wifi').toLocaleString()}
                       </p>
                     </div>
                     <div className="rounded-xl bg-white p-2 border border-slate-100">
@@ -842,14 +849,16 @@ export function QuickCollectModal({
                     ৳
                   </span>
                   <input
+                    ref={amountInputRef}
                     type="number"
+                    inputMode="numeric"
                     required
                     min="1"
                     step="1"
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     placeholder="0"
-                    className="w-full rounded-2xl border-2 border-slate-200 bg-white pl-8 pr-4 py-2.5 text-lg font-bold text-slate-950 focus:border-slate-950 focus:outline-none"
+                    className="w-full rounded-2xl border-2 border-indigo-200 bg-white pl-8 pr-4 py-2.5 text-lg font-bold text-slate-950 focus:border-indigo-600 focus:outline-none"
                   />
                 </div>
               </div>
@@ -865,10 +874,10 @@ export function QuickCollectModal({
                       key={m.value}
                       type="button"
                       onClick={() => setPaymentMethod(m.value)}
-                      className={`rounded-xl border px-1.5 py-2 text-[11px] sm:text-xs font-semibold truncate transition ${
+                      className={`rounded-xl border px-1.5 py-2 text-[11px] sm:text-xs font-bold truncate transition-all ${
                         paymentMethod === m.value
-                          ? 'border-slate-950 bg-slate-950 text-white shadow-xs'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25'
+                          : 'border-indigo-100 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-700'
                       }`}
                     >
                       {m.label}

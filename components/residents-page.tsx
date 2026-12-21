@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { CreditCard, Search, UserPlus, UserRound, X } from 'lucide-react'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
+import { useLanguage } from '@/components/language-provider'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -90,6 +91,8 @@ const formFields: [keyof typeof empty, string][] = [
 ]
 
 export function ResidentsPage() {
+  const { lang } = useLanguage()
+  const isBn = lang === 'bn'
   const [residents, setResidents] = useState<Resident[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
   const [summary, setSummary] = useState({ total: 0, active: 0, vacant: 0 })
@@ -182,9 +185,9 @@ export function ResidentsPage() {
   }
 
   const summaryItems: [string, number, string][] = [
-    ['Total residents', summary.total, 'All resident records'],
-    ['Active residents', summary.active, 'Currently living here'],
-    ['Vacant rooms', summary.vacant, 'Available for assignment'],
+    [isBn ? 'মোট ভাড়াটিয়া' : 'Total residents', summary.total, isBn ? 'সকল রেকর্ড' : 'All resident records'],
+    [isBn ? 'সক্রিয় ভাড়াটিয়া' : 'Active residents', summary.active, isBn ? 'বর্তমানে বসবাসরত' : 'Currently living here'],
+    [isBn ? 'খালি রুম' : 'Vacant rooms', summary.vacant, isBn ? 'ভাড়ার জন্য খালি' : 'Available for assignment'],
   ]
 
   return (
@@ -192,12 +195,15 @@ export function ResidentsPage() {
       <div className="flex items-center justify-between gap-2 md:items-end">
         <div className="min-w-0">
           <div className="hidden sm:inline-flex mb-2 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
-            <UserRound aria-hidden="true" className="size-3 text-slate-700" /> Resident management
+            <UserRound aria-hidden="true" className="size-3 text-slate-700" /> {isBn ? 'ভাড়াটিয়া ব্যবস্থাপনা' : 'Resident management'}
           </div>
-          <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950 truncate">People, not paperwork.</h2>
+          <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950 truncate">
+            {isBn ? 'সকল ভাড়াটিয়া' : 'Residents'}
+          </h2>
           <p className="hidden sm:block mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-slate-500">
-            Keep resident details connected to the room they call home, view current monthly dues at a glance, and
-            collect payments directly.
+            {isBn
+              ? 'প্রতিটি রুমের ভাড়াটিয়ার তথ্য, মাসিক বকেয়া এবং সরাসরি বিল আদায় করুন।'
+              : 'Keep resident details connected to their room, view monthly dues, and collect payments.'}
           </p>
         </div>
         <Button
@@ -208,7 +214,7 @@ export function ResidentsPage() {
             setError('')
           }}
         >
-          <UserPlus data-icon="inline-start" className="size-3.5 sm:size-4" /> Add resident
+          <UserPlus data-icon="inline-start" className="size-3.5 sm:size-4" /> {isBn ? 'নতুন ভাড়াটিয়া' : 'Add resident'}
         </Button>
       </div>
 
@@ -236,7 +242,7 @@ export function ResidentsPage() {
             aria-label="Search residents"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name/phone..."
+            placeholder={isBn ? 'নাম বা ফোন খুঁজুন...' : 'Search name/phone...'}
             className="h-8 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-7 sm:pl-9 pr-2 text-[11px] sm:text-sm outline-none focus:border-slate-400"
           />
         </label>
@@ -246,10 +252,10 @@ export function ResidentsPage() {
           onChange={(e) => setFloor(e.target.value)}
           className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
         >
-          <option value="0">Floors</option>
+          <option value="0">{isBn ? 'সব তলা' : 'Floors'}</option>
           {[1, 2, 3, 4, 5].map((f) => (
             <option key={f} value={f}>
-              F{f}
+              {isBn ? `${f} তলা` : `F${f}`}
             </option>
           ))}
         </select>
@@ -259,9 +265,9 @@ export function ResidentsPage() {
           onChange={(e) => setStatus(e.target.value)}
           className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
         >
-          <option value="all">All</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
+          <option value="all">{isBn ? 'সব' : 'All'}</option>
+          <option value="active">{isBn ? 'সক্রিয়' : 'Active'}</option>
+          <option value="inactive">{isBn ? 'ছেড়ে দিয়েছে' : 'Inactive'}</option>
         </select>
       </div>
 
@@ -370,7 +376,7 @@ export function ResidentsPage() {
 
         {residents.length === 0 && (
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-            No residents found.
+            {isBn ? 'কোনো ভাড়াটিয়া পাওয়া যায়নি।' : 'No residents found.'}
           </div>
         )}
       </div>
@@ -482,17 +488,17 @@ export function ResidentsPage() {
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/30 p-2 sm:p-4 sm:items-center">
+        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/40 backdrop-blur-xs p-2 sm:p-4 sm:items-center">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="add-resident-title"
-            className="my-auto w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 lg:p-8 shadow-xl"
+            className="my-auto w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-3.5 sm:p-6 lg:p-8 shadow-2xl border border-indigo-100"
           >
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-xs text-slate-500">Resident record</p>
-                <h3 id="add-resident-title" className="text-lg sm:text-2xl font-bold tracking-tight text-slate-950">
+                <p className="text-[11px] font-semibold text-indigo-600">Resident record</p>
+                <h3 id="add-resident-title" className="text-base sm:text-2xl font-bold tracking-tight text-slate-950">
                   Add new resident
                 </h3>
               </div>
@@ -500,40 +506,37 @@ export function ResidentsPage() {
                 <X />
               </Button>
             </div>
-            <p className="mt-2.5 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
-              Document uploads are available via Vercel Blob. You can also save resident details directly.
-            </p>
-            <form onSubmit={submit} className="mt-4 sm:mt-6 grid gap-3 sm:gap-4 sm:grid-cols-2">
+            <form onSubmit={submit} className="mt-3 sm:mt-5 grid grid-cols-2 gap-2 sm:gap-3.5">
               {formFields.map(([key, label]) => (
-                <label key={key} className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium text-slate-700">
+                <label key={key} className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
                   {label}
                   <input
                     required={key === 'fullName' || key === 'phone' || key === 'moveInDate'}
                     type={key === 'moveInDate' || key === 'dateOfBirth' ? 'date' : 'text'}
                     value={form[key]}
                     onChange={(e) => update(key, e.target.value)}
-                    className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal"
+                    className="h-8.5 sm:h-9 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   />
                 </label>
               ))}
-              <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium text-slate-700">
-                Room number *
+              <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
+                Room *
                 <select
                   required
                   value={form.roomId}
                   onChange={(e) => selectRoom(e.target.value)}
-                  className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:text-sm font-normal"
+                  className="h-8.5 sm:h-9 rounded-xl border border-slate-200 bg-white px-2 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                 >
-                  <option value="">Select vacant room</option>
+                  <option value="">Select room</option>
                   {available.map((room) => (
                     <option key={room._id} value={room._id}>
-                      Room {formatRoomNumber(room.roomNumber)} · Floor {room.floor}
+                      R{formatRoomNumber(room.roomNumber)} · F{room.floor}
                       {room.monthlyRent != null ? ` (${formatCurrency(room.monthlyRent)})` : ''}
                     </option>
                   ))}
                 </select>
               </label>
-              <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium text-slate-700">
+              <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
                 Monthly rent *
                 <input
                   required
@@ -541,43 +544,32 @@ export function ResidentsPage() {
                   type="number"
                   value={form.monthlyRent}
                   onChange={(e) => update('monthlyRent', e.target.value)}
-                  className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal"
+                  className="h-8.5 sm:h-9 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                 />
               </label>
-              <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium text-slate-700">
-                Rent payment cycle *
+              <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
+                Rent cycle *
                 <select
                   value={form.rentPaymentType}
                   onChange={(e) => update('rentPaymentType', e.target.value)}
-                  className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:text-sm font-normal"
+                  className="h-8.5 sm:h-9 rounded-xl border border-slate-200 bg-white px-2 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                 >
-                  <option value="running">Running Month (চলতি মাস)</option>
-                  <option value="postpaid">After 1 Month Stay (মাস শেষে)</option>
+                  <option value="running">Running (চলতি মাস)</option>
+                  <option value="postpaid">Postpaid (মাস শেষে)</option>
                 </select>
               </label>
-              <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium text-slate-700">
-                Monthly WiFi charge (optional)
-                <input
-                  min="0"
-                  type="number"
-                  value={form.wifiCharge}
-                  onChange={(e) => update('wifiCharge', e.target.value)}
-                  placeholder="0"
-                  className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal"
-                />
-              </label>
-              <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium text-slate-700">
+              <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
                 Security deposit
                 <input
                   min="0"
                   type="number"
                   value={form.securityDeposit}
                   onChange={(e) => update('securityDeposit', e.target.value)}
-                  className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal"
+                  className="h-8.5 sm:h-9 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                 />
               </label>
-              {error && <p className="sm:col-span-2 text-xs sm:text-sm text-red-600">{error}</p>}
-              <div className="sm:col-span-2 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-100 pt-4">
+              {error && <p className="col-span-2 text-xs sm:text-sm text-red-600">{error}</p>}
+              <div className="col-span-2 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-100 pt-3">
                 <span className="text-[11px] sm:text-xs text-slate-400 text-center sm:text-left">
                   {selectedRoom
                     ? `Floor ${selectedRoom.floor} · Room ${formatRoomNumber(selectedRoom.roomNumber)} available${

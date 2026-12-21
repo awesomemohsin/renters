@@ -828,7 +828,63 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
             <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{paymentActionError}</p>
           )}
 
-          <div className="mt-5 overflow-x-auto">
+          {/* Mobile Zero-Scroll Payment History Cards */}
+          <div className="mt-4 space-y-2 lg:hidden">
+            {payments.map((pmt) => (
+              <div
+                key={pmt._id}
+                className={`rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs ${
+                  pmt.status === 'reversed' ? 'opacity-60 bg-slate-50' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-slate-950">
+                      {formatCurrency(pmt.amountReceived)} · {pmt.paymentMethod}
+                    </p>
+                    <p className="text-[10.5px] text-slate-500">
+                      {pmt.paymentDate} · Bill {pmt.billingMonth}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        pmt.status === 'reversed'
+                          ? 'bg-rose-50 text-rose-600'
+                          : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {pmt.status === 'reversed' ? 'Reversed' : 'Paid'}
+                    </span>
+                    <Button size="xs" variant="outline" onClick={() => setSelectedPayment(pmt)}>
+                      <Eye className="size-3" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-lg bg-slate-50 p-1.5 text-center text-[10px]">
+                  <div>
+                    <span className="text-slate-400">Rent</span>
+                    <p className="font-bold text-slate-800">{formatCurrency(pmt.rentAllocation)}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Elec</span>
+                    <p className="font-bold text-slate-800">{formatCurrency(pmt.electricityAllocation)}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Adv/Prev</span>
+                    <p className="font-bold text-slate-800">
+                      {formatCurrency((pmt.previousDueAllocation || 0) + (pmt.advanceAllocation || 0))}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {payments.length === 0 && (
+              <p className="py-6 text-center text-xs text-slate-400">No payments recorded yet.</p>
+            )}
+          </div>
+
+          <div className="mt-5 hidden lg:block overflow-x-auto">
             <table className="w-full min-w-[900px] text-left text-xs">
               <thead className="border-b border-slate-100 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-400">
                 <tr>
@@ -1363,20 +1419,20 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                 </Button>
               </div>
 
-              <form onSubmit={saveEdit} className="mt-6 grid gap-4 sm:grid-cols-2">
+              <form onSubmit={saveEdit} className="mt-4 grid grid-cols-2 gap-2 sm:gap-4">
                 {editFields.map(([key, label]) => (
-                  <label key={key} className="flex flex-col gap-2 text-sm font-medium">
+                  <label key={key} className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
                     {label}
                     <input
                       required={key === 'fullName' || key === 'phone' || key === 'moveInDate'}
                       type={key === 'moveInDate' || key === 'dateOfBirth' ? 'date' : 'text'}
                       value={editForm[key]}
                       onChange={(e) => updateField(key, e.target.value)}
-                      className="h-10 rounded-md border border-slate-200 px-3 font-normal"
+                      className="h-8.5 sm:h-10 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                     />
                   </label>
                 ))}
-                <label className="flex flex-col gap-2 text-sm font-medium">
+                <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
                   Monthly rent *
                   <input
                     required
@@ -1384,44 +1440,44 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                     type="number"
                     value={editForm.monthlyRent}
                     onChange={(e) => updateField('monthlyRent', e.target.value)}
-                    className="h-10 rounded-md border border-slate-200 px-3 font-normal"
+                    className="h-8.5 sm:h-10 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   />
                 </label>
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  Rent payment cycle
+                <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
+                  Rent cycle
                   <select
                     value={editForm.rentPaymentType}
                     onChange={(e) => updateField('rentPaymentType', e.target.value)}
-                    className="h-10 rounded-md border border-slate-200 bg-white px-3 font-normal"
+                    className="h-8.5 sm:h-10 rounded-xl border border-slate-200 bg-white px-2 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   >
-                    <option value="running">Running Month (চলতি মাস)</option>
-                    <option value="postpaid">After 1 Month Stay (মাস শেষে)</option>
+                    <option value="running">Running (চলতি মাস)</option>
+                    <option value="postpaid">Postpaid (মাস শেষে)</option>
                   </select>
                 </label>
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  Monthly WiFi charge
+                <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
+                  WiFi charge
                   <input
                     min="0"
                     type="number"
                     value={editForm.wifiCharge}
                     onChange={(e) => updateField('wifiCharge', e.target.value)}
-                    className="h-10 rounded-md border border-slate-200 px-3 font-normal"
+                    className="h-8.5 sm:h-10 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   />
                 </label>
-                <label className="flex flex-col gap-2 text-sm font-medium">
+                <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
                   Security deposit
                   <input
                     min="0"
                     type="number"
                     value={editForm.securityDeposit}
                     onChange={(e) => updateField('securityDeposit', e.target.value)}
-                    className="h-10 rounded-md border border-slate-200 px-3 font-normal"
+                    className="h-8.5 sm:h-10 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   />
                 </label>
 
-                {editError && <p className="sm:col-span-2 text-sm text-red-600">{editError}</p>}
+                {editError && <p className="col-span-2 text-xs sm:text-sm text-red-600">{editError}</p>}
 
-                <div className="sm:col-span-2 flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
+                <div className="col-span-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
                   <span className="text-xs text-slate-400">
                     {resident.roomId
                       ? `Room ${formatRoomNumber(resident.roomId.roomNumber)} · Floor ${resident.roomId.floor}`
