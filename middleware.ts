@@ -12,11 +12,11 @@ const PUBLIC_PATHS = new Set([
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-  // Allow static files, Next.js internal files, and favicon through immediately
+  // Allow static files, Next.js internal files, PWA manifest, and favicon through immediately
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/favicon.ico') ||
-    pathname.match(/\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js)$/)
+    pathname.match(/\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|webmanifest)$/)
   ) {
     return NextResponse.next()
   }
@@ -29,6 +29,11 @@ export async function middleware(request: NextRequest) {
     if (valid) {
       return NextResponse.redirect(new URL('/', request.url))
     }
+    return NextResponse.next()
+  }
+
+  // Allow public portfolio homepage on / (renders Dashboard when signed in, Landing Page when signed out)
+  if (pathname === '/') {
     return NextResponse.next()
   }
 
