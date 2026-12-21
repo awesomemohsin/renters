@@ -1,0 +1,941 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import {
+  Banknote,
+  CheckCircle2,
+  Gauge,
+  Home,
+  Search,
+  Sparkles,
+  Wallet,
+  Wifi,
+  X,
+  Zap,
+} from 'lucide-react'
+import { useLanguage } from '@/components/language-provider'
+import { formatRoomNumber } from '@/lib/utils'
+
+export type QuickActionMode = 'rent' | 'electricity' | 'wifi' | 'all' | 'advance' | 'reading'
+
+export type QuickRoomItem = {
+  _id: string
+  roomNumber: number
+  floor: number
+  status: 'occupied' | 'vacant'
+  monthlyRent: number | null
+  resident: {
+    _id: string
+    fullName: string
+    nickname?: string
+    phone: string
+    rentPaymentType?: 'running' | 'postpaid'
+    advanceBalance?: number
+  } | null
+  subMeter: {
+    _id: string
+    meterNumber: string
+    initialReading: number
+  } | null
+  reading: {
+    _id: string
+    previousReading: number
+    currentReading: number
+    consumption: number
+    readingDate: string
+  } | null
+  baselinePreviousReading: number
+  electricityAllocation: {
+    finalElectricityAmount: number
+  } | null
+  wifi: {
+    monthlyCharge: number
+  } | null
+  bill: {
+    _id: string
+    billingMonth: string
+    status: 'paid' | 'partially_paid' | 'unpaid'
+    monthlyRent: number
+    rentPaymentType?: 'running' | 'postpaid'
+    rentForMonth?: string
+    rentPaid?: number
+    totalElectricity: number
+    electricityPaid?: number
+    wifiCharge: number
+    wifiPaid?: number
+    totalPayable: number
+    totalPaid: number
+    remainingDue: number
+    previousOutstanding: number
+    previousOutstandingPaid?: number
+  } | null
+}
+
+function getCategoryDue(room: QuickRoomItem, mode: QuickActionMode): number {
+  if (mode === 'advance' || mode === 'reading') return 0
+  const bill = room.bill
+  if (bill) {
+    if (mode === 'rent') return Math.max(0, bill.monthlyRent - (bill.rentPaid ?? 0))
+    if (mode === 'electricity') return Math.max(0, bill.totalElectricity - (bill.electricityPaid ?? 0))
+    if (mode === 'wifi') return Math.max(0, bill.wifiCharge - (bill.wifiPaid ?? 0))
+    return Math.max(0, bill.remainingDue)
+  }
+  // Fallback estimate if monthly bill is not generated yet
+  if (mode === 'rent') return Number(room.monthlyRent ?? 0)
+  if (mode === 'electricity') return Number(room.electricityAllocation?.finalElectricityAmount ?? 0)
+  if (mode === 'wifi') return Number(room.wifi?.monthlyCharge ?? 0)
+  return (
+    Number(room.monthlyRent ?? 0) +
+    Number(room.electricityAllocation?.finalElectricityAmount ?? 0) +
+    Number(room.wifi?.monthlyCharge ?? 0)
+  )
+}
+
+export function QuickCollectModal({
+  mode,
+  selectedMonth,
+  rooms,
+  onClose,
+  onCompleted,
+}: {
+  mode: QuickActionMode
+  selectedMonth: string
+  rooms: QuickRoomItem[]
+  onClose: () => void
+  onCompleted: () => Promise<void>
+}) {
+  const { t, lang } = useLanguage()
+
+  const eligibleRooms = useMemo(() => {
+    if (mode === 'reading') {
+      // Occupied rooms first, then vacant rooms that have a subMeter
+      return [...rooms].sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'occupied' ? -1 : 1
+        return a.roomNumber - b.roomNumber
+      })
+    }
+    return rooms.filter((r) => r.status === 'occupied' && r.resident)
+  }, [rooms, mode])
+
+  const [search, setSearch] = useState('')
+  const [floorFilter, setFloorFilter] = useState<number>(0)
+  const [onlyDue, setOnlyDue] = useState<boolean>(false)
+  const [selectedRoomId, setSelectedRoomId] = useState<string>(() => eligibleRooms[0]?._id ?? '')
+  const [amount, setAmount] = useState<string>('')
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'bkash' | 'nagad' | 'bank_transfer'>('cash')
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [note, setNote] = useState('')
+
+  // Meter reading state
+  const [currReading, setCurrReading] = useState<string>(() => {
+    const first = eligibleRooms[0]
+    return first?.reading ? String(first.reading.currentReading) : ''
+  })
+
+  const [saving, setSaving] = useState(false)
+  const [applyingAdvance, setApplyingAdvance] = useState(false)
+  const [advanceApplyAmt, setAdvanceApplyAmt] = useState('')
+  const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null)
+
+  const selectedRoom = useMemo(
+    () => eligibleRooms.find((r) => r._id === selectedRoomId) ?? eligibleRooms[0] ?? null,
+    [eligibleRooms, selectedRoomId],
+  )
+
+  const filteredRooms = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return eligibleRooms.filter((r) => {
+      if (floorFilter !== 0 && r.floor !== floorFilter) return false
+      if (onlyDue && mode !== 'reading' && mode !== 'advance') {
+        if (getCategoryDue(r, mode) <= 0) return false
+      }
+      if (!q) return true
+      const roomStr = `room ${r.roomNumber} ${formatRoomNumber(r.roomNumber)} ${t('roomPrefix')} ${r.roomNumber}`.toLowerCase()
+      const nameStr = `${r.resident?.fullName ?? ''} ${r.resident?.nickname ?? ''} ${r.resident?.phone ?? ''}`.toLowerCase()
+      return roomStr.includes(q) || nameStr.includes(q)
+    })
+  }, [eligibleRooms, search, floorFilter, onlyDue, mode, t])
+
+  const handleSelectRoom = (room: QuickRoomItem) => {
+    setSelectedRoomId(room._id)
+    setFeedback(null)
+    if (mode === 'reading') {
+      setCurrReading(room.reading ? String(room.reading.currentReading) : '')
+    } else {
+      setAmount('')
+      setAdvanceApplyAmt('')
+    }
+  }
+
+  const handleApplyAdvanceHere = async () => {
+    if (!selectedRoom?.resident) return
+    const avail = Number(selectedRoom.resident.advanceBalance ?? 0)
+    const due = getCategoryDue(selectedRoom, mode)
+    const maxApply = Math.min(avail, due)
+    const chosen = advanceApplyAmt ? Number(advanceApplyAmt) : maxApply
+
+    if (!Number.isFinite(chosen) || chosen <= 0 || chosen > maxApply) {
+      setFeedback({
+        text:
+          lang === 'bn'
+            ? `সর্বোচ্চ ৳${maxApply.toLocaleString()} পর্যন্ত অ্যাডভান্স সমন্বয় করা যাবে।`
+            : `Enter an amount up to ৳${maxApply.toLocaleString()}.`,
+        isError: true,
+      })
+      return
+    }
+
+    try {
+      setApplyingAdvance(true)
+      setFeedback(null)
+
+      // Auto-generate monthly bill if not yet created for selectedMonth
+      let targetBillId = selectedRoom.bill?._id ?? ''
+      if (!targetBillId) {
+        const genRes = await fetch('/api/monthly-bills', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            billingMonth: selectedMonth,
+            residentId: selectedRoom.resident._id,
+            allowUnfinalizedElectricity: true,
+          }),
+        })
+        if (!genRes.ok) {
+          const genJson = await genRes.json()
+          setFeedback({ text: genJson.error || 'Unable to create bill.', isError: true })
+          return
+        }
+        const listRes = await fetch(`/api/monthly-bills?month=${selectedMonth}`)
+        const listJson = await listRes.json()
+        const matched = (listJson.bills ?? []).find(
+          (b: { residentId: string; _id: string }) =>
+            String(b.residentId) === String(selectedRoom.resident?._id),
+        )
+        if (!matched?._id) {
+          setFeedback({ text: 'Bill created but could not be loaded.', isError: true })
+          return
+        }
+        targetBillId = String(matched._id)
+      }
+
+      const payload: Record<string, unknown> = {
+        action: 'apply_advance',
+        notes: `Adjusted ৳${chosen} from advance (${selectedMonth})`,
+      }
+      if (mode === 'rent') payload.rentAllocation = chosen
+      else if (mode === 'electricity') payload.electricityAllocation = chosen
+      else if (mode === 'wifi') payload.wifiAllocation = chosen
+      else payload.amount = chosen
+
+      const res = await fetch(`/api/monthly-bills/${targetBillId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setFeedback({ text: json.error || 'Unable to apply advance.', isError: true })
+        return
+      }
+      setFeedback({
+        text:
+          lang === 'bn'
+            ? `অ্যাডভান্স থেকে ৳${chosen.toLocaleString()} সফলভাবে সমন্বয় হয়েছে!`
+            : `Adjusted ৳${chosen.toLocaleString()} from advance balance!`,
+        isError: false,
+      })
+      await onCompleted()
+      setTimeout(() => onClose(), 700)
+    } catch {
+      setFeedback({ text: 'Unable to apply advance right now.', isError: true })
+    } finally {
+      setApplyingAdvance(false)
+    }
+  }
+
+  const modeMeta: Record<
+    QuickActionMode,
+    { title: string; subtitle: string; icon: typeof Home; accent: string; btnClass: string }
+  > = {
+    rent: {
+      title: t('collectRent'),
+      subtitle: t('collectRentDesc'),
+      icon: Home,
+      accent: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      btnClass: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+    },
+    electricity: {
+      title: t('collectElectricity'),
+      subtitle: t('collectElectricityDesc'),
+      icon: Zap,
+      accent: 'bg-amber-50 text-amber-700 border-amber-200',
+      btnClass: 'bg-amber-600 hover:bg-amber-700 text-white',
+    },
+    wifi: {
+      title: t('collectWifi'),
+      subtitle: t('collectWifiDesc'),
+      icon: Wifi,
+      accent: 'bg-sky-50 text-sky-700 border-sky-200',
+      btnClass: 'bg-sky-600 hover:bg-sky-700 text-white',
+    },
+    all: {
+      title: t('collectAll'),
+      subtitle: t('collectAllDesc'),
+      icon: Banknote,
+      accent: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      btnClass: 'bg-indigo-600 hover:bg-indigo-700 text-white',
+    },
+    advance: {
+      title: t('quickAdvance'),
+      subtitle: t('quickAdvanceDesc'),
+      icon: Wallet,
+      accent: 'bg-teal-50 text-teal-700 border-teal-200',
+      btnClass: 'bg-teal-600 hover:bg-teal-700 text-white',
+    },
+    reading: {
+      title: t('quickMeterReading'),
+      subtitle: t('quickMeterReadingDesc'),
+      icon: Gauge,
+      accent: 'bg-orange-50 text-orange-700 border-orange-200',
+      btnClass: 'bg-slate-950 hover:bg-slate-800 text-white',
+    },
+  }
+
+  const meta = modeMeta[mode]
+  const HeaderIcon = meta.icon
+
+  const prevReading = selectedRoom
+    ? selectedRoom.reading
+      ? selectedRoom.reading.previousReading
+      : selectedRoom.baselinePreviousReading
+    : 0
+  const usedUnits = currReading !== '' ? Math.max(0, Number(currReading) - prevReading) : null
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedRoom) return
+
+    setFeedback(null)
+
+    // Mode 1: Quick Meter Reading
+    if (mode === 'reading') {
+      const curr = Number(currReading)
+      if (!currReading || Number.isNaN(curr) || curr < prevReading) {
+        setFeedback({
+          text:
+            lang === 'bn'
+              ? `বর্তমান রিডিং অবশ্যই ${prevReading} বা তার বেশি হতে হবে।`
+              : `Current reading must be at least ${prevReading}.`,
+          isError: true,
+        })
+        return
+      }
+      if (!selectedRoom.subMeter) {
+        setFeedback({
+          text: lang === 'bn' ? 'এই রুমের সাব-মিটার পাওয়া যায়নি।' : 'Sub-meter not found for this room.',
+          isError: true,
+        })
+        return
+      }
+      try {
+        setSaving(true)
+        const res = await fetch('/api/utilities/readings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subMeterId: selectedRoom.subMeter._id,
+            billingMonth: selectedMonth,
+            currentReading: curr,
+            previousReading: prevReading,
+            readingDate: date,
+          }),
+        })
+        const json = await res.json()
+        if (!res.ok) {
+          setFeedback({ text: json.error || 'Failed to save reading.', isError: true })
+        } else {
+          setFeedback({ text: t('qcReadingSaved'), isError: false })
+          await onCompleted()
+          setTimeout(() => onClose(), 700)
+        }
+      } catch {
+        setFeedback({ text: 'Error saving reading.', isError: true })
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+
+    // Mode 2: Payment Collection
+    if (!selectedRoom.resident) return
+    const numAmount = Number(amount)
+    if (!amount || Number.isNaN(numAmount) || numAmount <= 0) {
+      setFeedback({
+        text: lang === 'bn' ? 'সঠিক টাকার পরিমাণ লিখুন।' : 'Please enter a valid amount.',
+        isError: true,
+      })
+      return
+    }
+
+    try {
+      setSaving(true)
+
+      if (mode === 'advance') {
+        const res = await fetch('/api/monthly-bills/payments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'record_advance',
+            residentId: selectedRoom.resident._id,
+            roomId: selectedRoom._id,
+            amount: numAmount,
+            paymentMethod,
+            paymentDate: date,
+            notes: note.trim() || 'Advance payment deposit',
+          }),
+        })
+        const json = await res.json()
+        if (!res.ok) {
+          setFeedback({ text: json.error || 'Failed to record advance.', isError: true })
+          return
+        }
+        setFeedback({ text: t('qcSuccess'), isError: false })
+        await onCompleted()
+        setTimeout(() => onClose(), 700)
+        return
+      }
+
+      // Ensure a monthly bill exists for this resident/month; auto-generate if missing
+      let targetBillId = selectedRoom.bill?._id ?? ''
+      if (!targetBillId) {
+        const genRes = await fetch('/api/monthly-bills', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            billingMonth: selectedMonth,
+            residentId: selectedRoom.resident._id,
+            allowUnfinalizedElectricity: true,
+          }),
+        })
+        const genJson = await genRes.json()
+        if (!genRes.ok) {
+          setFeedback({
+            text: genJson.error || 'Unable to generate bill for this room.',
+            isError: true,
+          })
+          return
+        }
+        // Fetch the newly created bill ID
+        const listRes = await fetch(`/api/monthly-bills?month=${selectedMonth}`)
+        const listJson = await listRes.json()
+        const matched = (listJson.bills ?? []).find(
+          (b: { residentId: string; _id: string }) => String(b.residentId) === String(selectedRoom.resident?._id),
+        )
+        if (!matched?._id) {
+          setFeedback({ text: 'Bill created but could not be loaded. Please retry.', isError: true })
+          return
+        }
+        targetBillId = String(matched._id)
+      }
+
+      const payload: Record<string, unknown> = {
+        billId: targetBillId,
+        amount: numAmount,
+        paymentMethod,
+        paymentDate: date,
+        notes: note.trim() || `${meta.title} (${selectedMonth})`,
+        recordExcessAsAdvance: true,
+      }
+
+      // Category-specific allocation when user chose Rent, Electricity, or WiFi
+      if (mode === 'rent') {
+        payload.rentAllocation = numAmount
+      } else if (mode === 'electricity') {
+        payload.electricityAllocation = numAmount
+      } else if (mode === 'wifi') {
+        payload.wifiAllocation = numAmount
+      }
+
+      const payRes = await fetch('/api/monthly-bills/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const payJson = await payRes.json()
+      if (!payRes.ok) {
+        setFeedback({ text: payJson.error || 'Failed to record payment.', isError: true })
+        return
+      }
+
+      setFeedback({ text: t('qcSuccess'), isError: false })
+      await onCompleted()
+      setTimeout(() => onClose(), 700)
+    } catch {
+      setFeedback({ text: 'Unable to save right now. Please try again.', isError: true })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const methods: { value: typeof paymentMethod; label: string }[] = [
+    { value: 'cash', label: t('qcMethodCash') },
+    { value: 'bkash', label: t('qcMethodBkash') },
+    { value: 'nagad', label: t('qcMethodNagad') },
+    { value: 'bank_transfer', label: t('qcMethodBank') },
+  ]
+
+  const categoryDue = selectedRoom ? getCategoryDue(selectedRoom, mode) : 0
+
+  return (
+    <div
+      role="presentation"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200/80 max-h-[92vh] flex flex-col overflow-hidden"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`flex size-10 items-center justify-center rounded-2xl border shrink-0 ${meta.accent}`}>
+              <HeaderIcon className="size-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-bold text-slate-950 truncate">{meta.title}</h3>
+              <p className="text-xs text-slate-500 truncate">
+                {meta.subtitle} · {selectedMonth}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('qcClose')}
+            className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition shrink-0"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
+          {/* Step 1: Fast Room Picker (Dropdown + Floor Pills + Compact Number Chips) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-slate-800">{t('qcSelectRoom')}</label>
+              <div className="flex items-center gap-1.5">
+                {mode !== 'reading' && mode !== 'advance' && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyDue((v) => !v)}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold border transition ${
+                      onlyDue
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'শুধু বাকি' : 'Due only'}
+                  </button>
+                )}
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {filteredRooms.length} {t('kpiRoomsUnit')}
+                </span>
+              </div>
+            </div>
+
+            {/* Instant 1-Tap Dropdown + Quick Search */}
+            <div className="flex items-center gap-1.5">
+              <select
+                aria-label={t('qcSelectRoom')}
+                value={selectedRoom?._id ?? ''}
+                onChange={(e) => {
+                  const found = eligibleRooms.find((r) => r._id === e.target.value)
+                  if (found) handleSelectRoom(found)
+                }}
+                className="h-9 flex-1 min-w-0 rounded-xl border-2 border-indigo-200 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-indigo-600 focus:outline-none"
+              >
+                {filteredRooms.length === 0 ? (
+                  <option value="">{t('qcNoOccupiedRooms')}</option>
+                ) : (
+                  filteredRooms.map((r) => {
+                    const due = getCategoryDue(r, mode)
+                    const label = r.resident?.nickname
+                      ? `(${r.resident.nickname} - ${t('roomPrefix')} ${formatRoomNumber(r.roomNumber)})`
+                      : `${t('roomPrefix')} ${formatRoomNumber(r.roomNumber)}${r.resident ? ` · ${r.resident.fullName}` : ''}`
+                    const suffix =
+                      mode === 'reading'
+                        ? r.reading
+                          ? ` (${r.reading.consumption}u)`
+                          : ''
+                        : mode === 'advance'
+                          ? ` (Adv ৳${(r.resident?.advanceBalance ?? 0).toLocaleString()})`
+                          : due > 0
+                            ? ` — ৳${due.toLocaleString()}`
+                            : ` — ${t('paidBadge')}`
+                    return (
+                      <option key={r._id} value={r._id}>
+                        {label}
+                        {suffix}
+                      </option>
+                    )
+                  })
+                )}
+              </select>
+
+              {eligibleRooms.length > 5 && (
+                <div className="relative w-28 sm:w-36 shrink-0">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={lang === 'bn' ? 'খুঁজুন...' : 'Search...'}
+                    className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-7 pr-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Floor Filter Pills (1-tap jump to Floor 1..5) */}
+            {eligibleRooms.length > 5 && (
+              <div className="flex items-center gap-1 overflow-x-auto scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none]">
+                {[0, 1, 2, 3, 4, 5].map((fl) => (
+                  <button
+                    key={fl}
+                    type="button"
+                    onClick={() => setFloorFilter(fl)}
+                    className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold whitespace-nowrap transition ${
+                      floorFilter === fl
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
+                    }`}
+                  >
+                    {fl === 0
+                      ? t('allFloors')
+                      : lang === 'bn'
+                        ? `${fl} ${t('floorPrefix')}`
+                        : `F${fl}`}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Ultra-Compact 5-Per-Row Room Chips (Fits 26 Rooms Effortlessly) */}
+            {filteredRooms.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 py-3 text-center text-xs text-slate-400">
+                {t('qcNoOccupiedRooms')}
+              </p>
+            ) : (
+              <div className="grid grid-cols-5 gap-1.5 max-h-28 overflow-y-auto pr-0.5">
+                {filteredRooms.map((r) => {
+                  const isSelected = selectedRoom?._id === r._id
+                  const due = getCategoryDue(r, mode)
+                  const isPaid = mode !== 'reading' && mode !== 'advance' && due <= 0
+
+                  return (
+                    <button
+                      key={r._id}
+                      type="button"
+                      onClick={() => handleSelectRoom(r)}
+                      className={`flex flex-col items-center justify-center rounded-xl border px-1 py-1.5 text-center transition active:scale-95 ${
+                        isSelected
+                          ? 'border-indigo-600 bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs'
+                          : isPaid
+                            ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
+                            : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold leading-none">
+                        {formatRoomNumber(r.roomNumber)}
+                      </span>
+                      <span
+                        className={`mt-0.5 text-[9px] leading-tight truncate max-w-full ${
+                          isSelected ? 'text-indigo-100' : isPaid ? 'text-emerald-700' : 'text-slate-500'
+                        }`}
+                      >
+                        {r.resident?.nickname || r.resident?.fullName?.split(' ')[0] || '—'}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Selected Room Breakdown / Reading Inputs */}
+          {selectedRoom && mode === 'reading' && (
+            <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    {t('qcPrevReading')}
+                  </label>
+                  <input
+                    type="number"
+                    disabled
+                    value={prevReading}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                    {t('qcCurrReading')} *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={prevReading}
+                    step="0.01"
+                    value={currReading}
+                    onChange={(e) => setCurrReading(e.target.value)}
+                    placeholder={String(prevReading)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-950 font-mono focus:border-slate-950 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {usedUnits !== null && (
+                <div className="flex items-center justify-between rounded-xl bg-amber-50 border border-amber-200 px-3 py-2">
+                  <span className="text-xs font-medium text-amber-800">{t('qcUsedUnits')}</span>
+                  <span className="text-sm font-bold text-amber-900">
+                    {usedUnits.toFixed(1)} kWh
+                  </span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">{t('qcDateLabel')}</label>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-slate-950 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {selectedRoom && mode !== 'reading' && (
+            <>
+              {/* Quick Due Summary Strip */}
+              {mode !== 'advance' && (
+                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3">
+                  {/* Rent Cycle Indicator Pill */}
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10.5px] font-bold border ${
+                        selectedRoom.resident?.rentPaymentType === 'postpaid'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                      }`}
+                    >
+                      {selectedRoom.resident?.rentPaymentType === 'postpaid'
+                        ? lang === 'bn'
+                          ? 'মাস শেষে ভাড়া (আগের মাসের)'
+                          : 'After 1 Mo Stay (Postpaid)'
+                        : lang === 'bn'
+                          ? 'চলতি মাসের ভাড়া'
+                          : 'Running Month Rent'}
+                    </span>
+                    {selectedRoom.bill?.rentForMonth && (
+                      <span className="text-[10.5px] font-semibold text-slate-500">
+                        {lang === 'bn' ? 'ভাড়ার মাস:' : 'Rent for:'} {selectedRoom.bill.rentForMonth}
+                      </span>
+                    )}
+                  </div>
+
+                  {!selectedRoom.bill && (
+                    <p className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-indigo-700">
+                      <Sparkles className="size-3.5 shrink-0" />
+                      {t('qcNoBillAutoCreate')}
+                    </p>
+                  )}
+
+                  {/* Adjust from Resident Advance Balance (Any custom amount, e.g., 500 or 1000) */}
+                  {(selectedRoom.resident?.advanceBalance ?? 0) > 0 && categoryDue > 0 && (
+                    <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-2.5 py-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-emerald-900">
+                          {lang === 'bn'
+                            ? `অ্যাডভান্স জমা আছে: ৳${(selectedRoom.resident?.advanceBalance ?? 0).toLocaleString()}`
+                            : `Advance Available: ৳${(selectedRoom.resident?.advanceBalance ?? 0).toLocaleString()}`}
+                        </p>
+                        <p className="text-[10px] text-emerald-700">
+                          {lang === 'bn' ? 'যেকোনো পরিমাণ এই মাসে সমন্বয় করুন' : 'Adjust any amount to this month'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <input
+                          type="number"
+                          min="1"
+                          max={Math.min(selectedRoom.resident?.advanceBalance ?? 0, categoryDue)}
+                          value={advanceApplyAmt}
+                          placeholder={String(Math.min(selectedRoom.resident?.advanceBalance ?? 0, categoryDue))}
+                          onChange={(e) => setAdvanceApplyAmt(e.target.value)}
+                          className="h-7 w-18 rounded-lg border border-emerald-300 bg-white px-2 text-xs font-bold text-emerald-900 placeholder:text-emerald-400 focus:border-emerald-600 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={applyingAdvance}
+                          onClick={handleApplyAdvanceHere}
+                          className="h-7 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          {applyingAdvance
+                            ? '...'
+                            : lang === 'bn'
+                              ? 'সমন্বয়'
+                              : 'Apply'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-4 gap-1.5 text-center">
+                    <div className="rounded-xl bg-white p-2 border border-slate-100">
+                      <p className="text-[10px] text-slate-400">{t('qcRentDue')}</p>
+                      <p className="text-xs font-bold text-slate-900 mt-0.5">
+                        ৳{getCategoryDue(selectedRoom, 'rent').toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white p-2 border border-slate-100">
+                      <p className="text-[10px] text-slate-400">{t('qcElecDue')}</p>
+                      <p className="text-xs font-bold text-amber-700 mt-0.5">
+                        ৳{getCategoryDue(selectedRoom, 'electricity').toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white p-2 border border-slate-100">
+                      <p className="text-[10px] text-slate-400">{t('qcWifiDue')}</p>
+                      <p className="text-xs font-bold text-sky-700 mt-0.5">
+                        ৳{getCategoryDue(selectedRoom, 'wifi').toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white p-2 border border-slate-100">
+                      <p className="text-[10px] text-slate-400">{t('qcFullDue')}</p>
+                      <p className="text-xs font-bold text-rose-600 mt-0.5">
+                        ৳{getCategoryDue(selectedRoom, 'all').toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Step 2: Amount */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-slate-800">{t('qcAmountLabel')}</label>
+                  {mode !== 'advance' && categoryDue > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAmount(String(categoryDue))}
+                      className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                    >
+                      {t('qcFullDue')}: ৳{categoryDue.toLocaleString()}
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3.5 top-2.5 text-base font-bold text-slate-400">
+                    ৳
+                  </span>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    step="1"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-2xl border-2 border-slate-200 bg-white pl-8 pr-4 py-2.5 text-lg font-bold text-slate-950 focus:border-slate-950 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Step 3: Payment Method (1-tap pills) */}
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                  {t('qcMethodLabel')}
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {methods.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setPaymentMethod(m.value)}
+                      className={`rounded-xl border px-1.5 py-2 text-[11px] sm:text-xs font-semibold truncate transition ${
+                        paymentMethod === m.value
+                          ? 'border-slate-950 bg-slate-950 text-white shadow-xs'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Date & Optional Note */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    {t('qcDateLabel')}
+                  </label>
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    {t('qcNoteLabel')}
+                  </label>
+                  <input
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder={t('qcNotePlaceholder')}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Feedback Message */}
+          {feedback && (
+            <div
+              className={`flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold ${
+                feedback.isError
+                  ? 'border-rose-200 bg-rose-50 text-rose-700'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              }`}
+            >
+              {!feedback.isError && <CheckCircle2 className="size-4 shrink-0" />}
+              <span>{feedback.text}</span>
+            </div>
+          )}
+
+          {/* Submit */}
+          <div className="pt-1 pb-[max(env(safe-area-inset-bottom),0.5rem)]">
+            <button
+              type="submit"
+              disabled={saving || !selectedRoom}
+              className={`w-full rounded-2xl py-3 text-sm font-bold shadow-sm transition active:scale-[0.99] disabled:opacity-50 ${meta.btnClass}`}
+            >
+              {saving
+                ? t('qcSaving')
+                : mode === 'reading'
+                  ? t('qcSaveReading')
+                  : `${t('qcSubmitBtn')}${amount ? ` · ৳${Number(amount).toLocaleString()}` : ''}`}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}

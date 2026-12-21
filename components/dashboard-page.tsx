@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
+  Banknote,
   Building2,
   Calendar,
   Camera,
@@ -19,6 +20,7 @@ import {
   FileText,
   Filter,
   Flame,
+  Gauge,
   HelpCircle,
   History,
   Home,
@@ -38,15 +40,19 @@ import {
   UserMinus,
   UserPlus,
   Users,
+  Wallet,
   Wifi,
   X,
   Zap,
 } from 'lucide-react'
+import { useLanguage } from '@/components/language-provider'
+import { QuickCollectModal, type QuickActionMode } from '@/components/quick-collect-modal'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 
 type PastResident = {
   _id: string
   fullName: string
+  nickname?: string
   phone: string
   nidNumber: string
   photoUrl: string
@@ -66,6 +72,7 @@ type RoomSummary = {
   resident: {
     _id: string
     fullName: string
+    nickname?: string
     phone: string
     email: string
     nidNumber: string
@@ -77,6 +84,7 @@ type RoomSummary = {
     nidFrontUrl: string
     nidBackUrl: string
     moveInDate: string
+    rentPaymentType?: 'running' | 'postpaid'
     advanceBalance?: number
     monthlyRent?: number
     roomHistory?: Array<{
@@ -122,13 +130,19 @@ type RoomSummary = {
     billingMonth: string
     status: 'unpaid' | 'partially_paid' | 'paid'
     monthlyRent: number
+    rentPaymentType?: 'running' | 'postpaid'
+    rentForMonth?: string
+    rentPaid?: number
     electricityUnits: number
     totalElectricity: number
+    electricityPaid?: number
     wifiCharge: number
+    wifiPaid?: number
     totalPayable: number
     totalPaid: number
     remainingDue: number
     previousOutstanding: number
+    previousOutstandingPaid?: number
   } | null
 }
 
@@ -158,6 +172,7 @@ const floors = [
 ]
 
 export function DashboardPage() {
+  const { t, lang } = useLanguage()
   const currentMonth = new Date().toISOString().slice(0, 7)
   const [selectedMonth, setSelectedMonth] = useState(currentMonth)
   const [data, setData] = useState<DashboardData | null>(null)
@@ -167,12 +182,16 @@ export function DashboardPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'occupied' | 'vacant' | 'needs_reading' | 'has_due'>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
+  // Quick 1-tap collect / reading modal
+  const [quickAction, setQuickAction] = useState<QuickActionMode | null>(null)
+
   // Active drawer room
   const [activeRoom, setActiveRoom] = useState<RoomSummary | null>(null)
   const [drawerTab, setDrawerTab] = useState<'renter' | 'electricity' | 'wifi' | 'bill' | 'payment'>('renter')
 
   // --- Renter Form State (Add Renter) ---
   const [renterName, setRenterName] = useState('')
+  const [renterNickname, setRenterNickname] = useState('')
   const [renterPhone, setRenterPhone] = useState('')
   const [renterNid, setRenterNid] = useState('')
   const [renterPhotoUrl, setRenterPhotoUrl] = useState('')
@@ -183,6 +202,8 @@ export function DashboardPage() {
   const [nidFrontUrl, setNidFrontUrl] = useState('')
   const [nidBackUrl, setNidBackUrl] = useState('')
   const [renterRent, setRenterRent] = useState('')
+  const [renterRentType, setRenterRentType] = useState<'running' | 'postpaid'>('running')
+  const [updatingRentType, setUpdatingRentType] = useState(false)
   const [renterMoveInDate, setRenterMoveInDate] = useState(new Date().toISOString().slice(0, 10))
   const [savingRenter, setSavingRenter] = useState(false)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
@@ -261,6 +282,7 @@ export function DashboardPage() {
 
     // Pre-populate Renter form
     setRenterName('')
+    setRenterNickname('')
     setRenterPhone('')
     setRenterNid('')
     setRenterPhotoUrl('')
@@ -271,6 +293,7 @@ export function DashboardPage() {
     setNidFrontUrl('')
     setNidBackUrl('')
     setRenterRent(room.monthlyRent ? String(room.monthlyRent) : '')
+    setRenterRentType('running')
     setRenterMoveInDate(new Date().toISOString().slice(0, 10))
 
     // Pre-populate electricity reading
@@ -282,12 +305,11 @@ export function DashboardPage() {
     // Pre-populate WiFi
     setWifiFee(room.wifi ? String(room.wifi.monthlyCharge) : '600')
 
-    // Pre-populate Payment
+    // Pre-populate Payment (leave amount empty so partial payments are fast & safe)
+    setPayAmount('')
     if (room.bill && room.bill.remainingDue > 0) {
-      setPayAmount(String(room.bill.remainingDue))
       setPayMode('bill')
     } else {
-      setPayAmount('')
       setPayMode(room.resident ? 'advance' : 'bill')
     }
     setShowShiftModal(false)
@@ -394,6 +416,7 @@ export function DashboardPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           fullName: renterName.trim(),
+          nickname: renterNickname.trim(),
           phone: renterPhone.trim(),
           nidNumber: renterNid.trim(),
           photoUrl: renterPhotoUrl,
@@ -405,6 +428,7 @@ export function DashboardPage() {
           nidBackUrl,
           roomId: activeRoom._id,
           monthlyRent: Number(renterRent),
+          rentPaymentType: renterRentType,
           moveInDate: renterMoveInDate,
           wifiCharge: 0,
         }),
@@ -421,6 +445,42 @@ export function DashboardPage() {
       setRenterMessage({ text: 'Error adding resident.', isError: true })
     } finally {
       setSavingRenter(false)
+    }
+  }
+
+  // Instant 1-tap toggle for resident's rent payment cycle (Running Month vs After 1 Month Stay)
+  const handleToggleRentType = async (nextType: 'running' | 'postpaid') => {
+    if (!activeRoom?.resident || updatingRentType) return
+    if ((activeRoom.resident.rentPaymentType ?? 'running') === nextType) return
+    try {
+      setUpdatingRentType(true)
+      setRenterMessage(null)
+      const res = await fetch(`/api/residents/${activeRoom.resident._id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rentPaymentType: nextType }),
+      })
+      const result = await res.json()
+      if (!res.ok) {
+        setRenterMessage({ text: result.error || 'Failed to update rent cycle.', isError: true })
+      } else {
+        setRenterMessage({
+          text:
+            nextType === 'postpaid'
+              ? lang === 'bn'
+                ? 'ভাড়ার ধরন "মাস শেষে (১ মাস পর)" সেট হয়েছে।'
+                : 'Updated to After 1 Month Stay (Postpaid).'
+              : lang === 'bn'
+                ? 'ভাড়ার ধরন "চলতি মাস" সেট হয়েছে।'
+                : 'Updated to Running Month Rent.',
+          isError: false,
+        })
+        await loadDashboard(selectedMonth)
+      }
+    } catch {
+      setRenterMessage({ text: 'Error updating rent payment cycle.', isError: true })
+    } finally {
+      setUpdatingRentType(false)
     }
   }
 
@@ -623,10 +683,11 @@ export function DashboardPage() {
   }
 
   // Apply advance credit to current bill
-  const handleApplyAdvance = async () => {
+  const handleApplyAdvance = async (customAmount?: number) => {
     if (!activeRoom || !activeRoom.bill || !activeRoom.resident?.advanceBalance) return
     const maxApply = Math.min(activeRoom.resident.advanceBalance, activeRoom.bill.remainingDue)
-    if (maxApply <= 0) return
+    const applyAmt = customAmount && customAmount > 0 ? Math.min(customAmount, maxApply) : maxApply
+    if (applyAmt <= 0) return
 
     try {
       setApplyingAdvance(true)
@@ -636,14 +697,18 @@ export function DashboardPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'apply_advance',
-          notes: 'Applied from renter advance balance',
+          amount: applyAmt,
+          notes: `Applied ৳${applyAmt} from renter advance balance`,
         }),
       })
       const result = await res.json()
       if (!res.ok) {
         setPaymentMessage({ text: result.error || 'Failed to apply advance.', isError: true })
       } else {
-        setPaymentMessage({ text: `Successfully applied advance credit to bill!`, isError: false })
+        setPaymentMessage({
+          text: `Successfully adjusted ৳${applyAmt.toLocaleString()} from advance balance!`,
+          isError: false,
+        })
         await loadDashboard(selectedMonth)
       }
     } catch {
@@ -707,7 +772,10 @@ export function DashboardPage() {
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase()
         const roomMatch = `room ${room.roomNumber}`.includes(q) || `r${room.roomNumber}`.includes(q) || String(room.roomNumber) === q
-        const resMatch = room.resident?.fullName.toLowerCase().includes(q) || room.resident?.phone.includes(q)
+        const resMatch =
+          room.resident?.fullName.toLowerCase().includes(q) ||
+          room.resident?.nickname?.toLowerCase().includes(q) ||
+          room.resident?.phone.includes(q)
         if (!roomMatch && !resMatch) return false
       }
 
@@ -724,160 +792,239 @@ export function DashboardPage() {
   }, [data])
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-8">
-      {/* ----------------- Top Header & Month Bar ----------------- */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 border border-amber-200/60 mb-1.5">
-            <Sparkles className="size-3 text-amber-600" /> All-in-One Building Hub
+    <div className="mx-auto max-w-7xl px-2.5 py-2.5 sm:px-6 sm:py-6 lg:px-8">
+      {/* ----------------- Compact Top Header & Month Bar (Same Row on Mobile) ----------------- */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-indigo-50 to-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 border border-indigo-200/70 mb-1">
+            <Sparkles className="size-3 text-indigo-600" /> {t('hubBadge')}
           </div>
-          <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-900">
-            26 Rooms Workspace
+          <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-900 bg-clip-text text-transparent">
+            {t('hubTitle')}
           </h1>
-          <p className="mt-0.5 text-xs sm:text-sm text-slate-500">
-            Click any room card to directly update meter readings, WiFi charges, bills, and renter profiles.
+          <p className="hidden sm:block mt-0.5 text-xs sm:text-sm text-slate-500">
+            {t('hubSubtitle')}
           </p>
         </div>
 
         {/* Month Picker Pills */}
-        <div className="flex items-center justify-between sm:justify-start gap-2 self-stretch sm:self-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-xs">
-          <div className="flex items-center gap-1.5">
-            <Calendar className="ml-1 size-3.5 sm:size-4 text-slate-400 shrink-0" />
-            <select
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="cursor-pointer bg-transparent py-1 pr-2 text-xs font-semibold text-slate-800 focus:outline-none sm:text-sm"
-            >
-              {data?.availableMonths.map((m) => (
-                <option key={m} value={m}>
-                  {formatBillingMonth(m)} ({m})
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="flex items-center gap-1 rounded-xl border border-indigo-200/80 bg-white p-1 shadow-xs shrink-0">
+          <Calendar className="ml-1 size-3.5 text-indigo-500 shrink-0" />
+          <select
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="cursor-pointer bg-transparent py-0.5 pr-1 text-xs font-semibold text-slate-800 focus:outline-none sm:text-sm"
+          >
+            {data?.availableMonths.map((m) => (
+              <option key={m} value={m}>
+                {formatBillingMonth(m)}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={() => loadDashboard(selectedMonth)}
             title="Refresh dashboard"
-            className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition"
+            className="rounded-lg p-1 text-indigo-500 hover:bg-indigo-50 hover:text-indigo-700 transition"
           >
             <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
-      {/* ----------------- Summary Stat Chips (Claude-style soft cards) ----------------- */}
+      {/* ----------------- TOP QUICK COLLECT & ENTRY ACTIONS (Vibrant & Unclipped) ----------------- */}
+      <section aria-label={t('quickActionsTitle')} className="mt-2.5 sm:mt-4">
+        <div className="hidden sm:flex items-center justify-between mb-2">
+          <h2 className="text-xs sm:text-sm font-bold text-slate-800">{t('quickActionsTitle')}</h2>
+          <span className="text-[11px] font-medium text-indigo-500">{t('quickActionsHint')}</span>
+        </div>
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-2.5">
+          {[
+            {
+              mode: 'rent' as QuickActionMode,
+              label: t('collectRent'),
+              icon: Home,
+              cardCls: 'border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50/80 hover:from-emerald-100 hover:to-teal-100 text-emerald-950 shadow-emerald-500/10',
+              iconCls: 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-emerald-500/30',
+            },
+            {
+              mode: 'electricity' as QuickActionMode,
+              label: t('collectElectricity'),
+              icon: Zap,
+              cardCls: 'border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50/80 hover:from-amber-100 hover:to-orange-100 text-amber-950 shadow-amber-500/10',
+              iconCls: 'bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-amber-500/30',
+            },
+            {
+              mode: 'wifi' as QuickActionMode,
+              label: t('collectWifi'),
+              icon: Wifi,
+              cardCls: 'border-sky-200 bg-gradient-to-br from-sky-50 to-blue-50/80 hover:from-sky-100 hover:to-blue-100 text-sky-950 shadow-sky-500/10',
+              iconCls: 'bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sky-500/30',
+            },
+            {
+              mode: 'all' as QuickActionMode,
+              label: t('collectAll'),
+              icon: Banknote,
+              cardCls: 'border-indigo-200 bg-gradient-to-br from-indigo-50 to-violet-50/80 hover:from-indigo-100 hover:to-violet-100 text-indigo-950 shadow-indigo-500/10',
+              iconCls: 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-indigo-500/30',
+            },
+            {
+              mode: 'reading' as QuickActionMode,
+              label: t('quickMeterReading'),
+              icon: Gauge,
+              cardCls: 'border-rose-200 bg-gradient-to-br from-rose-50 to-pink-50/80 hover:from-rose-100 hover:to-pink-100 text-rose-950 shadow-rose-500/10',
+              iconCls: 'bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-rose-500/30',
+            },
+            {
+              mode: 'advance' as QuickActionMode,
+              label: t('quickAdvance'),
+              icon: Wallet,
+              cardCls: 'border-cyan-200 bg-gradient-to-br from-cyan-50 to-teal-50/80 hover:from-cyan-100 hover:to-teal-100 text-cyan-950 shadow-cyan-500/10',
+              iconCls: 'bg-gradient-to-br from-cyan-500 to-teal-600 text-white shadow-cyan-500/30',
+            },
+          ].map((btn) => {
+            const Icon = btn.icon
+            return (
+              <button
+                key={btn.mode}
+                type="button"
+                onClick={() => setQuickAction(btn.mode)}
+                className={`group flex flex-col items-center justify-center gap-1 rounded-2xl border px-2 py-2 sm:p-3 text-center shadow-sm transition-all active:scale-95 ${btn.cardCls}`}
+              >
+                <div className={`flex size-8 sm:size-9 items-center justify-center rounded-xl shadow-sm transition group-hover:scale-105 ${btn.iconCls}`}>
+                  <Icon className="size-4 sm:size-[18px]" />
+                </div>
+                <span className="text-[11px] sm:text-xs font-bold leading-snug">{btn.label}</span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* ----------------- Vibrant Compact KPI Strip (2x2 Horizontal Cards on Mobile — Zero Clipping!) ----------------- */}
       {data?.summary && (
-        <div className="mt-4 sm:mt-6 grid grid-cols-2 gap-2.5 sm:gap-4 sm:grid-cols-4">
+        <div className="mt-2.5 sm:mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3.5">
           {/* Occupancy */}
-          <div className="rounded-2xl border border-slate-200/70 bg-white p-3 sm:p-4 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
-            <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-slate-400">
-              <span>Occupancy</span>
-              <Users className="size-3.5 sm:size-4 text-emerald-600" />
+          <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 px-2.5 py-2 sm:p-4 shadow-xs">
+            <div className="flex size-8 sm:size-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 shrink-0 sm:mb-2">
+              <Users className="size-4" />
             </div>
-            <div className="mt-1.5 sm:mt-2 flex items-baseline gap-1">
-              <span className="text-lg sm:text-2xl font-bold text-slate-900">{data.summary.occupiedCount}</span>
-              <span className="text-[10px] sm:text-xs text-slate-400">/ 26</span>
-            </div>
-            <div className="mt-1 text-[10px] sm:text-[11px] text-emerald-600 font-medium truncate">
-              {data.summary.vacantCount} vacant rooms
+            <div className="min-w-0">
+              <p className="text-[11px] sm:text-xs font-semibold text-emerald-800/80 leading-tight">{t('kpiOccupancy')}</p>
+              <div className="flex items-baseline gap-1 mt-0.5">
+                <span className="text-base sm:text-2xl font-extrabold text-slate-900">{data.summary.occupiedCount}</span>
+                <span className="text-[11px] text-slate-400 font-medium">/ 26</span>
+              </div>
+              <div className="hidden sm:block mt-0.5 text-[11px] text-emerald-700 font-medium">
+                {data.summary.vacantCount} {t('kpiVacantCount')}
+              </div>
             </div>
           </div>
 
           {/* Electricity Units */}
-          <div className="rounded-2xl border border-slate-200/70 bg-white p-3 sm:p-4 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
-            <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-slate-400">
-              <span>Units</span>
-              <Zap className="size-3.5 sm:size-4 text-amber-500" />
+          <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-amber-200/80 bg-gradient-to-br from-white to-amber-50/60 px-2.5 py-2 sm:p-4 shadow-xs">
+            <div className="flex size-8 sm:size-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700 shrink-0 sm:mb-2">
+              <Zap className="size-4" />
             </div>
-            <div className="mt-1.5 sm:mt-2 flex items-baseline gap-1">
-              <span className="text-lg sm:text-2xl font-bold text-slate-900">{data.summary.totalUnits.toLocaleString()}</span>
-              <span className="text-[10px] sm:text-xs text-slate-400">kWh</span>
-            </div>
-            <div className="mt-1 text-[10px] sm:text-[11px] text-amber-700 font-medium truncate">
-              {data.summary.readingsCount} of {data.summary.occupiedCount} logged
+            <div className="min-w-0">
+              <p className="text-[11px] sm:text-xs font-semibold text-amber-800/80 leading-tight">{t('kpiElectricity')}</p>
+              <div className="flex items-baseline gap-1 mt-0.5">
+                <span className="text-base sm:text-2xl font-extrabold text-slate-900">{data.summary.totalUnits.toLocaleString()}</span>
+                <span className="text-[10px] sm:text-xs text-amber-700/70 font-semibold">kWh</span>
+              </div>
+              <div className="hidden sm:block mt-0.5 text-[11px] text-amber-700 font-medium">
+                {data.summary.readingsCount} / {data.summary.occupiedCount} {t('kpiReadingsLogged')}
+              </div>
             </div>
           </div>
 
           {/* Collected */}
-          <div className="rounded-2xl border border-slate-200/70 bg-white p-3 sm:p-4 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
-            <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-slate-400">
-              <span>Collected</span>
-              <CheckCircle2 className="size-3.5 sm:size-4 text-teal-600" />
+          <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-teal-200/80 bg-gradient-to-br from-white to-teal-50/60 px-2.5 py-2 sm:p-4 shadow-xs">
+            <div className="flex size-8 sm:size-9 items-center justify-center rounded-xl bg-teal-100 text-teal-700 shrink-0 sm:mb-2">
+              <CheckCircle2 className="size-4" />
             </div>
-            <div className="mt-1.5 sm:mt-2 flex items-baseline gap-1">
-              <span className="text-lg sm:text-2xl font-bold text-teal-700">৳{data.summary.totalCollected.toLocaleString()}</span>
-            </div>
-            <div className="mt-1 text-[10px] sm:text-[11px] text-slate-400 truncate">
-              Billed: ৳{data.summary.totalBilled.toLocaleString()}
+            <div className="min-w-0">
+              <p className="text-[11px] sm:text-xs font-semibold text-teal-800/80 leading-tight">{t('kpiCollected')}</p>
+              <div className="mt-0.5">
+                <span className="text-base sm:text-2xl font-extrabold text-teal-700">৳{data.summary.totalCollected.toLocaleString()}</span>
+              </div>
+              <div className="hidden sm:block mt-0.5 text-[11px] text-slate-500">
+                {t('kpiTotalBilled')}: ৳{data.summary.totalBilled.toLocaleString()}
+              </div>
             </div>
           </div>
 
           {/* Due */}
-          <div className="rounded-2xl border border-slate-200/70 bg-white p-3 sm:p-4 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
-            <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-slate-400">
-              <span>Due</span>
-              <AlertCircle className="size-3.5 sm:size-4 text-rose-500" />
+          <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/60 px-2.5 py-2 sm:p-4 shadow-xs">
+            <div className="flex size-8 sm:size-9 items-center justify-center rounded-xl bg-rose-100 text-rose-600 shrink-0 sm:mb-2">
+              <AlertCircle className="size-4" />
             </div>
-            <div className="mt-1.5 sm:mt-2 flex items-baseline gap-1">
-              <span className="text-lg sm:text-2xl font-bold text-rose-600">৳{data.summary.totalDue.toLocaleString()}</span>
-            </div>
-            <div className="mt-1 text-[10px] sm:text-[11px] text-rose-500 font-medium truncate">
-              {data.summary.totalDue > 0 ? 'Pending dues' : 'All cleared!'}
+            <div className="min-w-0">
+              <p className="text-[11px] sm:text-xs font-semibold text-rose-800/80 leading-tight">{t('kpiOutstandingDue')}</p>
+              <div className="mt-0.5">
+                <span className="text-base sm:text-2xl font-extrabold text-rose-600">৳{data.summary.totalDue.toLocaleString()}</span>
+              </div>
+              <div className="hidden sm:block mt-0.5 text-[11px] text-rose-600 font-medium">
+                {data.summary.totalDue > 0 ? t('kpiPendingPayments') : t('paidBadge')}
+              </div>
             </div>
           </div>
         </div>
       )}
 
       {/* ----------------- Filters & Floor Pills ----------------- */}
-      <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200/60 pb-3 sm:pb-4">
+      <div className="mt-2.5 sm:mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-indigo-100 pb-2.5 sm:pb-3.5">
         {/* Floor Pills */}
-        <div className="flex overflow-x-auto gap-1.5 scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] pb-1 sm:pb-0">
+        <div className="flex overflow-x-auto gap-1.5 scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none]">
           {floors.map((floor) => (
             <button
               key={floor.value}
               type="button"
               onClick={() => setSelectedFloor(floor.value)}
-              className={`rounded-full px-3 py-1 sm:px-3.5 sm:py-1.5 text-xs font-medium whitespace-nowrap transition-all ${
+              className={`rounded-full px-3 py-1 sm:px-3.5 sm:py-1.5 text-xs font-semibold whitespace-nowrap transition-all ${
                 selectedFloor === floor.value
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white border border-slate-200/80 text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25'
+                  : 'bg-white border border-indigo-100 text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/50'
               }`}
             >
-              {floor.label}
+              {floor.value === 0
+                ? t('allFloors')
+                : lang === 'bn'
+                  ? `${floor.value} ${t('floorPrefix')}`
+                  : floor.label}
             </button>
           ))}
         </div>
 
         {/* Search & Quick Status Filters in 1 row on mobile */}
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex items-center gap-1.5 w-full sm:w-auto">
           <div className="relative flex-1 sm:flex-initial">
-            <Search className="pointer-events-none absolute left-3 top-2.5 size-3.5 text-slate-400" />
+            <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-indigo-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search room or resident..."
-              className="h-8 w-full rounded-full border border-slate-200/80 bg-white pl-8 pr-3 text-xs placeholder:text-slate-400 focus:border-slate-900 focus:outline-none sm:w-56"
+              placeholder={t('searchPlaceholder')}
+              className="h-8 w-full rounded-full border border-indigo-100 bg-white pl-7 pr-3 text-xs placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none sm:w-56"
             />
           </div>
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-            className="h-8 rounded-full border border-slate-200/80 bg-white px-2.5 sm:px-3 text-xs font-medium text-slate-700 focus:border-slate-900 focus:outline-none shrink-0"
+            className="h-8 rounded-full border border-indigo-100 bg-white px-2.5 sm:px-3 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none shrink-0"
           >
-            <option value="all">All</option>
-            <option value="occupied">Occupied</option>
-            <option value="vacant">Vacant</option>
-            <option value="needs_reading">Reading Needed</option>
-            <option value="has_due">Has Due</option>
+            <option value="all">{t('allStatuses')}</option>
+            <option value="occupied">{t('filterOccupied')}</option>
+            <option value="vacant">{t('filterVacant')}</option>
+            <option value="needs_reading">{t('filterNeedsReading')}</option>
+            <option value="has_due">{t('filterHasDue')}</option>
           </select>
         </div>
       </div>
 
-      {/* ----------------- 26 All-in-One Claude-Style Room Cards Grid ----------------- */}
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {/* ----------------- 26 Compact 2-Column Mobile Room Cards Grid ----------------- */}
+      <div className="mt-3 sm:mt-5 grid grid-cols-2 gap-2 sm:gap-3.5 lg:grid-cols-3 xl:grid-cols-4">
         {filteredRooms.map((room) => {
           const isOccupied = room.status === 'occupied'
           const hasReading = room.reading !== null
@@ -888,63 +1035,72 @@ export function DashboardPage() {
             <div
               key={room.roomNumber}
               onClick={() => handleOpenRoom(room)}
-              className="group relative flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_8px_rgba(0,0,0,0.03)] transition-all duration-200 hover:-translate-y-1 hover:border-slate-300 hover:shadow-[0_12px_28px_rgba(15,23,42,0.07)] cursor-pointer"
+              className={`group relative flex flex-col justify-between rounded-2xl sm:rounded-3xl border p-2.5 sm:p-4 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer ${
+                isOccupied
+                  ? room.bill && room.bill.remainingDue > 0
+                    ? 'border-rose-200/90 bg-gradient-to-b from-white to-rose-50/35 hover:border-rose-300'
+                    : 'border-emerald-200/90 bg-gradient-to-b from-white to-emerald-50/35 hover:border-emerald-300'
+                  : 'border-slate-200/80 bg-white hover:border-indigo-200'
+              }`}
             >
               {/* Card Header: Room Number + Floor + Status */}
               <div>
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-2.5">
+                <div className="flex items-start justify-between gap-1.5">
+                  <div className="flex items-center gap-2 min-w-0">
                     {/* Renter Photo / Avatar Thumbnail */}
                     {isOccupied && room.resident?.photoUrl ? (
                       <img
                         src={room.resident.photoUrl}
                         alt={room.resident.fullName}
-                        className="size-10 rounded-2xl object-cover border border-slate-200 shadow-xs"
+                        className="size-8 sm:size-10 rounded-xl sm:rounded-2xl object-cover border-2 border-indigo-100 shadow-xs shrink-0"
                       />
                     ) : (
-                      <div className="flex size-10 items-center justify-center rounded-2xl bg-slate-900 text-white font-bold text-xs shadow-xs">
+                      <div
+                        className={`flex size-8 sm:size-10 items-center justify-center rounded-xl sm:rounded-2xl font-bold text-xs shadow-xs shrink-0 ${
+                          isOccupied
+                            ? 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white'
+                            : 'bg-slate-100 text-slate-600 border border-slate-200'
+                        }`}
+                      >
                         {formatRoomNumber(room.roomNumber)}
                       </div>
                     )}
-                    <div>
-                      <h2 className="text-sm font-bold text-slate-900 tracking-tight">
-                        Room {formatRoomNumber(room.roomNumber)}
+                    <div className="min-w-0">
+                      <h2 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
+                        {isOccupied && room.resident?.nickname
+                          ? `(${room.resident.nickname} - ${t('roomPrefix')} ${formatRoomNumber(room.roomNumber)})`
+                          : `${t('roomPrefix')} ${formatRoomNumber(room.roomNumber)}`}
                       </h2>
-                      <p className="text-[11px] text-slate-400">Floor {room.floor}</p>
+                      <p className="text-[10.5px] text-slate-500">
+                        {lang === 'bn' ? `${room.floor} ${t('floorPrefix')}` : `Floor ${room.floor}`}
+                      </p>
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-end gap-1">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        isOccupied
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
-                          : 'bg-slate-100 text-slate-600 border border-slate-200'
-                      }`}
-                    >
-                      <span className={`size-1.5 rounded-full ${isOccupied ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                      {isOccupied ? 'Occupied' : 'Vacant'}
-                    </span>
-                    {room.resident?.advanceBalance && room.resident.advanceBalance > 0 ? (
-                      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                        Adv: ৳{room.resident.advanceBalance.toLocaleString()}
-                      </span>
-                    ) : null}
-                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-1.5 sm:px-2.5 py-0.5 text-[10px] sm:text-[11px] font-semibold shrink-0 ${
+                      isOccupied
+                        ? 'bg-emerald-100/90 text-emerald-800 border border-emerald-200'
+                        : 'bg-slate-100 text-slate-500 border border-slate-200'
+                    }`}
+                  >
+                    <span className={`size-1.5 rounded-full ${isOccupied ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                    <span className="hidden sm:inline">{isOccupied ? t('occupied') : t('vacant')}</span>
+                  </span>
                 </div>
 
                 {/* Resident Details */}
-                <div className="mt-3.5 pb-3 border-b border-slate-100">
+                <div className="mt-2 sm:mt-3 pb-1.5 sm:pb-2.5 border-b border-slate-100">
                   {isOccupied && room.resident ? (
                     <div>
-                      <p className="text-xs font-semibold text-slate-800 truncate">{room.resident.fullName}</p>
-                      <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono mt-0.5">
+                      <p className="text-xs font-semibold text-slate-800 leading-snug">{room.resident.fullName}</p>
+                      <div className="hidden sm:flex items-center justify-between text-[11px] text-slate-500 font-mono mt-0.5">
                         <span className="flex items-center gap-1">
-                          <Phone className="size-3 text-slate-300" />
+                          <Phone className="size-3 text-indigo-400" />
                           {room.resident.phone || 'No phone'}
                         </span>
                         {room.resident.nidNumber ? (
-                          <span className="text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
+                          <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
                             NID: {room.resident.nidNumber}
                           </span>
                         ) : null}
@@ -952,106 +1108,101 @@ export function DashboardPage() {
                     </div>
                   ) : (
                     <div className="flex items-center justify-between">
-                      <p className="text-xs text-slate-400 italic">No resident</p>
-                      <span className="text-[11px] font-medium text-indigo-600 group-hover:underline">
-                        + Add Renter
+                      <p className="text-[11px] sm:text-xs text-slate-400">{t('noResident')}</p>
+                      <span className="hidden sm:inline text-[11px] font-semibold text-indigo-600 group-hover:underline">
+                        {t('addRenterCta')}
                       </span>
                     </div>
                   )}
                 </div>
 
-                {/* All-in-One Vital Metrics (Electricity, WiFi, Rent) */}
-                <div className="mt-3 space-y-2">
-                  {/* Electricity Meter & Units */}
-                  <div className="flex items-center justify-between rounded-xl bg-slate-50/80 px-2.5 py-1.5 text-xs">
-                    <span className="flex items-center gap-1.5 font-medium text-slate-600">
-                      <Zap className="size-3.5 text-amber-500" />
-                      <span>Electricity</span>
+                {/* Compact Vital Metrics — Complete Unclipped Labels */}
+                <div className="mt-1.5 sm:mt-2.5 space-y-1 sm:space-y-1.5">
+                  {/* Electricity */}
+                  <div className="flex items-center justify-between gap-1 rounded-lg sm:rounded-xl bg-amber-50/70 border border-amber-100/80 px-2 py-1 text-[11px] sm:text-xs">
+                    <span className="flex items-center gap-1 font-semibold text-amber-900">
+                      <Zap className="size-3 text-amber-500 shrink-0" />
+                      <span>{t('electricityLabel')}</span>
                     </span>
                     {hasReading ? (
-                      <span className="font-semibold text-slate-800">
-                        {room.reading?.consumption} units{' '}
+                      <span className="font-bold text-slate-900 shrink-0">
+                        {room.reading?.consumption}u
                         {room.electricityAllocation ? (
-                          <span className="text-slate-500 font-normal">
-                            (৳{room.electricityAllocation.finalElectricityAmount})
+                          <span className="hidden sm:inline text-amber-700 font-normal">
+                            {' '}(৳{room.electricityAllocation.finalElectricityAmount})
                           </span>
                         ) : null}
                       </span>
                     ) : isOccupied ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/50">
-                        Enter reading
+                      <span className="text-[10px] sm:text-[11px] font-semibold text-amber-700 shrink-0">
+                        {t('filterNeedsReading')}
                       </span>
                     ) : (
-                      <span className="text-[11px] text-slate-400">0 units</span>
+                      <span className="text-[10.5px] text-slate-400 shrink-0">0u</span>
                     )}
                   </div>
 
-                  {/* WiFi Package */}
-                  <div className="flex items-center justify-between rounded-xl bg-slate-50/80 px-2.5 py-1.5 text-xs">
-                    <span className="flex items-center gap-1.5 font-medium text-slate-600">
-                      <Wifi className="size-3.5 text-sky-500" />
-                      <span>WiFi</span>
+                  {/* Rent */}
+                  <div className="flex items-center justify-between gap-1 rounded-lg sm:rounded-xl bg-indigo-50/60 border border-indigo-100/80 px-2 py-1 text-[11px] sm:text-xs">
+                    <span className="flex items-center gap-1 font-semibold text-indigo-900">
+                      <Home className="size-3 text-indigo-500 shrink-0" />
+                      <span>{lang === 'bn' ? 'ভাড়া' : 'Rent'}</span>
                     </span>
-                    <span className="font-semibold text-slate-800">
-                      {room.wifi && room.wifi.hasConfig && room.wifi.monthlyCharge > 0
-                        ? `৳${room.wifi.monthlyCharge}`
-                        : 'None'}
+                    <span className="font-bold text-slate-900 shrink-0">
+                      {room.monthlyRent ? `৳${room.monthlyRent.toLocaleString()}` : '—'}
                     </span>
                   </div>
 
-                  {/* Base Rent */}
-                  <div className="flex items-center justify-between rounded-xl bg-slate-50/80 px-2.5 py-1.5 text-xs">
-                    <span className="flex items-center gap-1.5 font-medium text-slate-600">
-                      <Home className="size-3.5 text-indigo-500" />
-                      <span>Base Rent</span>
+                  <div className="hidden sm:flex items-center justify-between rounded-xl bg-sky-50/60 border border-sky-100/80 px-2.5 py-1 text-xs">
+                    <span className="flex items-center gap-1.5 font-semibold text-sky-900">
+                      <Wifi className="size-3 text-sky-500" />
+                      <span>{t('wifiLabel')}</span>
                     </span>
-                    <span className="font-semibold text-slate-800">
-                      {room.monthlyRent ? `৳${room.monthlyRent.toLocaleString()}` : 'Not set'}
+                    <span className="font-bold text-slate-900">
+                      {room.wifi && room.wifi.hasConfig && room.wifi.monthlyCharge > 0
+                        ? `৳${room.wifi.monthlyCharge}`
+                        : t('noneWord')}
                     </span>
                   </div>
                 </div>
               </div>
 
               {/* Bottom Card Footer: Total Bill & Status */}
-              <div className="mt-4 pt-3 border-t border-slate-100">
-                <div className="flex items-center justify-between">
+              <div className="mt-2 sm:mt-3 pt-1.5 sm:pt-2.5 border-t border-slate-100">
+                <div className="flex items-center justify-between gap-1">
                   <div>
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
-                      {selectedMonth} Bill
+                    <span className="hidden sm:block text-[10px] uppercase font-bold tracking-wider text-slate-400">
+                      {selectedMonth} {t('billLabel')}
                     </span>
-                    <div className="text-base font-bold text-slate-900">
-                      {hasBill ? `৳${room.bill?.totalPayable.toLocaleString()}` : 'Unbilled'}
+                    <div className="text-xs sm:text-base font-extrabold text-slate-900">
+                      {hasBill ? `৳${room.bill?.totalPayable.toLocaleString()}` : t('unbilled')}
                     </div>
                   </div>
 
                   {/* Status Pill */}
                   {hasBill ? (
                     billStatus === 'paid' ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/80 px-2.5 py-1 text-xs font-semibold text-emerald-800">
-                        <Check className="size-3 stroke-[3]" /> Paid
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] sm:text-xs font-bold text-emerald-800 shrink-0">
+                        <Check className="size-2.5 sm:size-3 stroke-[3]" /> {t('paidBadge')}
                       </span>
                     ) : billStatus === 'partially_paid' ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/80 px-2.5 py-1 text-xs font-semibold text-amber-800">
-                        Due ৳{room.bill?.remainingDue.toLocaleString()}
+                      <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] sm:text-xs font-bold text-amber-800 shrink-0">
+                        ৳{room.bill?.remainingDue.toLocaleString()}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-100/80 px-2.5 py-1 text-xs font-semibold text-rose-800">
-                        Due ৳{room.bill?.remainingDue.toLocaleString()}
+                      <span className="inline-flex items-center rounded-full bg-rose-100 px-2 py-0.5 text-[10px] sm:text-xs font-bold text-rose-700 shrink-0">
+                        ৳{room.bill?.remainingDue.toLocaleString()}
                       </span>
                     )
-                  ) : isOccupied ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
-                      Generate Bill
-                    </span>
                   ) : null}
                 </div>
 
-                {/* Friendly Tactile Action Prompt */}
-                <div className="mt-3 flex items-center justify-between text-xs font-semibold text-slate-700 group-hover:text-slate-950 transition">
-                  <span className="text-[11px] text-slate-400 group-hover:text-slate-600">
-                    Quick bills & readings
+                {/* Desktop Prompt */}
+                <div className="hidden sm:flex mt-2.5 items-center justify-between text-xs font-semibold text-indigo-700 group-hover:text-indigo-900 transition">
+                  <span className="text-[11px] text-slate-500 group-hover:text-indigo-700">
+                    {t('quickBillsReadings')}
                   </span>
-                  <div className="flex size-6 items-center justify-center rounded-full bg-slate-100 group-hover:bg-slate-900 group-hover:text-white transition">
+                  <div className="flex size-6 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white transition">
                     <ArrowRight className="size-3" />
                   </div>
                 </div>
@@ -1088,7 +1239,9 @@ export function DashboardPage() {
                   )}
                   <div>
                     <h3 className="text-base sm:text-xl font-bold text-slate-900">
-                      Room {formatRoomNumber(activeRoom.roomNumber)}
+                      {activeRoom.resident?.nickname
+                        ? `(${activeRoom.resident.nickname} - Room ${formatRoomNumber(activeRoom.roomNumber)})`
+                        : `Room ${formatRoomNumber(activeRoom.roomNumber)}`}
                     </h3>
                     <p className="text-[11px] sm:text-xs text-slate-500 truncate max-w-[170px] sm:max-w-none">
                       Floor {activeRoom.floor} · {activeRoom.resident ? activeRoom.resident.fullName : 'Vacant Room'}
@@ -1126,7 +1279,7 @@ export function DashboardPage() {
                     : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <User className="size-3.5" /> Renter Profile
+                <User className="size-3.5" /> {t('tabRenter')}
               </button>
 
               <button
@@ -1138,7 +1291,7 @@ export function DashboardPage() {
                     : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <Zap className="size-3.5" /> Electricity
+                <Zap className="size-3.5" /> {t('tabElectricity')}
               </button>
 
               <button
@@ -1150,7 +1303,7 @@ export function DashboardPage() {
                     : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <Wifi className="size-3.5" /> WiFi
+                <Wifi className="size-3.5" /> {t('tabWifi')}
               </button>
 
               <button
@@ -1162,7 +1315,7 @@ export function DashboardPage() {
                     : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <CircleDollarSign className="size-3.5" /> Bill
+                <CircleDollarSign className="size-3.5" /> {t('tabBill')}
               </button>
 
               <button
@@ -1200,9 +1353,16 @@ export function DashboardPage() {
                             </div>
                           )}
                           <div className="flex-1">
-                            <h4 className="text-base font-bold text-slate-900">
-                              {activeRoom.resident.fullName}
-                            </h4>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h4 className="text-base font-bold text-slate-900">
+                                {activeRoom.resident.fullName}
+                              </h4>
+                              {activeRoom.resident.nickname && (
+                                <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                                  {activeRoom.resident.nickname}
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs text-slate-500 font-mono mt-0.5 flex items-center gap-1.5">
                               <Phone className="size-3.5 text-slate-400" />
                               {activeRoom.resident.phone}
@@ -1215,6 +1375,42 @@ export function DashboardPage() {
                                 In: {activeRoom.resident.moveInDate || 'Active'}
                               </span>
                             </div>
+                          </div>
+                        </div>
+
+                        {/* Dynamic 1-Tap Rent Payment Cycle Toggle */}
+                        <div className="mt-4 pt-3.5 border-t border-slate-200/60">
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <span className="text-[11px] font-bold text-slate-700">
+                              {lang === 'bn' ? 'ভাড়া পরিশোধের ধরন (যেকোনো সময় পরিবর্তনযোগ্য)' : 'Rent Payment Cycle (Changeable Anytime)'}
+                            </span>
+                            {updatingRentType && <span className="text-[10px] text-indigo-600 font-semibold">Saving...</span>}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              disabled={updatingRentType}
+                              onClick={() => handleToggleRentType('running')}
+                              className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                                (activeRoom.resident.rentPaymentType ?? 'running') === 'running'
+                                  ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              {lang === 'bn' ? 'চলতি মাস (Running)' : 'Running Month'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updatingRentType}
+                              onClick={() => handleToggleRentType('postpaid')}
+                              className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                                activeRoom.resident.rentPaymentType === 'postpaid'
+                                  ? 'border-amber-600 bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              {lang === 'bn' ? 'মাস শেষে (১ মাস পর)' : 'After 1 Mo Stay'}
+                            </button>
                           </div>
                         </div>
 
@@ -1557,6 +1753,21 @@ export function DashboardPage() {
 
                         <div>
                           <label className="block text-xs font-bold text-slate-800 mb-1">
+                            Nickname
+                          </label>
+                          <input
+                            type="text"
+                            value={renterNickname}
+                            onChange={(e) => setRenterNickname(e.target.value)}
+                            placeholder="e.g. Nazrul"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-slate-950 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-800 mb-1">
                             Mobile Number *
                           </label>
                           <input
@@ -1568,9 +1779,7 @@ export function DashboardPage() {
                             className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 font-mono focus:border-slate-950 focus:outline-none"
                           />
                         </div>
-                      </div>
 
-                      <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label className="block text-xs font-bold text-slate-800 mb-1">
                             National ID (NID) *
@@ -1584,8 +1793,40 @@ export function DashboardPage() {
                             className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 font-mono focus:border-slate-950 focus:outline-none"
                           />
                         </div>
+                      </div>
 
-                        <div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="col-span-2">
+                          <label className="block text-xs font-bold text-slate-800 mb-1">
+                            {lang === 'bn' ? 'ভাড়া পরিশোধের ধরন' : 'Rent Payment Cycle'}
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setRenterRentType('running')}
+                              className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                                renterRentType === 'running'
+                                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              {lang === 'bn' ? 'চলতি মাস (Running)' : 'Running Month'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRenterRentType('postpaid')}
+                              className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                                renterRentType === 'postpaid'
+                                  ? 'border-amber-500 bg-amber-500 text-white shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              {lang === 'bn' ? 'মাস শেষে (১ মাস পর)' : 'After 1 Mo Stay'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="col-span-2">
                           <label className="block text-xs font-bold text-slate-800 mb-1">
                             Monthly Rent (BDT) *
                           </label>
@@ -2115,7 +2356,7 @@ export function DashboardPage() {
                       <button
                         type="button"
                         disabled={applyingAdvance}
-                        onClick={handleApplyAdvance}
+                        onClick={() => handleApplyAdvance()}
                         className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition disabled:opacity-50"
                       >
                         {applyingAdvance ? 'Applying...' : 'Apply Credit Now'}
@@ -2266,6 +2507,15 @@ export function DashboardPage() {
             </div>
           </div>
         </div>
+      )}
+      {quickAction && data && (
+        <QuickCollectModal
+          mode={quickAction}
+          selectedMonth={selectedMonth}
+          rooms={data.rooms}
+          onClose={() => setQuickAction(null)}
+          onCompleted={() => loadDashboard(selectedMonth)}
+        />
       )}
     </div>
   )
