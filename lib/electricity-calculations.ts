@@ -583,18 +583,27 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
 
     const bill = billByMainMeterId.get(meterIdStr) ?? null
 
+    const meterCategory: 'tenant' | 'own_use' =
+      (meter as { meterCategory?: 'tenant' | 'own_use' }).meterCategory ??
+      (meter.slotNumber > 10 ? 'own_use' : 'tenant')
+    const isOwnUse = meterCategory === 'own_use'
+
     let distributionStatus:
       | 'distributed'
+      | 'own_use'
       | 'missing_rooms'
       | 'missing_readings'
       | 'missing_bill'
       | 'zero_consumption'
-      | 'inactive' = 'distributed'
+      | 'inactive' = isOwnUse ? 'own_use' : 'distributed'
     let distributionWarning = ''
 
     if (meter.status === 'inactive') {
       distributionStatus = 'inactive'
       distributionWarning = 'Main meter is inactive.'
+    } else if (isOwnUse) {
+      distributionStatus = bill ? 'own_use' : 'missing_bill'
+      distributionWarning = bill ? '' : 'Owner-use electricity bill not entered yet.'
     } else if (assignedRoomsList.length === 0) {
       distributionStatus = 'missing_rooms'
       distributionWarning = 'No rooms assigned to this main meter.'
@@ -618,7 +627,9 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
     return {
       mainMeterId: meterIdStr,
       slotNumber: meter.slotNumber,
+      meterCategory,
       name: meter.name,
+      serialNumber: (meter as { serialNumber?: string | null }).serialNumber ?? null,
       meterNumber: meter.meterNumber,
       location: meter.location,
       status: meter.status,
@@ -633,10 +644,13 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
   })
 
   const activeMainMetersWithRooms = mainMeterRows.filter(
-    (m) => m.status === 'active' && m.assignedRooms.length > 0,
+    (m) => m.status === 'active' && m.meterCategory !== 'own_use' && m.assignedRooms.length > 0,
   )
-  const mainMetersWithCompletedBills = activeMainMetersWithRooms.filter((m) => Boolean(m.bill)).length
-  const mainMetersPendingBills = activeMainMetersWithRooms.length - mainMetersWithCompletedBills
+  const activeBillableMeters = mainMeterRows.filter(
+    (m) => m.status === 'active' && (m.meterCategory === 'own_use' || m.assignedRooms.length > 0),
+  )
+  const mainMetersWithCompletedBills = activeBillableMeters.filter((m) => Boolean(m.bill)).length
+  const mainMetersPendingBills = activeMainMetersWithRooms.filter((m) => !m.bill).length
 
   if (mainMetersPendingBills > 0) {
     const pendingNames = activeMainMetersWithRooms
@@ -707,7 +721,7 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
       roomsWithMissingReadings: rooms.length - readings.length,
       mainMetersWithCompletedBills,
       mainMetersPendingBills,
-      activeMainMetersWithRooms: activeMainMetersWithRooms.length,
+      activeMainMetersWithRooms: activeBillableMeters.length,
       additionalChargeRate: cycle.additionalChargeRate ?? 1,
     },
   }

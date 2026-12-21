@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
+  Calculator,
   CalendarDays,
   CheckCircle2,
   CircleAlert,
@@ -21,6 +22,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
+import { useLanguage } from '@/components/language-provider'
 import { Button } from '@/components/ui/button'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -35,7 +37,9 @@ type RoomRef = {
 type MainMeter = {
   _id: string
   slotNumber: number
+  meterCategory?: 'tenant' | 'own_use'
   name: string
+  serialNumber?: string | null
   meterNumber: string | null
   location: string
   description: string
@@ -66,6 +70,7 @@ type ConfigSummary = {
 
 type MainMeterForm = {
   name: string
+  serialNumber: string
   meterNumber: string
   location: string
   description: string
@@ -159,7 +164,9 @@ type SavedBill = {
 type MonthlyMainMeterRow = {
   mainMeterId: string
   slotNumber: number
+  meterCategory?: 'tenant' | 'own_use'
   name: string
+  serialNumber?: string | null
   meterNumber: string | null
   location: string
   status: 'active' | 'inactive'
@@ -176,6 +183,7 @@ type MonthlyMainMeterRow = {
   bill: SavedBill | null
   distributionStatus:
     | 'distributed'
+    | 'own_use'
     | 'missing_rooms'
     | 'missing_readings'
     | 'missing_bill'
@@ -254,8 +262,8 @@ export function UtilitiesPage() {
   const [subMeters, setSubMeters] = useState<SubMeter[]>([])
   const [rooms, setRooms] = useState<RoomRef[]>([])
   const [configSummary, setConfigSummary] = useState<ConfigSummary>({
-    totalMainMeters: 10,
-    activeMainMeters: 10,
+    totalMainMeters: 13,
+    activeMainMeters: 13,
     totalSubMeters: 26,
     activeSubMeters: 26,
     assignedRooms: 0,
@@ -265,6 +273,9 @@ export function UtilitiesPage() {
   const [pageError, setPageError] = useState('')
 
   // Sub-meter filters
+  const { lang } = useLanguage()
+  const isBn = lang === 'bn'
+  const [activeTab, setActiveTab] = useState<'readings' | 'bills' | 'breakdown' | 'setup'>('readings')
   const [search, setSearch] = useState('')
   const [selectedFloor, setSelectedFloor] = useState(0)
 
@@ -307,6 +318,204 @@ export function UtilitiesPage() {
   const [reopenModalOpen, setReopenModalOpen] = useState(false)
   const [reopenReason, setReopenReason] = useState('')
   const [reopening, setReopening] = useState(false)
+
+  // Quick Meter Reading Modal state
+  const [quickReadingOpen, setQuickReadingOpen] = useState(false)
+  const [qrFloor, setQrFloor] = useState(0)
+  const [qrSearch, setQrSearch] = useState('')
+  const [qrRoomId, setQrRoomId] = useState('')
+  const [qrPrev, setQrPrev] = useState('')
+  const [qrCurr, setQrCurr] = useState('')
+  const [qrDate, setQrDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [qrSaving, setQrSaving] = useState(false)
+  const [qrError, setQrError] = useState('')
+  const qrCurrInputRef = useRef<HTMLInputElement>(null)
+
+  // Quick Main Meter Bill Modal state
+  const [quickBillOpen, setQuickBillOpen] = useState(false)
+  const [qbSearch, setQbSearch] = useState('')
+  const [qbMeterId, setQbMeterId] = useState('')
+  const [qbAmount, setQbAmount] = useState('')
+  const [qbDate, setQbDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [qbRef, setQbRef] = useState('')
+  const [qbSaving, setQbSaving] = useState(false)
+  const [qbError, setQbError] = useState('')
+  const qbAmountInputRef = useRef<HTMLInputElement>(null)
+
+  const selectQuickReadingRoom = (row: MonthlyRoomRow, shouldFocus = true) => {
+    setQrRoomId(row.roomId)
+    const existing = readingInputs[row.roomId]
+    setQrPrev(existing?.previousReading ?? (row.autoPreviousReading != null ? String(row.autoPreviousReading) : '0'))
+    setQrCurr(existing?.currentReading ?? (row.reading ? String(row.reading.currentReading) : ''))
+    setQrDate(existing?.readingDate || new Date().toISOString().slice(0, 10))
+    setQrError('')
+    if (shouldFocus) {
+      setTimeout(() => {
+        qrCurrInputRef.current?.focus()
+        qrCurrInputRef.current?.select()
+      }, 60)
+    }
+  }
+
+  const openQuickReadingModal = () => {
+    setQrFloor(0)
+    setQrSearch('')
+    setQrError('')
+    const rows = monthlyData?.roomRows ?? []
+    const firstMissing = rows.find((r) => !r.reading) ?? rows[0]
+    if (firstMissing) {
+      selectQuickReadingRoom(firstMissing, true)
+    }
+    setQuickReadingOpen(true)
+  }
+
+  const handleQuickReadingSave = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!monthlyData || !qrRoomId) return
+    const row = monthlyData.roomRows.find((r) => r.roomId === qrRoomId)
+    if (!row) return
+    if (qrCurr === '' || Number.isNaN(Number(qrCurr))) {
+      setQrError(isBn ? 'বর্তমান রিডিং লিখুন।' : 'Enter current reading.')
+      return
+    }
+    setQrSaving(true)
+    setQrError('')
+    try {
+      const response = await fetch('/api/utilities/readings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          billingMonth: selectedMonth,
+          roomId: row.roomId,
+          previousReading: row.hasPriorReading ? undefined : qrPrev,
+          currentReading: qrCurr,
+          readingDate: qrDate,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setQrError(data.error ?? (isBn ? 'রিডিং সেভ করা যায়নি।' : 'Unable to save reading.'))
+      } else {
+        setMonthlyData(data)
+        syncMonthlyInputs(data)
+        setMonthlyNotice(
+          isBn
+            ? `রুম ${formatRoomNumber(row.roomNumber)}-এর মিটার রিডিং সেভ হয়েছে!`
+            : `Saved reading for Room ${formatRoomNumber(row.roomNumber)}.`,
+        )
+        // Auto-advance to next missing room for lightning-fast logging!
+        const updatedRows: MonthlyRoomRow[] = data.roomRows ?? []
+        const currentIdx = updatedRows.findIndex((r) => r.roomId === row.roomId)
+        const nextMissing =
+          updatedRows.slice(currentIdx + 1).find((r) => !r.reading) ??
+          updatedRows.find((r) => !r.reading)
+        if (nextMissing && nextMissing.roomId !== row.roomId) {
+          setQrRoomId(nextMissing.roomId)
+          setQrPrev(nextMissing.autoPreviousReading != null ? String(nextMissing.autoPreviousReading) : '0')
+          setQrCurr('')
+          setTimeout(() => qrCurrInputRef.current?.focus(), 60)
+        } else {
+          setQuickReadingOpen(false)
+        }
+      }
+    } finally {
+      setQrSaving(false)
+    }
+  }
+
+  const selectQuickBillMeter = (mRow: MonthlyMainMeterRow, shouldFocus = true) => {
+    setQbMeterId(mRow.mainMeterId)
+    const existing = billInputs[mRow.mainMeterId]
+    setQbAmount(existing?.billAmount ?? (mRow.bill ? String(mRow.bill.billAmount) : ''))
+    setQbDate(existing?.billDate || new Date().toISOString().slice(0, 10))
+    setQbRef(existing?.billReference ?? (mRow.bill?.billReference || ''))
+    setQbError('')
+    if (shouldFocus) {
+      setTimeout(() => {
+        qbAmountInputRef.current?.focus()
+        qbAmountInputRef.current?.select()
+      }, 60)
+    }
+  }
+
+  const openQuickBillModal = () => {
+    setQbSearch('')
+    setQbError('')
+    const rows = monthlyData?.mainMeterRows ?? []
+    const firstPending =
+      rows.find(
+        (m) =>
+          (m.meterCategory === 'own_use' || m.slotNumber > 10 || m.assignedRooms.length > 0) &&
+          !m.bill,
+      ) ?? rows[0]
+    if (firstPending) {
+      selectQuickBillMeter(firstPending, true)
+    }
+    setQuickBillOpen(true)
+  }
+
+  const handleQuickBillSave = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!monthlyData || !qbMeterId) return
+    const mRow = monthlyData.mainMeterRows.find((m) => m.mainMeterId === qbMeterId)
+    if (!mRow) return
+    if (qbAmount === '' || Number.isNaN(Number(qbAmount)) || Number(qbAmount) < 0) {
+      setQbError(isBn ? 'সঠিক বিলের টাকা লিখুন।' : 'Enter a valid bill amount.')
+      return
+    }
+    setQbSaving(true)
+    setQbError('')
+    try {
+      const response = await fetch('/api/utilities/bills', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          billingMonth: selectedMonth,
+          mainMeterId: mRow.mainMeterId,
+          billAmount: qbAmount,
+          billDate: qbDate,
+          billReference: qbRef.trim(),
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setQbError(data.error ?? (isBn ? 'মেইন বিল সেভ করা যায়নি।' : 'Unable to save main meter bill.'))
+      } else {
+        setMonthlyData(data)
+        syncMonthlyInputs(data)
+        setMonthlyNotice(
+          isBn
+            ? `${mRow.name}-এর মেইন বিল সেভ ও বণ্টন হয়েছে!`
+            : `Saved bill and distributed shares for ${mRow.name}.`,
+        )
+        const updatedMeters: MonthlyMainMeterRow[] = data.mainMeterRows ?? []
+        const curIdx = updatedMeters.findIndex((m) => m.mainMeterId === mRow.mainMeterId)
+        const nextPending =
+          updatedMeters
+            .slice(curIdx + 1)
+            .find(
+              (m) =>
+                (m.meterCategory === 'own_use' || m.slotNumber > 10 || m.assignedRooms.length > 0) &&
+                !m.bill,
+            ) ??
+          updatedMeters.find(
+            (m) =>
+              (m.meterCategory === 'own_use' || m.slotNumber > 10 || m.assignedRooms.length > 0) &&
+              !m.bill,
+          )
+        if (nextPending && nextPending.mainMeterId !== mRow.mainMeterId) {
+          setQbMeterId(nextPending.mainMeterId)
+          setQbAmount('')
+          setQbRef('')
+          setTimeout(() => qbAmountInputRef.current?.focus(), 60)
+        } else {
+          setQuickBillOpen(false)
+        }
+      }
+    } finally {
+      setQbSaving(false)
+    }
+  }
 
   // Per-room manual electricity adjustment inputs
   const [roomAdjustments, setRoomAdjustments] = useState<Record<string, RoomAdjustmentInput>>({})
@@ -457,6 +666,7 @@ export function UtilitiesPage() {
     setEditingMainMeter(meter)
     setMainMeterForm({
       name: meter.name,
+      serialNumber: meter.serialNumber ?? '',
       meterNumber: meter.meterNumber ?? '',
       location: meter.location ?? '',
       description: meter.description ?? '',
@@ -491,6 +701,7 @@ export function UtilitiesPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: mainMeterForm.name,
+        serialNumber: mainMeterForm.serialNumber,
         meterNumber: mainMeterForm.meterNumber,
         location: mainMeterForm.location,
         description: mainMeterForm.description,
@@ -693,11 +904,13 @@ export function UtilitiesPage() {
     const entries = monthlyData.mainMeterRows
       .filter((mRow) => {
         const input = billInputs[mRow.mainMeterId]
+        const isOwnUse = mRow.meterCategory === 'own_use' || mRow.slotNumber > 10
         return (
           mRow.status === 'active' &&
-          mRow.assignedRooms.length > 0 &&
-          mRow.allReadingsComplete &&
-          mRow.totalConsumption > 0 &&
+          (isOwnUse ||
+            (mRow.assignedRooms.length > 0 &&
+              mRow.allReadingsComplete &&
+              mRow.totalConsumption > 0)) &&
           input &&
           input.billAmount !== ''
         )
@@ -948,227 +1161,327 @@ export function UtilitiesPage() {
   const appliedRate = monthlyData?.cycle.additionalChargeRate ?? 1
 
   return (
-    <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-      <section className="flex flex-col justify-between gap-2 sm:gap-4 md:flex-row md:items-end">
+    <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8">
+      {/* Compact Header + Month Selector (Same Row on Mobile) */}
+      <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <div>
-          <div className="hidden sm:inline-flex mb-2 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
-            <Zap aria-hidden="true" className="size-3 text-slate-700" /> Electricity workspace
+          <div className="flex items-center gap-2">
+            <h2 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-amber-600 via-orange-600 to-indigo-700 bg-clip-text text-transparent">
+              {isBn ? 'বিদ্যুৎ মিটার ও বিল' : 'Electricity & Meters'}
+            </h2>
+            {monthlyData && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  isFinalized
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {isFinalized ? <Lock className="size-2.5" /> : <Unlock className="size-2.5" />}
+                {isFinalized ? (isBn ? 'চূড়ান্ত' : 'Finalized') : isBn ? 'খসড়া' : 'Draft'}
+              </span>
+            )}
           </div>
-          <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
-            Main meters &amp; room sub-meters.
-          </h2>
-          <p className="hidden sm:block mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
-            Configure building meters and room assignments, record monthly sub-meter readings, and automatically distribute main meter electricity bills.
+          <p className="hidden sm:block mt-0.5 text-xs sm:text-sm text-slate-500">
+            {isBn
+              ? 'রুমের মিটার রিডিং, মেইন মিটার বিল, বণ্টন সমন্বয় ও মিটার সেটআপ পরিচালনা করুন।'
+              : 'Log room readings, enter main meter bills, adjust per-room electricity, or configure meters.'}
           </p>
         </div>
 
-        <nav aria-label="Utilities sections" className="grid grid-cols-3 sm:flex gap-1.5">
-          <a
-            href="#section-meter-config"
-            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-[11px] sm:text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
-          >
-            1. Config
-          </a>
-          <a
-            href="#section-monthly-readings"
-            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-[11px] sm:text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
-          >
-            2. Readings
-          </a>
-          <a
-            href="#section-bills-distribution"
-            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-[11px] sm:text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
-          >
-            3. Bills
-          </a>
-        </nav>
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 rounded-xl border border-amber-200 bg-white px-2.5 py-1 shadow-2xs">
+            <CalendarDays className="size-3.5 text-amber-600 shrink-0" />
+            <input
+              aria-label="Billing month"
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => {
+                if (e.target.value) setSelectedMonth(e.target.value)
+              }}
+              className="bg-transparent text-xs sm:text-sm font-bold text-slate-800 focus:outline-none"
+            />
+          </div>
+        </div>
       </section>
 
-      <section aria-label="Electricity meter summary" className="mt-2.5 sm:mt-6 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4">
-        {configCards.map((card, idx) => {
-          const Icon = card.icon
-          const tones = [
-            'border-amber-200/80 bg-gradient-to-br from-white to-amber-50/60 text-amber-700',
-            'border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/60 text-indigo-700',
-            'border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 text-emerald-700',
-            'border-sky-200/80 bg-gradient-to-br from-white to-sky-50/60 text-sky-700',
-          ]
+      {/* Fast 1-Tap Quick Entry Actions for Electricity */}
+      {!isFinalized && (
+        <section aria-label="Quick electricity logging" className="mt-2.5 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={openQuickReadingModal}
+            className="flex items-center justify-center gap-2 rounded-2xl border border-rose-200/90 bg-gradient-to-br from-rose-50 via-white to-orange-50 px-3 py-2.5 shadow-2xs transition-all hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99]"
+          >
+            <span className="flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-orange-500 text-white shadow-sm shadow-rose-500/25">
+              <Gauge className="size-4" />
+            </span>
+            <span className="text-left min-w-0">
+              <span className="block text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+                {isBn ? 'মিটার রিডিং লিখুন' : 'Log Meter Reading'}
+              </span>
+              <span className="block text-[10px] sm:text-xs font-medium text-rose-700/80 truncate">
+                {monthlyData?.summary.roomsWithCompletedReadings ?? 0}/26 {isBn ? 'সম্পন্ন' : 'logged'}
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openQuickBillModal}
+            className="flex items-center justify-center gap-2 rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50 via-white to-yellow-50 px-3 py-2.5 shadow-2xs transition-all hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99]"
+          >
+            <span className="flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-sm shadow-amber-500/25">
+              <Zap className="size-4" />
+            </span>
+            <span className="text-left min-w-0">
+              <span className="block text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+                {isBn ? 'মেইন মিটার বিল' : 'Log Main Bill'}
+              </span>
+              <span className="block text-[10px] sm:text-xs font-medium text-amber-700/80 truncate">
+                {monthlyData?.summary.mainMetersWithCompletedBills ?? 0}/{monthlyData?.summary.activeMainMetersWithRooms ?? 13} {isBn ? 'সম্পন্ন' : 'logged'}
+              </span>
+            </span>
+          </button>
+        </section>
+      )}
+
+      {/* 4 Clean 1-Tap Workspace Tabs (Zero Scroll!) */}
+      <nav aria-label="Utilities sections" className="mt-3 grid grid-cols-4 gap-1.5">
+        {[
+          { id: 'readings' as const, label: isBn ? 'রিডিং' : 'Readings', badge: `${monthlyData?.summary.roomsWithCompletedReadings ?? 0}/26`, icon: Gauge },
+          { id: 'bills' as const, label: isBn ? 'মেইন বিল' : 'Main Bills', badge: `${monthlyData?.summary.mainMetersWithCompletedBills ?? 0}/${monthlyData?.summary.activeMainMetersWithRooms ?? 13}`, icon: Zap },
+          { id: 'breakdown' as const, label: isBn ? 'বণ্টন' : 'Breakdown', badge: `${monthlyData?.allocations.length ?? 0}/26`, icon: Calculator },
+          { id: 'setup' as const, label: isBn ? 'সেটআপ' : 'Setup', badge: `${configSummary.assignedRooms}/26`, icon: SlidersHorizontal },
+        ].map((tab) => {
+          const Icon = tab.icon
+          const active = activeTab === tab.id
           return (
-            <article
-              key={card.label}
-              className={`flex items-center justify-between sm:block rounded-2xl border px-3 py-2 sm:p-4 shadow-2xs ${tones[idx % tones.length]}`}
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl border px-1.5 py-2 sm:py-2.5 text-center transition-all ${
+                active
+                  ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25'
+                  : 'border-indigo-100 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60'
+              }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold leading-snug">{card.label}</p>
-                <Icon aria-hidden="true" className="hidden sm:block size-4 shrink-0" />
-              </div>
-              <div className="sm:mt-1.5 flex items-baseline gap-1.5 shrink-0">
-                <p className="text-base sm:text-2xl font-extrabold tracking-tight text-slate-900">{card.value}</p>
-                <p className="hidden sm:block text-xs text-slate-500">{card.detail}</p>
-              </div>
-            </article>
+              <Icon className="size-3.5 sm:size-4 shrink-0" />
+              <span className="text-[11px] sm:text-xs font-bold leading-tight">{tab.label}</span>
+              <span
+                className={`text-[9.5px] sm:text-[10px] font-bold rounded-full px-1.5 py-0.2 ${
+                  active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {tab.badge}
+              </span>
+            </button>
           )
         })}
+      </nav>
+
+      {/* Compact Live 2x2 Summary Strip */}
+      <section aria-label="Monthly electricity quick stats" className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+        <div className="flex items-center justify-between sm:block rounded-2xl border border-amber-200/80 bg-gradient-to-br from-white to-amber-50/60 px-3 py-2 sm:p-3.5 shadow-2xs">
+          <p className="text-[11px] sm:text-xs font-semibold text-amber-800/80">{isBn ? 'মোট ইউনিট' : 'Total Units'}</p>
+          <p className="text-sm sm:text-xl font-extrabold text-slate-900">
+            {monthlyData?.summary.totalSubMeterConsumption ?? 0} <span className="text-[10px] font-semibold text-amber-700">kWh</span>
+          </p>
+        </div>
+        <div className="flex items-center justify-between sm:block rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/60 px-3 py-2 sm:p-3.5 shadow-2xs">
+          <p className="text-[11px] sm:text-xs font-semibold text-indigo-800/80">{isBn ? 'মেইন বিল' : 'Main Bills'}</p>
+          <p className="text-sm sm:text-xl font-extrabold text-slate-900">
+            {formatCurrency(monthlyData?.summary.totalMainMeterBills ?? 0)}
+          </p>
+        </div>
+        <div className="flex items-center justify-between sm:block rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 px-3 py-2 sm:p-3.5 shadow-2xs">
+          <p className="text-[11px] sm:text-xs font-semibold text-emerald-800/80">{isBn ? 'অতিরিক্ত' : 'Extra Adj.'}</p>
+          <p className="text-sm sm:text-xl font-extrabold text-emerald-700">
+            {formatCurrency(monthlyData?.summary.totalAdditionalCharges ?? 0)}
+          </p>
+        </div>
+        <div className="flex items-center justify-between sm:block rounded-2xl border border-violet-200/80 bg-gradient-to-br from-white to-violet-50/60 px-3 py-2 sm:p-3.5 shadow-2xs">
+          <p className="text-[11px] sm:text-xs font-semibold text-violet-800/80">{isBn ? 'মোট বণ্টন' : 'Distributed'}</p>
+          <p className="text-sm sm:text-xl font-extrabold text-violet-700">
+            {formatCurrency(monthlyData?.summary.totalElectricityAmountDistributed ?? 0)}
+          </p>
+        </div>
       </section>
 
-      {pageError && <p className="mt-4 text-sm text-red-600">{pageError}</p>}
+      {pageError && <p className="mt-3 text-xs sm:text-sm text-rose-600">{pageError}</p>}
+      {monthlyError && (
+        <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+          {monthlyError}
+        </div>
+      )}
+      {monthlyNotice && (
+        <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+          {monthlyNotice}
+        </div>
+      )}
 
       {/* ===================================================================== */}
-      {/* SECTION 1: METER CONFIGURATION                                        */}
+      {/* TAB 4: METER SETUP (CONFIG)                                           */}
       {/* ===================================================================== */}
-      <div id="section-meter-config" className="scroll-mt-24">
-        {/* Unassigned Rooms Overview */}
+      <div id="section-meter-config" className={activeTab === 'setup' ? 'mt-3 space-y-4' : 'hidden'}>
+        {/* Compact Unassigned Rooms Banner */}
         <section
           aria-label="Unassigned rooms"
-          className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+          className="rounded-2xl border border-indigo-100 bg-white p-3 sm:p-4 shadow-2xs"
         >
-          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                Unassigned rooms ({unassignedRoomsList.length} of {rooms.length})
+              <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+                {isBn
+                  ? `অ্যাসাইন না হওয়া রুম (${unassignedRoomsList.length}/${rooms.length})`
+                  : `Unassigned rooms (${unassignedRoomsList.length} of ${rooms.length})`}
               </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Every room can belong to only one active main meter. Click &ldquo;Manage meter&rdquo; on any active main meter below to assign rooms.
+              <p className="hidden sm:block mt-0.5 text-xs text-slate-500">
+                {isBn
+                  ? 'প্রতিটি রুম একটি সক্রিয় মেইন মিটারের অধীনে থাকবে। রুম যোগ করতে "ম্যানেজ" ক্লিক করুন।'
+                  : 'Every room belongs to one active main meter. Click "Manage" to assign rooms.'}
               </p>
             </div>
             <span
-              className={`inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold shrink-0 ${
                 unassignedRoomsList.length === 0
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'bg-amber-50 text-amber-800'
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200'
               }`}
             >
               {unassignedRoomsList.length === 0
-                ? 'All 26 rooms assigned'
-                : `${unassignedRoomsList.length} unassigned`}
+                ? isBn
+                  ? 'সব ২৬টি রুম অ্যাসাইনড'
+                  : 'All 26 assigned'
+                : isBn
+                  ? `${unassignedRoomsList.length}টি বাকি`
+                  : `${unassignedRoomsList.length} unassigned`}
             </span>
           </div>
 
-          {unassignedRoomsList.length > 0 ? (
-            <div className="mt-4 flex flex-wrap gap-2">
+          {unassignedRoomsList.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
               {unassignedRoomsList.map((room) => (
                 <span
                   key={room._id}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-xs font-medium text-amber-900"
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
                 >
-                  Room {formatRoomNumber(room.roomNumber)}
+                  {isBn ? `রুম ${formatRoomNumber(room.roomNumber)}` : `R${formatRoomNumber(room.roomNumber)}`}
                   <span className="text-amber-700/80">· F{room.floor}</span>
                 </span>
               ))}
             </div>
-          ) : (
-            <p className="mt-3 text-xs text-emerald-600">
-              All 26 rooms are currently assigned to active main meters.
-            </p>
           )}
         </section>
 
-        {/* Main Meters */}
-        <section aria-labelledby="main-meters-heading" className="mt-10">
-          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-            <div>
-              <h3 id="main-meters-heading" className="text-xl font-semibold tracking-tight text-slate-950">
-                1A. Main Meters (10)
-              </h3>
-              <p className="mt-1 text-sm text-slate-500">
-                10 building main meters. Edit serial numbers, locations, status, and room assignments.
-              </p>
-            </div>
+        {/* Main Meters (Compact 2-Column Mobile Grid) */}
+        <section aria-labelledby="main-meters-heading">
+          <div className="flex items-center justify-between gap-2">
+            <h3 id="main-meters-heading" className="text-sm sm:text-lg font-bold tracking-tight text-slate-950">
+              {isBn ? `মেইন মিটারসমূহ (${mainMeters.length || 13}টি)` : `Main Meters (${mainMeters.length || 13})`}
+            </h3>
+            <span className="text-[10.5px] sm:text-xs font-semibold text-violet-700 bg-violet-50 border border-violet-200 rounded-full px-2 py-0.5">
+              {isBn ? '১০ রুম + ৩ নিজস্ব (IPS, Kitchen, Motor)' : '10 Room + 3 Own Use'}
+            </span>
           </div>
 
           {loadingConfig ? (
-            <p className="mt-6 text-sm text-slate-500">Loading main meters...</p>
+            <p className="mt-3 text-xs text-slate-500">{isBn ? 'লোড হচ্ছে...' : 'Loading main meters...'}</p>
           ) : (
-            <div className="mt-5 grid gap-4 md:grid-cols-2">
+            <div className="mt-2.5 grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3.5">
               {mainMeters.map((meter) => {
                 const assignedCount = meter.assignedRooms.length
+                const isOwnUse = meter.meterCategory === 'own_use' || meter.slotNumber > 10
                 return (
                   <article
                     key={meter._id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                    className={`flex flex-col justify-between rounded-2xl border p-2.5 sm:p-4 shadow-2xs ${
+                      isOwnUse
+                        ? 'border-violet-200 bg-gradient-to-br from-white to-violet-50/40'
+                        : 'border-slate-200 bg-white'
+                    }`}
                   >
                     <div>
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="flex items-center gap-2.5">
-                            <h4 className="text-lg font-semibold tracking-tight text-slate-950">{meter.name}</h4>
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                                meter.status === 'active'
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-slate-100 text-slate-500'
-                              }`}
-                            >
-                              <span
-                                className={`size-1.5 rounded-full ${
-                                  meter.status === 'active' ? 'bg-emerald-500' : 'bg-slate-400'
-                                }`}
-                              />
-                              {meter.status === 'active' ? 'Active' : 'Inactive'}
-                            </span>
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <h4 className="text-xs sm:text-base font-bold tracking-tight text-slate-950 truncate">
+                              {meter.name}
+                            </h4>
+                            {isOwnUse && (
+                              <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[9px] font-extrabold text-violet-800 shrink-0">
+                                {isBn ? 'নিজস্ব' : 'Own'}
+                              </span>
+                            )}
                           </div>
-                          <p className="mt-1 text-xs text-slate-500">
-                            Meter No:{' '}
-                            <span className="font-medium text-slate-700">
-                              {meter.meterNumber || 'Not configured'}
-                            </span>
-                            {' · '}
-                            Created {formatDate(meter.createdAt)}
+                          <p className="text-[10px] sm:text-xs text-slate-500 truncate">
+                            {meter.serialNumber ? `#${meter.serialNumber}` : isBn ? 'সিরিয়াল নেই' : 'No serial'}
+                            {meter.meterNumber ? ` · ${meter.meterNumber}` : ''}
                           </p>
                         </div>
-
-                        <Button variant="outline" size="sm" onClick={() => openMainMeterModal(meter)}>
-                          <SlidersHorizontal data-icon="inline-start" />
-                          Manage meter
-                        </Button>
-                      </div>
-
-                      <div className="mt-4 grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
-                        <div className="flex items-center gap-1.5">
-                          <MapPin aria-hidden="true" className="size-3.5 text-slate-400" />
-                          <span>Location: {meter.location || 'Not set'}</span>
-                        </div>
-                        <div>
-                          Assigned rooms:{' '}
-                          <span className="font-semibold text-slate-800">
-                            {assignedCount} {assignedCount === 1 ? 'room' : 'rooms'}
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] sm:text-[11px] font-bold shrink-0 ${
+                            meter.status === 'active'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          <span
+                            className={`size-1.5 rounded-full ${
+                              meter.status === 'active' ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
+                          <span className="hidden sm:inline">
+                            {meter.status === 'active' ? (isBn ? 'সক্রিয়' : 'Active') : isBn ? 'বন্ধ' : 'Inactive'}
                           </span>
-                        </div>
+                        </span>
                       </div>
 
-                      {meter.description && (
-                        <p className="mt-2 text-xs text-slate-500">{meter.description}</p>
-                      )}
-
-                      <div className="mt-4 border-t border-slate-100 pt-4">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                          Assigned Room Numbers
-                        </p>
-                        {assignedCount > 0 ? (
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            {meter.assignedRooms.map((room) => (
-                              <span
-                                key={room._id}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 text-xs font-medium text-emerald-900"
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {isOwnUse ? (
+                          <span className="inline-flex items-center rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-800">
+                            {isBn ? 'নিজস্ব ব্যবহারের মিটার' : 'Owner-use meter'}
+                          </span>
+                        ) : assignedCount > 0 ? (
+                          meter.assignedRooms.map((room) => (
+                            <span
+                              key={room._id}
+                              className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50/70 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900"
+                            >
+                              R{formatRoomNumber(room.roomNumber)}
+                              <button
+                                type="button"
+                                disabled={busyMeterId === meter._id}
+                                onClick={() => quickUnassignRoom(meter, room._id)}
+                                aria-label={`Unassign Room ${formatRoomNumber(room.roomNumber)} from ${meter.name}`}
+                                className="rounded p-0.5 text-emerald-700 hover:bg-emerald-200/60 hover:text-emerald-950 disabled:opacity-50"
                               >
-                                Room {formatRoomNumber(room.roomNumber)}
-                                <span className="text-emerald-700/80">· F{room.floor}</span>
-                                <button
-                                  type="button"
-                                  disabled={busyMeterId === meter._id}
-                                  onClick={() => quickUnassignRoom(meter, room._id)}
-                                  aria-label={`Unassign Room ${formatRoomNumber(room.roomNumber)} from ${meter.name}`}
-                                  className="ml-0.5 rounded p-0.5 text-emerald-700 hover:bg-emerald-200/60 hover:text-emerald-950 disabled:opacity-50"
-                                >
-                                  <X className="size-3" />
-                                </button>
-                              </span>
-                            ))}
-                          </div>
+                                <X className="size-2.5" />
+                              </button>
+                            </span>
+                          ))
                         ) : (
-                          <p className="mt-2 text-xs text-slate-400">No rooms assigned to this main meter.</p>
+                          <p className="text-[10.5px] text-slate-400">
+                            {isBn ? 'কোনো রুম যুক্ত নেই' : 'No rooms assigned'}
+                          </p>
                         )}
                       </div>
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
+                      <span className="text-[10px] sm:text-xs font-semibold text-slate-500">
+                        {isOwnUse ? (isBn ? 'নিজস্ব' : 'Own use') : `${assignedCount} ${isBn ? 'রুম' : 'rooms'}`}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        className="h-6.5 sm:h-7 px-2 text-[10.5px] sm:text-xs"
+                        onClick={() => openMainMeterModal(meter)}
+                      >
+                        <SlidersHorizontal className="size-3 mr-1" />
+                        {isBn ? 'সেটআপ' : 'Manage'}
+                      </Button>
                     </div>
                   </article>
                 )
@@ -1178,45 +1491,93 @@ export function UtilitiesPage() {
         </section>
 
         {/* Room Sub-Meters */}
-        <section aria-labelledby="sub-meters-heading" className="mt-12">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <section aria-labelledby="sub-meters-heading" className="mt-6 sm:mt-10">
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 id="sub-meters-heading" className="text-xl font-semibold tracking-tight text-slate-950">
-                1B. Room Sub-Meters (26)
+              <h3 id="sub-meters-heading" className="text-sm sm:text-lg font-bold tracking-tight text-slate-950">
+                {isBn ? 'রুম সাব-মিটার তালিকা (২৬)' : 'Room Sub-Meters (26)'}
               </h3>
-              <p className="mt-1 text-sm text-slate-500">
-                Individual sub-meter configurations for all 26 rooms across 5 floors.
+              <p className="hidden sm:block mt-0.5 text-xs sm:text-sm text-slate-500">
+                {isBn
+                  ? '৫ তলার ২৬টি রুমের আলাদা সাব-মিটার সেটিংস।'
+                  : 'Individual sub-meter configurations for all 26 rooms across 5 floors.'}
               </p>
             </div>
           </div>
 
-          <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap gap-2" aria-label="Filter sub-meters by floor">
+          <div className="mt-2.5 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+            <div className="grid grid-cols-6 sm:flex gap-1 sm:gap-1.5" aria-label="Filter sub-meters by floor">
               {floors.map((floor) => (
                 <Button
                   key={floor.value}
                   variant={selectedFloor === floor.value ? 'default' : 'outline'}
-                  size="sm"
+                  size="xs"
+                  className="h-7 sm:h-8 px-1 sm:px-3 text-[11px] sm:text-xs"
                   onClick={() => setSelectedFloor(floor.value)}
                 >
-                  {floor.label}
+                  <span className="sm:hidden">{floor.value === 0 ? (isBn ? 'সব' : 'All') : isBn ? `${floor.value}ত` : `F${floor.value}`}</span>
+                  <span className="hidden sm:inline">{floor.value === 0 ? (isBn ? 'সব তলা' : 'All floors') : isBn ? `${floor.value} তলা` : floor.label}</span>
                 </Button>
               ))}
             </div>
 
             <label className="relative w-full lg:w-72">
-              <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-slate-400" />
+              <Search aria-hidden="true" className="absolute left-3 top-2.5 size-3.5 text-slate-400" />
               <input
                 aria-label="Search sub-meters by room, number, or location"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search room or sub-meter..."
-                className="h-9 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-slate-400"
+                placeholder={isBn ? 'রুম বা মিটার খুঁজুন...' : 'Search room or sub-meter...'}
+                className="h-8.5 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-8.5 pr-3 text-xs sm:text-sm outline-none focus:border-indigo-500"
               />
             </label>
           </div>
 
-          <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          {/* Mobile 2-Column Compact Sub-Meter Cards */}
+          <div className="mt-2.5 grid grid-cols-2 gap-2 lg:hidden">
+            {filteredSubMeters.map((sub) => {
+              const assignedMain = roomToMainMeterMap.get(sub.roomId?._id)
+              return (
+                <div
+                  key={sub._id}
+                  className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs flex flex-col justify-between gap-2"
+                >
+                  <div className="flex items-start justify-between gap-1">
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">
+                        {isBn ? 'রুম' : 'Room'} {formatRoomNumber(sub.roomNumber)}
+                      </p>
+                      <p className="text-[10px] text-slate-400">
+                        {isBn ? `${sub.roomId?.floor ?? '—'} তলা` : `F${sub.roomId?.floor ?? '—'}`} · {sub.meterNumber || (isBn ? 'নাম্বার নেই' : 'No #')}
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => openSubMeterModal(sub)}
+                      aria-label={`Edit sub-meter for Room ${formatRoomNumber(sub.roomNumber)}`}
+                    >
+                      <Pencil className="size-3" />
+                    </Button>
+                  </div>
+                  <div className="flex items-center justify-between gap-1 pt-1.5 border-t border-slate-100">
+                    {assignedMain ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 truncate">
+                        <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />
+                        {assignedMain.name}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        {isBn ? 'যুক্ত নেই' : 'Unassigned'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          <div className="mt-5 hidden lg:block overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-400">
@@ -1306,216 +1667,184 @@ export function UtilitiesPage() {
       </div>
 
       {/* ===================================================================== */}
-      {/* MONTHLY ELECTRICITY WORKSPACE HEADER & MONTH SELECTOR                 */}
+      {/* MONTHLY ELECTRICITY WORKSPACE (TABS: READINGS / MAIN BILLS / BREAKDOWN) */}
       {/* ===================================================================== */}
       <section
         id="section-monthly-readings"
         aria-labelledby="monthly-workspace-heading"
-        className="mt-14 scroll-mt-24 border-t border-slate-200 pt-12"
+        className={activeTab === 'setup' ? 'hidden' : 'mt-3'}
       >
-        <div className="flex flex-col justify-between gap-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:flex-row lg:items-center">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700">
-                <CalendarDays aria-hidden="true" className="size-3.5" />
-                Monthly Electricity Workspace
-              </span>
-              {monthlyData && (
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
-                    isFinalized
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : 'bg-amber-50 text-amber-800'
-                  }`}
-                >
-                  {isFinalized ? (
-                    <>
-                      <Lock className="size-3" /> Finalized ({formatDate(monthlyData.cycle.finalizedAt)})
-                    </>
-                  ) : (
-                    <>
-                      <Unlock className="size-3" /> Draft · Open for entry
-                    </>
-                  )}
-                </span>
-              )}
-            </div>
-            <h3 id="monthly-workspace-heading" className="mt-3 text-2xl font-semibold tracking-tight text-slate-950">
-              {formatBillingMonth(selectedMonth)} Electricity Readings &amp; Billing
-            </h3>
-            <p className="mt-1 text-sm text-slate-500">
-              Each month maintains independent sub-meter readings, main meter bills, and room-wise allocations.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-              Select billing month
-              <select
-                aria-label="Select billing month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="h-10 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900"
-              >
-                {(monthlyData?.availableMonths ?? ['2026-10', '2026-11', '2026-12']).map((m) => (
-                  <option key={m} value={m}>
-                    {formatBillingMonth(m)} ({m})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-              Custom month
-              <input
-                aria-label="Custom billing month"
-                type="month"
-                value={selectedMonth}
-                onChange={(e) => {
-                  if (e.target.value) setSelectedMonth(e.target.value)
-                }}
-                className="h-10 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900"
-              />
-            </label>
-          </div>
+        <div className="hidden">
+          <h3 id="monthly-workspace-heading">Monthly Electricity</h3>
         </div>
 
-        {/* 5-Step Workflow Progress */}
-        {monthlyData && (
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {[
-              {
-                step: 'STEP 1',
-                title: 'Sub-meter readings',
-                detail: `${monthlyData.summary.roomsWithCompletedReadings}/26 rooms entered`,
-                done: monthlyData.summary.roomsWithMissingReadings === 0,
-              },
-              {
-                step: 'STEP 2',
-                title: 'Verify consumption',
-                detail: `${monthlyData.summary.totalSubMeterConsumption} total units`,
-                done:
-                  monthlyData.summary.roomsWithMissingReadings === 0 &&
-                  monthlyData.summary.totalSubMeterConsumption > 0,
-              },
-              {
-                step: 'STEP 3',
-                title: 'Main meter bills',
-                detail: `${monthlyData.summary.mainMetersWithCompletedBills}/${monthlyData.summary.activeMainMetersWithRooms} bills entered`,
-                done:
-                  monthlyData.summary.activeMainMetersWithRooms > 0 &&
-                  monthlyData.summary.mainMetersPendingBills === 0,
-              },
-              {
-                step: 'STEP 4',
-                title: 'Room distribution',
-                detail: `${monthlyData.allocations.length}/26 rooms allocated`,
-                done: monthlyData.allocations.length === 26,
-              },
-              {
-                step: 'STEP 5',
-                title: 'Finalize month',
-                detail: isFinalized ? 'Finalized & locked' : monthlyData.canFinalize ? 'Ready to finalize' : 'Pending steps 1–4',
-                done: Boolean(isFinalized),
-              },
-            ].map((item) => (
-              <div
-                key={item.step}
-                className={`rounded-xl border p-2.5 sm:p-3.5 ${
-                  item.done
-                    ? 'border-emerald-200 bg-emerald-50/50'
-                    : 'border-slate-200 bg-white'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                    {item.step}
-                  </span>
-                  {item.done && <CheckCircle2 className="size-4 text-emerald-600" />}
-                </div>
-                <p className="mt-1.5 text-sm font-semibold text-slate-900">{item.title}</p>
-                <p className="mt-0.5 text-xs text-slate-500">{item.detail}</p>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {monthlyError && (
-          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {monthlyError}
-          </div>
-        )}
-
-        {monthlyNotice && (
-          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-            {monthlyNotice}
-          </div>
-        )}
-
-        {monthlyData && monthlyData.warnings.length > 0 && !isFinalized && (
-          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/80 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-amber-900">
-              <AlertTriangle className="size-4 text-amber-600" />
-              Attention required before finalization
-            </div>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-amber-900">
-              {monthlyData.warnings.map((w, idx) => (
-                <li key={idx}>{w}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
         {/* =================================================================== */}
-        {/* SECTION 2: MONTHLY SUB-METER READINGS                               */}
+        {/* TAB 1: MONTHLY SUB-METER READINGS                                   */}
         {/* =================================================================== */}
-        <div className="mt-8">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div className={activeTab === 'readings' ? 'mt-2' : 'hidden'}>
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <h4 className="text-xl font-semibold tracking-tight text-slate-950">
-                2. Monthly Sub-Meter Readings ({formatBillingMonth(selectedMonth)})
+              <h4 className="text-sm sm:text-lg font-bold tracking-tight text-slate-950">
+                {isBn ? `রুমের মিটার রিডিং (${formatBillingMonth(selectedMonth)})` : `Room Sub-Meter Readings (${formatBillingMonth(selectedMonth)})`}
               </h4>
-              <p className="mt-1 text-sm text-slate-500">
-                Previous readings are retrieved automatically from the last recorded month. For a room&apos;s first month, enter its opening reading.
+              <p className="hidden sm:block text-xs text-slate-500">
+                {isBn ? 'বর্তমান মিটার রিডিং লিখুন। আগের মাসের রিডিং অটোমেটিক চলে আসবে।' : 'Enter current meter readings. Previous readings carry over automatically.'}
               </p>
             </div>
 
             {!isFinalized && (
-              <Button onClick={saveBatchReadings} disabled={savingAllReadings || loadingMonthly}>
-                <Save data-icon="inline-start" />
-                {savingAllReadings ? 'Saving all readings...' : 'Save all entered readings'}
+              <Button size="sm" onClick={saveBatchReadings} disabled={savingAllReadings || loadingMonthly} className="shrink-0">
+                <Save data-icon="inline-start" className="size-3.5" />
+                {savingAllReadings ? (isBn ? 'সেভ হচ্ছে...' : 'Saving...') : isBn ? 'সব সেভ করুন' : 'Save All'}
               </Button>
             )}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="grid grid-cols-6 sm:flex gap-1 sm:gap-1.5">
               {floors.map((f) => (
                 <Button
                   key={f.value}
                   variant={readingFloorFilter === f.value ? 'default' : 'outline'}
-                  size="sm"
+                  size="xs"
+                  className="h-7 sm:h-8 px-1 sm:px-3 text-[11px] sm:text-xs"
                   onClick={() => setReadingFloorFilter(f.value)}
                 >
-                  {f.label}
+                  <span className="sm:hidden">{f.value === 0 ? (isBn ? 'সব' : 'All') : isBn ? `${f.value} তলা` : `F${f.value}`}</span>
+                  <span className="hidden sm:inline">{f.value === 0 ? (isBn ? 'সব ফ্লোর' : 'All floors') : isBn ? `${f.value} তলা` : f.label}</span>
                 </Button>
               ))}
             </div>
 
-            <div className="flex items-center gap-3 text-xs">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-slate-600">
+            <div className="flex items-center gap-2 text-xs">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-600">
                 <input
                   type="checkbox"
                   checked={showMissingReadingsOnly}
                   onChange={(e) => setShowMissingReadingsOnly(e.target.checked)}
-                  className="rounded border-slate-300"
+                  className="rounded border-slate-300 accent-indigo-600"
                 />
-                Show rooms with missing readings only ({monthlyData?.summary.roomsWithMissingReadings ?? 0})
+                {isBn ? `বাকি রিডিং (${monthlyData?.summary.roomsWithMissingReadings ?? 0})` : `Missing only (${monthlyData?.summary.roomsWithMissingReadings ?? 0})`}
               </label>
             </div>
           </div>
 
-          <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          {/* Mobile Zero-Scroll Readings Cards */}
+          <div className="mt-3 space-y-2 lg:hidden">
+            {filteredReadingRows.map((row) => {
+              const input = readingInputs[row.roomId] ?? {
+                previousReading: '',
+                currentReading: '',
+                readingDate: '',
+              }
+              const prevNum = row.hasPriorReading
+                ? (row.autoPreviousReading ?? 0)
+                : input.previousReading === ''
+                  ? NaN
+                  : Number(input.previousReading)
+              const currNum = input.currentReading === '' ? NaN : Number(input.currentReading)
+              const hasBoth = Number.isFinite(prevNum) && Number.isFinite(currNum)
+              const isLowerInvalid = hasBoth && currNum < prevNum
+              const previewConsumption =
+                hasBoth && currNum >= prevNum
+                  ? Math.round((currNum - prevNum + Number.EPSILON) * 10000) / 10000
+                  : null
+
+              return (
+                <div
+                  key={row.roomId}
+                  className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-bold text-slate-950">
+                          Room {formatRoomNumber(row.roomNumber)}
+                        </span>
+                        <span className="text-[10px] font-semibold text-slate-400">F{row.floor}</span>
+                        <span className="text-[10px] text-slate-400 truncate">
+                          · {row.residentName || 'Vacant'}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-400">{row.mainMeterName || 'Unassigned meter'}</p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {previewConsumption !== null ? (
+                        <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
+                          {previewConsumption}u
+                        </span>
+                      ) : row.reading ? (
+                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700">
+                          {row.reading.consumption}u
+                        </span>
+                      ) : null}
+
+                      {!isFinalized && (
+                        <Button
+                          size="xs"
+                          variant={row.reading ? 'outline' : 'default'}
+                          disabled={savingReadingRoomId === row.roomId || isLowerInvalid}
+                          onClick={() => saveSingleReading(row)}
+                          className="h-7 px-2 text-[11px]"
+                        >
+                          {savingReadingRoomId === row.roomId ? '...' : row.reading ? 'Update' : 'Save'}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                        Previous {row.hasPriorReading ? `(${row.priorReadingMonth})` : '(Opening)'}
+                      </label>
+                      {row.hasPriorReading ? (
+                        <div className="h-8 flex items-center rounded-lg bg-slate-50 border border-slate-200 px-2.5 text-xs font-bold text-slate-700 font-mono">
+                          {row.autoPreviousReading}
+                        </div>
+                      ) : (
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          disabled={isFinalized}
+                          placeholder="Opening"
+                          value={input.previousReading}
+                          onChange={(e) => updateReadingInput(row.roomId, 'previousReading', e.target.value)}
+                          className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs font-semibold font-mono focus:border-indigo-500 focus:outline-none disabled:bg-slate-50"
+                        />
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                        Current Reading
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        disabled={isFinalized}
+                        placeholder="Current"
+                        value={input.currentReading}
+                        onChange={(e) => updateReadingInput(row.roomId, 'currentReading', e.target.value)}
+                        className={`h-8 w-full rounded-lg border px-2.5 text-xs font-bold font-mono focus:border-indigo-500 focus:outline-none disabled:bg-slate-50 ${
+                          isLowerInvalid ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                  {isLowerInvalid && (
+                    <p className="text-[10px] font-semibold text-rose-600">
+                      Current cannot be less than {prevNum}
+                    </p>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          <div className="mt-4 hidden lg:block overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-left text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-400">
@@ -1675,21 +2004,21 @@ export function UtilitiesPage() {
         </div>
 
         {/* =================================================================== */}
-        {/* SECTION 3: MAIN METER BILLS, DISTRIBUTION & FINALIZATION            */}
+        {/* TAB 2: MAIN METER BILLS                                             */}
         {/* =================================================================== */}
-        <div id="section-bills-distribution" className="mt-12 scroll-mt-24">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div id="section-bills-distribution" className={activeTab === 'bills' ? 'mt-2' : 'hidden'}>
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
-              <h4 className="text-xl font-semibold tracking-tight text-slate-950">
-                3. Main Meter Electricity Bills &amp; Proportional Distribution ({formatBillingMonth(selectedMonth)})
+              <h4 className="text-sm sm:text-lg font-bold tracking-tight text-slate-950">
+                {isBn ? `মেইন মিটার বিদ্যুৎ বিল (${formatBillingMonth(selectedMonth)})` : `Main Meter Electricity Bills (${formatBillingMonth(selectedMonth)})`}
               </h4>
-              <p className="mt-1 text-sm text-slate-500">
-                Total units per main meter are summed automatically from its assigned rooms&apos; saved sub-meter readings.
+              <p className="hidden sm:block text-xs text-slate-500">
+                {isBn ? 'প্রতিটি মেইন মিটারের মাসিক বিল লিখুন। ইউনিট সাব-মিটার থেকে অটো যোগ হবে।' : "Enter each main meter's monthly electricity bill. Units are summed automatically from sub-meter readings."}
               </p>
             </div>
 
             {!isFinalized && (
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <form onSubmit={saveAdditionalRate} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5">
                   <label className="text-xs font-medium text-slate-600">
                     Extra charge rate (BDT/unit):
@@ -1715,8 +2044,108 @@ export function UtilitiesPage() {
             )}
           </div>
 
-          {/* Main Meter Bill Entry Table */}
-          <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          {/* Mobile Zero-Scroll Main Meter Bills Cards */}
+          <div className="mt-3 space-y-2 lg:hidden">
+            {(monthlyData?.mainMeterRows ?? []).map((mRow) => {
+              const input = billInputs[mRow.mainMeterId] ?? {
+                billAmount: '',
+                billDate: '',
+                billReference: '',
+              }
+              const isOwnUse = mRow.meterCategory === 'own_use' || mRow.slotNumber > 10
+              const canEnterBill =
+                !isFinalized &&
+                mRow.status === 'active' &&
+                (isOwnUse ||
+                  (mRow.assignedRooms.length > 0 &&
+                    mRow.allReadingsComplete &&
+                    mRow.totalConsumption > 0))
+
+              return (
+                <div
+                  key={mRow.mainMeterId}
+                  className={`rounded-xl border p-2.5 shadow-2xs space-y-2 ${
+                    isOwnUse ? 'border-violet-200 bg-violet-50/30' : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs font-bold text-slate-950">
+                          {mRow.serialNumber ? `#${mRow.serialNumber} · ` : ''}
+                          {mRow.name}
+                        </p>
+                        {isOwnUse && (
+                          <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[9.5px] font-bold text-violet-800">
+                            {isBn ? 'নিজস্ব' : 'Own Use'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-400">
+                        {isOwnUse
+                          ? isBn
+                            ? 'নিজস্ব ব্যবহারের মিটার'
+                            : 'Owner-use meter'
+                          : `${mRow.totalConsumption} units · ${mRow.assignedRooms.length} rooms`}
+                      </p>
+                    </div>
+                    {!isFinalized && (
+                      <Button
+                        size="xs"
+                        variant={mRow.bill ? 'outline' : 'default'}
+                        disabled={!canEnterBill || savingBillMeterId === mRow.mainMeterId}
+                        onClick={() => saveSingleBill(mRow)}
+                        className="h-7 px-2.5 text-[11px]"
+                      >
+                        {savingBillMeterId === mRow.mainMeterId ? '...' : mRow.bill ? 'Update' : 'Save'}
+                      </Button>
+                    )}
+                  </div>
+
+                  {mRow.assignedRooms.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {mRow.assignedRooms.map((r) => (
+                        <span
+                          key={r.roomId}
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            r.hasReading
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          R{formatRoomNumber(r.roomNumber)}
+                          {r.hasReading ? ` (${r.consumption}u)` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      disabled={!canEnterBill}
+                      placeholder="৳ Bill amount"
+                      value={input.billAmount}
+                      onChange={(e) => updateBillInput(mRow.mainMeterId, 'billAmount', e.target.value)}
+                      className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs font-bold focus:border-indigo-500 focus:outline-none disabled:bg-slate-50"
+                    />
+                    <input
+                      type="date"
+                      disabled={!canEnterBill}
+                      value={input.billDate}
+                      onChange={(e) => updateBillInput(mRow.mainMeterId, 'billDate', e.target.value)}
+                      className="h-8 w-full rounded-lg border border-slate-200 px-2 text-xs focus:border-indigo-500 focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Main Meter Bill Entry Table (Desktop) */}
+          <div className="mt-5 hidden lg:block overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-400">
@@ -1737,23 +2166,39 @@ export function UtilitiesPage() {
                       billDate: '',
                       billReference: '',
                     }
+                    const isOwnUse = mRow.meterCategory === 'own_use' || mRow.slotNumber > 10
                     const canEnterBill =
                       !isFinalized &&
                       mRow.status === 'active' &&
-                      mRow.assignedRooms.length > 0 &&
-                      mRow.allReadingsComplete &&
-                      mRow.totalConsumption > 0
+                      (isOwnUse ||
+                        (mRow.assignedRooms.length > 0 &&
+                          mRow.allReadingsComplete &&
+                          mRow.totalConsumption > 0))
 
                     return (
                       <tr key={mRow.mainMeterId} className="hover:bg-slate-50">
                         <td className="px-4 py-3.5 font-medium text-slate-900">
-                          {mRow.name}
+                          <div className="flex items-center gap-1.5">
+                            <span>
+                              {mRow.serialNumber ? `#${mRow.serialNumber} · ` : ''}
+                              {mRow.name}
+                            </span>
+                            {isOwnUse && (
+                              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-800">
+                                {isBn ? 'নিজস্ব' : 'Own Use'}
+                              </span>
+                            )}
+                          </div>
                           <p className="mt-0.5 text-xs font-normal text-slate-400">
-                            {mRow.meterNumber || 'No serial'} · {mRow.status === 'active' ? 'Active' : 'Inactive'}
+                            {mRow.meterNumber || (isBn ? 'মিটার নাম্বার নেই' : 'No meter #')} · {mRow.status === 'active' ? (isBn ? 'সক্রিয়' : 'Active') : isBn ? 'বন্ধ' : 'Inactive'}
                           </p>
                         </td>
                         <td className="px-4 py-3.5">
-                          {mRow.assignedRooms.length > 0 ? (
+                          {isOwnUse ? (
+                            <span className="inline-flex items-center rounded-md bg-violet-50 border border-violet-200 px-2 py-0.5 text-xs font-medium text-violet-800">
+                              {isBn ? 'নিজস্ব ব্যবহার' : 'Owner Use'}
+                            </span>
+                          ) : mRow.assignedRooms.length > 0 ? (
                             <div className="flex flex-wrap gap-1.5">
                               {mRow.assignedRooms.map((r) => (
                                 <span
@@ -1849,72 +2294,25 @@ export function UtilitiesPage() {
               </table>
             </div>
           </div>
+        </div>
 
-          {/* Monthly Electricity Summary (Requirement 6) */}
-          {monthlyData && (
-            <section aria-label="Monthly electricity summary" className="mt-8">
-              <h5 className="text-base font-semibold text-slate-900">
-                Monthly Electricity Summary ({formatBillingMonth(selectedMonth)})
-              </h5>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <article className="rounded-2xl border border-slate-200 bg-white p-5">
-                  <p className="text-xs uppercase tracking-wide text-slate-400">Total Main Meter Bills</p>
-                  <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
-                    {formatCurrency(monthlyData.summary.totalMainMeterBills)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {monthlyData.summary.mainMetersWithCompletedBills} completed ·{' '}
-                    {monthlyData.summary.mainMetersPendingBills} pending
-                  </p>
-                </article>
-
-                <article className="rounded-2xl border border-slate-200 bg-white p-5">
-                  <p className="text-xs uppercase tracking-wide text-slate-400">Total Sub-Meter Consumption</p>
-                  <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
-                    {monthlyData.summary.totalSubMeterConsumption} units
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {monthlyData.summary.roomsWithCompletedReadings} completed ·{' '}
-                    {monthlyData.summary.roomsWithMissingReadings} missing
-                  </p>
-                </article>
-
-                <article className="rounded-2xl border border-slate-200 bg-white p-5">
-                  <p className="text-xs uppercase tracking-wide text-slate-400">
-                    Total Additional Charges (৳{appliedRate}/u)
-                  </p>
-                  <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
-                    {formatCurrency(monthlyData.summary.totalAdditionalCharges)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Calculated separately from main meter bills
-                  </p>
-                </article>
-
-                <article className="rounded-2xl border border-slate-900 bg-slate-950 p-5 text-white">
-                  <p className="text-xs uppercase tracking-wide text-slate-400">
-                    Total Electricity Distributed
-                  </p>
-                  <p className="mt-2 text-2xl font-semibold tracking-tight">
-                    {formatCurrency(monthlyData.summary.totalElectricityAmountDistributed)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-300">
-                    Main shares ({formatCurrency(monthlyData.summary.totalMainMeterShareDistributed)}) + Extra charges
-                  </p>
-                </article>
-              </div>
-            </section>
-          )}
-
+        {/* =================================================================== */}
+        {/* TAB 3: ROOM BREAKDOWN, ADJUSTMENTS & FINALIZATION                   */}
+        {/* =================================================================== */}
+        <div className={activeTab === 'breakdown' ? 'mt-2' : 'hidden'}>
           {/* Room-Wise Electricity Breakdown with Manual Per-Room Adjustment */}
-          <section aria-labelledby="room-breakdown-heading" className="mt-8">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+          <section aria-labelledby="room-breakdown-heading" className="mt-2">
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
               <div>
-                <h5 id="room-breakdown-heading" className="text-base font-bold text-slate-900">
-                  Room-Wise Electricity Breakdown ({formatBillingMonth(selectedMonth)})
+                <h5 id="room-breakdown-heading" className="text-sm sm:text-lg font-bold text-slate-900">
+                  {isBn
+                    ? `রুম অনুযায়ী বিদ্যুৎ বণ্টন (${formatBillingMonth(selectedMonth)})`
+                    : `Room-Wise Electricity Breakdown (${formatBillingMonth(selectedMonth)})`}
                 </h5>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Adjust every room individually: Per Unit (৳{appliedRate}/u), No Adjustment (৳0), Fixed (+৳10/+৳20), Round to ৳10, or Custom Final amount.
+                <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500">
+                  {isBn
+                    ? `প্রতিটি রুম আলাদাভাবে সমন্বয় করুন: ইউনিট প্রতি (৳${appliedRate}), সমন্বয় নেই (৳০), ফিক্সড (+৳১০/+৳২০), রাউন্ড ৳১০ অথবা কাস্টম।`
+                    : `Adjust every room individually: Per Unit (৳${appliedRate}/u), No Adjust (৳0), Fixed (+৳10/+৳20), Round ৳10, or Custom Final.`}
                 </p>
               </div>
 
@@ -1923,51 +2321,59 @@ export function UtilitiesPage() {
                   size="sm"
                   onClick={saveRoomAdjustments}
                   disabled={savingAdjustments}
-                  className="bg-gradient-to-r from-indigo-600 to-violet-600 text-white hover:from-indigo-700 hover:to-violet-700 shadow-sm shrink-0"
+                  className="shrink-0"
                 >
-                  {savingAdjustments ? 'Saving...' : 'Save Room Adjustments'}
+                  {savingAdjustments
+                    ? isBn
+                      ? 'সেভ হচ্ছে...'
+                      : 'Saving...'
+                    : isBn
+                      ? 'সমন্বয় সেভ করুন'
+                      : 'Save Adjustments'}
                 </Button>
               )}
             </div>
 
             {/* 1-Click Quick Presets for All Rooms */}
             {!isFinalized && monthlyData && monthlyData.allocations.length > 0 && (
-              <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-2.5">
-                <span className="text-[11px] font-bold text-indigo-800 mr-1">Quick apply all:</span>
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-2">
+                <span className="text-[11px] font-bold text-indigo-800 mr-1">
+                  {isBn ? 'সব রুমে প্রয়োগ:' : 'Apply all:'}
+                </span>
                 <button
                   type="button"
                   onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'per_unit', adjustmentValue: '', roundToTen: false })}
-                  className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+                  className="rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 transition"
                 >
-                  Per Unit (৳{appliedRate}/u)
+                  {isBn ? `ইউনিট (৳${appliedRate})` : `Per Unit (৳${appliedRate})`}
                 </button>
                 <button
                   type="button"
                   onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'none', adjustmentValue: '', roundToTen: false })}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition"
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition"
                 >
-                  No Adjust (৳0)
+                  {isBn ? 'সমন্বয় নেই (৳০)' : 'No Adjust (৳0)'}
                 </button>
                 <button
                   type="button"
                   onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'fixed', adjustmentValue: '10', roundToTen: false })}
-                  className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 transition"
+                  className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 transition"
                 >
-                  +৳10 Fixed
+                  +৳10
                 </button>
                 <button
                   type="button"
                   onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'fixed', adjustmentValue: '20', roundToTen: false })}
-                  className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 transition"
+                  className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 transition"
                 >
-                  +৳20 Fixed
+                  +৳20
                 </button>
                 <button
                   type="button"
                   onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'round_10', adjustmentValue: '', roundToTen: false })}
-                  className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50 transition"
+                  className="rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50 transition"
                 >
-                  Round to ৳10
+                  {isBn ? 'রাউন্ড ৳১০' : 'Round ৳10'}
                 </button>
               </div>
             )}
@@ -2296,60 +2702,67 @@ export function UtilitiesPage() {
             </div>
           </section>
 
-          {/* Step 5: Finalization & Controlled Correction Panel */}
+          {/* Finalization & Controlled Correction Panel */}
           {monthlyData && (
             <section
               aria-label="Monthly finalization controls"
-              className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+              className="mt-5 rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/40 p-3.5 sm:p-5 shadow-2xs"
             >
-              <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+              <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
                 <div>
-                  <h5 className="text-base font-semibold text-slate-950">
-                    Step 5 — Confirm &amp; Finalize {formatBillingMonth(selectedMonth)} Calculations
+                  <h5 className="text-sm sm:text-base font-bold text-slate-950">
+                    {isBn
+                      ? `${formatBillingMonth(selectedMonth)} হিসাব চূড়ান্ত করুন`
+                      : `Finalize ${formatBillingMonth(selectedMonth)} Calculations`}
                   </h5>
-                  <p className="mt-1 text-sm text-slate-500">
+                  <p className="mt-0.5 text-xs sm:text-sm text-slate-500">
                     {isFinalized
-                      ? `This month was finalized on ${formatDate(monthlyData.cycle.finalizedAt)}. Records are locked against accidental modification.`
-                      : 'Finalizing locks all 26 room readings, main meter bills, resident snapshots, and room-wise electricity allocations for this month.'}
+                      ? isBn
+                        ? `এই মাসের হিসাব ${formatDate(monthlyData.cycle.finalizedAt)} তারিখে চূড়ান্ত করা হয়েছে এবং লক আছে।`
+                        : `This month was finalized on ${formatDate(monthlyData.cycle.finalizedAt)}. Records are locked.`
+                      : isBn
+                        ? 'চূড়ান্ত করলে সব ২৬ রুমের রিডিং, মেইন বিল ও বিদ্যুৎ বণ্টন স্থায়ীভাবে লক হয়ে যাবে।'
+                        : 'Finalizing locks all 26 room readings, main meter bills, and room-wise electricity allocations.'}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
                   {isFinalized ? (
-                    <Button variant="outline" onClick={() => setReopenModalOpen(true)}>
-                      <RotateCcw data-icon="inline-start" />
-                      Controlled Correction / Reopen
+                    <Button size="sm" variant="outline" onClick={() => setReopenModalOpen(true)}>
+                      <RotateCcw data-icon="inline-start" className="size-3.5" />
+                      {isBn ? 'সংশোধনের জন্য আনলক করুন' : 'Reopen / Correct'}
                     </Button>
                   ) : (
                     <Button
+                      size="sm"
                       disabled={!monthlyData.canFinalize}
                       onClick={() => setFinalizeConfirmOpen(true)}
                     >
-                      <FileCheck2 data-icon="inline-start" />
-                      Review &amp; Finalize Month
+                      <FileCheck2 data-icon="inline-start" className="size-3.5" />
+                      {isBn ? 'মাস চূড়ান্ত করুন' : 'Finalize Month'}
                     </Button>
                   )}
                 </div>
               </div>
 
               {monthlyData.cycle.auditLog && monthlyData.cycle.auditLog.length > 0 && (
-                <div className="mt-5 border-t border-slate-100 pt-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                    Audit Trail ({monthlyData.cycle.auditLog.length})
+                <div className="mt-4 border-t border-slate-100 pt-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                    {isBn ? `অডিট লগ (${monthlyData.cycle.auditLog.length})` : `Audit Trail (${monthlyData.cycle.auditLog.length})`}
                   </p>
-                  <ul className="mt-2 space-y-1.5 text-xs text-slate-600">
+                  <ul className="mt-1.5 space-y-1 text-xs text-slate-600">
                     {monthlyData.cycle.auditLog.map((entry, idx) => (
-                      <li key={idx} className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-slate-800">
+                      <li key={idx} className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-slate-800">
                           {formatDate(entry.timestamp)}
                         </span>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
                           {entry.action}
                         </span>
                         <span>{entry.reason}</span>
                         {entry.totalFinalAmount > 0 && (
                           <span className="text-slate-400">
-                            (Total distributed: {formatCurrency(entry.totalFinalAmount)})
+                            ({formatCurrency(entry.totalFinalAmount)})
                           </span>
                         )}
                       </li>
@@ -2361,6 +2774,482 @@ export function UtilitiesPage() {
           )}
         </div>
       </section>
+
+      {/* Quick Meter Reading Modal (Exact Homepage Quick-Reading Experience) */}
+      {quickReadingOpen && monthlyData && (() => {
+        const q = qrSearch.trim().toLowerCase()
+        const filteredQrRows = monthlyData.roomRows.filter((r) => {
+          if (qrFloor !== 0 && r.floor !== qrFloor) return false
+          if (!q) return true
+          return (
+            String(r.roomNumber).includes(q) ||
+            formatRoomNumber(r.roomNumber).includes(q) ||
+            (r.residentName ?? '').toLowerCase().includes(q)
+          )
+        })
+        const selectedQrRow = monthlyData.roomRows.find((r) => r.roomId === qrRoomId)
+        const prevNum = Number(qrPrev || 0)
+        const currNum = qrCurr === '' ? null : Number(qrCurr)
+        const liveUnits = currNum !== null && !Number.isNaN(currNum) && currNum >= prevNum ? currNum - prevNum : null
+
+        return (
+          <div
+            role="presentation"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
+            onClick={() => setQuickReadingOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200/80 max-h-[96vh] flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex size-10 items-center justify-center rounded-2xl border border-orange-200 bg-orange-50 text-orange-700 shrink-0">
+                    <Gauge className="size-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-bold text-slate-950 truncate">
+                      {isBn ? 'রিডিং' : 'Meter Reading'}
+                    </h3>
+                    <p className="text-xs text-slate-500 truncate">
+                      {isBn ? 'মিটার ইউনিট লিখুন' : 'Log room sub-meter reading'} · {selectedMonth}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickReadingOpen(false)}
+                  aria-label="Close"
+                  className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition shrink-0"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              {/* Body */}
+              <form onSubmit={handleQuickReadingSave} className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
+                {/* Step 1: Fast Room Picker (Dropdown + Search + Floor Pills + Compact Number Chips) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-800">
+                      {isBn ? '১. রুম / ভাড়াটিয়া নির্বাচন করুন' : '1. Select Room / Resident'}
+                    </label>
+                    <span className="text-[11px] font-semibold text-slate-400">
+                      {filteredQrRows.length} {isBn ? 'রুম' : 'rooms'}
+                    </span>
+                  </div>
+
+                  {/* Instant 1-Tap Dropdown + Quick Search */}
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label={isBn ? 'রুম নির্বাচন করুন' : 'Select room'}
+                      value={qrRoomId}
+                      onChange={(e) => {
+                        const found = monthlyData.roomRows.find((r) => r.roomId === e.target.value)
+                        if (found) selectQuickReadingRoom(found, true)
+                      }}
+                      className="h-9 flex-1 min-w-0 rounded-xl border-2 border-indigo-200 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-indigo-600 focus:outline-none"
+                    >
+                      {filteredQrRows.map((r) => (
+                        <option key={r.roomId} value={r.roomId}>
+                          {isBn ? 'রুম' : 'Room'} {formatRoomNumber(r.roomNumber)}
+                          {r.residentName ? ` · ${r.residentName}` : ''}
+                          {r.reading ? ` (${r.reading.consumption}u)` : ''}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="relative w-28 sm:w-36 shrink-0">
+                      <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-slate-400" />
+                      <input
+                        type="text"
+                        value={qrSearch}
+                        onChange={(e) => setQrSearch(e.target.value)}
+                        placeholder={isBn ? 'খুঁজুন...' : 'Search...'}
+                        className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-7 pr-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Floor Filter Pills — All 6 fit in 1 row with zero scroll */}
+                  <div className="grid grid-cols-6 gap-1">
+                    {[0, 1, 2, 3, 4, 5].map((fl) => (
+                      <button
+                        key={fl}
+                        type="button"
+                        onClick={() => setQrFloor(fl)}
+                        className={`rounded-full px-1 py-0.5 text-[10.5px] font-bold text-center whitespace-nowrap transition ${
+                          qrFloor === fl
+                            ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-2xs'
+                            : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
+                        }`}
+                      >
+                        {fl === 0 ? (isBn ? 'সব' : 'All') : isBn ? `${fl} তলা` : `F${fl}`}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Ultra-Compact 5-Per-Row Room Chips */}
+                  <div className="grid grid-cols-5 sm:grid-cols-6 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
+                    {filteredQrRows.map((row) => {
+                      const isSelected = row.roomId === qrRoomId
+                      const done = Boolean(row.reading)
+                      return (
+                        <button
+                          key={row.roomId}
+                          type="button"
+                          onClick={() => selectQuickReadingRoom(row, true)}
+                          className={`flex flex-col items-center justify-center rounded-xl border px-1 py-1.5 text-center transition active:scale-95 ${
+                            isSelected
+                              ? 'border-indigo-600 bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs'
+                              : done
+                                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
+                                : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
+                          }`}
+                        >
+                          <span className="text-xs font-extrabold leading-none">
+                            {formatRoomNumber(row.roomNumber)}
+                          </span>
+                          <span
+                            className={`mt-0.5 text-[9px] leading-tight truncate max-w-full ${
+                              isSelected ? 'text-indigo-100' : done ? 'text-emerald-700' : 'text-slate-500'
+                            }`}
+                          >
+                            {done ? `${row.reading?.consumption}u` : row.residentName?.split(' ')[0] || '—'}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Selected Room Reading Inputs */}
+                {selectedQrRow && (
+                  <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                          {isBn ? 'আগের রিডিং' : 'Previous Reading'}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          disabled={selectedQrRow.hasPriorReading}
+                          value={qrPrev}
+                          onChange={(e) => setQrPrev(e.target.value)}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600 font-mono disabled:opacity-90"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                          {isBn ? 'বর্তমান রিডিং (ইউনিট)' : 'Current Reading'} *
+                        </label>
+                        <input
+                          ref={qrCurrInputRef}
+                          type="number"
+                          inputMode="decimal"
+                          required
+                          step="0.01"
+                          value={qrCurr}
+                          onChange={(e) => setQrCurr(e.target.value)}
+                          placeholder={String(prevNum)}
+                          className="w-full rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-sm font-bold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {liveUnits !== null && (
+                      <div className="flex items-center justify-between rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs">
+                        <span className="font-semibold text-amber-800">
+                          {isBn ? 'ব্যবহৃত ইউনিট' : 'Consumed Units'}
+                        </span>
+                        <span className="text-sm font-extrabold text-amber-900">
+                          {liveUnits} {isBn ? 'ইউনিট' : 'kWh'}
+                        </span>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                        {isBn ? 'তারিখ' : 'Date'}
+                      </label>
+                      <input
+                        type="date"
+                        value={qrDate}
+                        onChange={(e) => setQrDate(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {qrError && (
+                  <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                    {qrError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={qrSaving || !selectedQrRow}
+                  className="w-full rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-500/25 transition active:scale-[0.99] disabled:opacity-50"
+                >
+                  {qrSaving
+                    ? isBn
+                      ? 'সেভ হচ্ছে...'
+                      : 'Saving...'
+                    : isBn
+                      ? 'রিডিং সেভ করুন'
+                      : 'Save Reading'}
+                </button>
+              </form>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Quick Main Meter Bill Modal (Matching Homepage UX) */}
+      {quickBillOpen && monthlyData && (() => {
+        const q = qbSearch.trim().toLowerCase()
+        const filteredQbMeters = monthlyData.mainMeterRows.filter((m) => {
+          if (!q) return true
+          return (
+            m.name.toLowerCase().includes(q) ||
+            String(m.slotNumber).includes(q) ||
+            (m.serialNumber ?? '').toLowerCase().includes(q) ||
+            (m.meterNumber ?? '').toLowerCase().includes(q) ||
+            m.assignedRooms.some((rm) => formatRoomNumber(rm.roomNumber).includes(q))
+          )
+        })
+        const selectedQbMeter = monthlyData.mainMeterRows.find((m) => m.mainMeterId === qbMeterId)
+
+        return (
+          <div
+            role="presentation"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
+            onClick={() => setQuickBillOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200/80 max-h-[96vh] flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex size-10 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50 text-amber-700 shrink-0">
+                    <Zap className="size-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-bold text-slate-950 truncate">
+                      {isBn ? 'মেইন মিটার বিল' : 'Main Meter Bill'}
+                    </h3>
+                    <p className="text-xs text-slate-500 truncate">
+                      {isBn ? 'মাসিক মেইন মিটারের বিল লিখুন' : 'Log monthly main meter bill'} · {selectedMonth}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickBillOpen(false)}
+                  aria-label="Close"
+                  className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition shrink-0"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              {/* Body */}
+              <form onSubmit={handleQuickBillSave} className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
+                {/* Step 1: Fast Main Meter Picker */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-800">
+                      {isBn ? '১. মেইন মিটার নির্বাচন করুন' : '1. Select Main Meter'}
+                    </label>
+                    <span className="text-[11px] font-semibold text-slate-400">
+                      {filteredQbMeters.length} {isBn ? 'মিটার' : 'meters'}
+                    </span>
+                  </div>
+
+                  {/* Instant 1-Tap Dropdown + Quick Search */}
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label={isBn ? 'মেইন মিটার নির্বাচন করুন' : 'Select main meter'}
+                      value={qbMeterId}
+                      onChange={(e) => {
+                        const found = monthlyData.mainMeterRows.find((m) => m.mainMeterId === e.target.value)
+                        if (found) selectQuickBillMeter(found, true)
+                      }}
+                      className="h-9 flex-1 min-w-0 rounded-xl border-2 border-indigo-200 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-indigo-600 focus:outline-none"
+                    >
+                      {filteredQbMeters.map((m) => {
+                        const isOwn = m.meterCategory === 'own_use' || m.slotNumber > 10
+                        const serialPrefix = m.serialNumber ? `#${m.serialNumber} · ` : ''
+                        return (
+                          <option key={m.mainMeterId} value={m.mainMeterId}>
+                            {serialPrefix}
+                            {m.name} ({isOwn ? (isBn ? 'নিজস্ব' : 'Own') : `${m.assignedRooms.length} ${isBn ? 'রুম' : 'rooms'} · ${m.totalConsumption}u`})
+                            {m.bill ? ` — ৳${m.bill.billAmount}` : ''}
+                          </option>
+                        )
+                      })}
+                    </select>
+
+                    <div className="relative w-28 sm:w-36 shrink-0">
+                      <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-slate-400" />
+                      <input
+                        type="text"
+                        value={qbSearch}
+                        onChange={(e) => setQbSearch(e.target.value)}
+                        placeholder={isBn ? 'খুঁজুন...' : 'Search...'}
+                        className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-7 pr-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Compact 5-Per-Row Main Meter Chips (10 Room + 3 Own-Use) */}
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {filteredQbMeters.map((mRow) => {
+                      const isSelected = mRow.mainMeterId === qbMeterId
+                      const done = Boolean(mRow.bill)
+                      const isOwnUse = mRow.meterCategory === 'own_use' || mRow.slotNumber > 10
+                      return (
+                        <button
+                          key={mRow.mainMeterId}
+                          type="button"
+                          onClick={() => selectQuickBillMeter(mRow, true)}
+                          className={`flex flex-col items-center justify-center rounded-xl border px-1 py-1.5 text-center transition active:scale-95 ${
+                            isSelected
+                              ? 'border-indigo-600 bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs'
+                              : done
+                                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
+                                : isOwnUse
+                                  ? 'border-violet-200 bg-violet-50/70 text-violet-900 hover:border-indigo-400'
+                                  : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
+                          }`}
+                        >
+                          <span className="text-[11px] font-extrabold leading-none truncate max-w-full">
+                            {mRow.serialNumber || (isOwnUse ? mRow.name : `M${String(mRow.slotNumber).padStart(2, '0')}`)}
+                          </span>
+                          <span
+                            className={`mt-0.5 text-[9px] leading-tight truncate max-w-full ${
+                              isSelected ? 'text-indigo-100' : done ? 'text-emerald-700' : isOwnUse ? 'text-violet-600' : 'text-slate-500'
+                            }`}
+                          >
+                            {done ? `৳${mRow.bill?.billAmount}` : isOwnUse ? mRow.name : `${mRow.totalConsumption}u`}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Selected Main Meter Bill Inputs */}
+                {selectedQbMeter && (
+                  <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-slate-900 truncate">
+                        {selectedQbMeter.serialNumber ? `#${selectedQbMeter.serialNumber} · ` : ''}
+                        {selectedQbMeter.name}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800">
+                        {selectedQbMeter.meterCategory === 'own_use' || selectedQbMeter.slotNumber > 10
+                          ? isBn
+                            ? 'নিজস্ব মিটার'
+                            : 'Own Use'
+                          : `${selectedQbMeter.assignedRooms.length} ${isBn ? 'রুম' : 'rooms'} · ${selectedQbMeter.totalConsumption}u`}
+                      </span>
+                    </div>
+
+                    {selectedQbMeter.assignedRooms.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {selectedQbMeter.assignedRooms.map((rm) => (
+                          <span
+                            key={rm.roomId}
+                            className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700"
+                          >
+                            R{formatRoomNumber(rm.roomNumber)}
+                            {rm.hasReading ? ` (${rm.consumption}u)` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                        {isBn ? 'মোট বিলের টাকা (৳)' : 'Total Bill Amount (৳)'} *
+                      </label>
+                      <input
+                        ref={qbAmountInputRef}
+                        type="number"
+                        inputMode="numeric"
+                        required
+                        min="0"
+                        step="1"
+                        value={qbAmount}
+                        onChange={(e) => setQbAmount(e.target.value)}
+                        placeholder={isBn ? 'টাকার পরিমাণ লিখুন...' : 'Enter bill amount...'}
+                        className="w-full rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-base font-extrabold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                          {isBn ? 'বিলের তারিখ' : 'Bill Date'}
+                        </label>
+                        <input
+                          type="date"
+                          value={qbDate}
+                          onChange={(e) => setQbDate(e.target.value)}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                          {isBn ? 'রেফারেন্স (ঐচ্ছিক)' : 'Ref (Optional)'}
+                        </label>
+                        <input
+                          type="text"
+                          value={qbRef}
+                          onChange={(e) => setQbRef(e.target.value)}
+                          placeholder={isBn ? 'যেমন: DESCO #12' : 'e.g. DESCO #12'}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {qbError && (
+                  <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                    {qbError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={qbSaving || !selectedQbMeter}
+                  className="w-full rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-amber-500/25 transition active:scale-[0.99] disabled:opacity-50"
+                >
+                  {qbSaving
+                    ? isBn
+                      ? 'সেভ হচ্ছে...'
+                      : 'Saving...'
+                    : isBn
+                      ? 'মেইন বিল সেভ করুন'
+                      : 'Save Main Bill'}
+                </button>
+              </form>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Finalize Confirmation Modal */}
       {finalizeConfirmOpen && monthlyData && (
@@ -2521,43 +3410,54 @@ export function UtilitiesPage() {
               </Button>
             </div>
 
-            <form onSubmit={saveMainMeter} className="mt-6 flex flex-col gap-5">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  Meter name *
+            <form onSubmit={saveMainMeter} className="mt-4 sm:mt-6 flex flex-col gap-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+                <label className="col-span-2 sm:col-span-1 flex flex-col gap-1.5 text-xs sm:text-sm font-medium">
+                  {isBn ? 'মিটারের নাম *' : 'Meter name *'}
                   <input
                     required
                     type="text"
                     value={mainMeterForm.name}
                     onChange={(e) => setMainMeterForm({ ...mainMeterForm, name: e.target.value })}
-                    className="h-10 rounded-md border border-slate-200 px-3 font-normal"
+                    className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   />
                 </label>
 
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  Meter / serial number
+                <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium">
+                  {isBn ? 'সিরিয়াল নাম্বার' : 'Serial number'}
+                  <input
+                    type="text"
+                    value={mainMeterForm.serialNumber}
+                    onChange={(e) => setMainMeterForm({ ...mainMeterForm, serialNumber: e.target.value })}
+                    placeholder={isBn ? 'যেমন: 1596' : 'e.g. 1596'}
+                    className="h-9 sm:h-10 rounded-xl border-2 border-indigo-200 px-3 text-xs sm:text-sm font-bold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium">
+                  {isBn ? 'মিটার নাম্বার' : 'Meter number'}
                   <input
                     type="text"
                     value={mainMeterForm.meterNumber}
                     onChange={(e) => setMainMeterForm({ ...mainMeterForm, meterNumber: e.target.value })}
-                    placeholder="Unique serial number"
-                    className="h-10 rounded-md border border-slate-200 px-3 font-normal"
+                    placeholder={isBn ? 'অফিসিয়াল মিটার নং' : 'Official meter #'}
+                    className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   />
                 </label>
 
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  Meter location
+                <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium">
+                  {isBn ? 'অবস্থান' : 'Location'}
                   <input
                     type="text"
                     value={mainMeterForm.location}
                     onChange={(e) => setMainMeterForm({ ...mainMeterForm, location: e.target.value })}
-                    placeholder="e.g. Ground floor main board"
-                    className="h-10 rounded-md border border-slate-200 px-3 font-normal"
+                    placeholder={isBn ? 'যেমন: নিচতলা বোর্ড' : 'e.g. Ground floor board'}
+                    className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   />
                 </label>
 
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  Status
+                <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium">
+                  {isBn ? 'স্ট্যাটাস' : 'Status'}
                   <select
                     value={mainMeterForm.status}
                     onChange={(e) =>
@@ -2566,21 +3466,21 @@ export function UtilitiesPage() {
                         status: e.target.value as 'active' | 'inactive',
                       })
                     }
-                    className="h-10 rounded-md border border-slate-200 bg-white px-3 font-normal"
+                    className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   >
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
+                    <option value="active">{isBn ? 'সক্রিয়' : 'Active'}</option>
+                    <option value="inactive">{isBn ? 'বন্ধ' : 'Inactive'}</option>
                   </select>
                 </label>
 
-                <label className="sm:col-span-2 flex flex-col gap-2 text-sm font-medium">
-                  Description (optional)
+                <label className="col-span-2 sm:col-span-1 flex flex-col gap-1.5 text-xs sm:text-sm font-medium">
+                  {isBn ? 'নোট (ঐচ্ছিক)' : 'Description (optional)'}
                   <input
                     type="text"
                     value={mainMeterForm.description}
                     onChange={(e) => setMainMeterForm({ ...mainMeterForm, description: e.target.value })}
-                    placeholder="Notes about this main meter"
-                    className="h-10 rounded-md border border-slate-200 px-3 font-normal"
+                    placeholder={isBn ? 'মিটারের নোট' : 'Notes about this meter'}
+                    className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   />
                 </label>
               </div>

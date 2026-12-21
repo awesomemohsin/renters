@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+import { recordActivity } from '@/lib/activity-log'
 import {
   getMonthlyElectricityWorkspace,
   isValidBillingMonth,
@@ -102,24 +103,29 @@ export async function POST(request: Request) {
           const assignedRoomIds: string[] = ((meter.assignedRooms ?? []) as unknown[]).map(
             (id: unknown) => String(id),
           )
-          if (assignedRoomIds.length === 0) {
-            throw new Error(`NO_ASSIGNED_ROOMS:${meter.name}`)
-          }
+          const isOwnUse = meter.meterCategory === 'own_use' || meter.slotNumber > 10
+          let totalConsumption = 0
 
-          const meterReadings = assignedRoomIds
-            .map((rId: string) => readingByRoomId.get(rId))
-            .filter((r): r is NonNullable<typeof r> => Boolean(r))
+          if (!isOwnUse) {
+            if (assignedRoomIds.length === 0) {
+              throw new Error(`NO_ASSIGNED_ROOMS:${meter.name}`)
+            }
 
-          if (meterReadings.length !== assignedRoomIds.length) {
-            throw new Error(`MISSING_SUB_METER_READINGS:${meter.name}`)
-          }
+            const meterReadings = assignedRoomIds
+              .map((rId: string) => readingByRoomId.get(rId))
+              .filter((r): r is NonNullable<typeof r> => Boolean(r))
 
-          const totalConsumption = roundUnits(
-            meterReadings.reduce((sum: number, r) => sum + Number(r.consumption ?? 0), 0),
-          )
+            if (meterReadings.length !== assignedRoomIds.length) {
+              throw new Error(`MISSING_SUB_METER_READINGS:${meter.name}`)
+            }
 
-          if (totalConsumption <= 0) {
-            throw new Error(`ZERO_TOTAL_CONSUMPTION:${meter.name}`)
+            totalConsumption = roundUnits(
+              meterReadings.reduce((sum: number, r) => sum + Number(r.consumption ?? 0), 0),
+            )
+
+            if (totalConsumption <= 0) {
+              throw new Error(`ZERO_TOTAL_CONSUMPTION:${meter.name}`)
+            }
           }
 
           const hasBillAmount =
@@ -287,6 +293,12 @@ export async function POST(request: Request) {
     }
 
     const workspace = await getMonthlyElectricityWorkspace(billingMonth)
+    await recordActivity(request, {
+      action: 'electricity_bill_saved',
+      category: 'electricity',
+      summary: `Saved ${rawEntries.length} main meter electricity bill(s) for ${billingMonth}`,
+      billingMonth,
+    })
     return NextResponse.json(workspace)
   } catch {
     return NextResponse.json(

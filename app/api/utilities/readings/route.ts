@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+import { recordActivity } from '@/lib/activity-log'
 import {
   calculateConsumption,
   getMonthlyElectricityWorkspace,
@@ -319,6 +320,12 @@ export async function POST(request: Request) {
     }
 
     const workspace = await getMonthlyElectricityWorkspace(billingMonth)
+    await recordActivity(request, {
+      action: 'meter_reading_saved',
+      category: 'electricity',
+      summary: `Saved ${rawEntries.length} sub-meter reading(s) for ${billingMonth}`,
+      billingMonth,
+    })
     return NextResponse.json(workspace)
   } catch {
     return NextResponse.json(

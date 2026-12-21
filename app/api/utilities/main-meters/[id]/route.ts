@@ -57,6 +57,21 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           meter.name = name
         }
 
+        if (body.serialNumber !== undefined) {
+          const rawSerial = cleanString(body.serialNumber)
+          const serialNumber = rawSerial === '' ? null : rawSerial
+          if (serialNumber !== null) {
+            const duplicateSerial = await MainMeter.findOne({
+              _id: { $ne: meter._id },
+              serialNumber,
+            }).session(session)
+            if (duplicateSerial) {
+              throw new Error('DUPLICATE_METER_NUMBER')
+            }
+          }
+          meter.serialNumber = serialNumber
+        }
+
         if (body.meterNumber !== undefined) {
           const rawNumber = cleanString(body.meterNumber)
           const meterNumber = rawNumber === '' ? null : rawNumber

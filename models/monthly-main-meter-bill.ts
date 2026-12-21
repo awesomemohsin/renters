@@ -20,7 +20,7 @@ const monthlyMainMeterBillSchema = new Schema(
       match: /^\d{4}-(0[1-9]|1[0-2])$/,
     },
     mainMeterId: { type: Schema.Types.ObjectId, ref: 'MainMeter', required: true },
-    slotNumber: { type: Number, required: true, min: 1, max: 10 },
+    slotNumber: { type: Number, required: true, min: 1, max: 13 },
     mainMeterName: { type: String, required: true, trim: true },
     assignedRooms: {
       type: [{ type: Schema.Types.ObjectId, ref: 'Room' }],
