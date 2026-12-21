@@ -72,18 +72,29 @@ export function getSessionSecret(): string {
 }
 
 export type SessionPayload = {
-  role: 'admin'
+  role: 'admin' | 'owner' | 'manager'
+  userId?: string
+  username?: string
+  displayName?: string
   iat: number
   exp: number
 }
 
 export async function createSessionToken(
-  payload: { role: 'admin' },
+  payload: {
+    role: 'admin' | 'owner' | 'manager'
+    userId?: string
+    username?: string
+    displayName?: string
+  },
   maxAgeSeconds = DEFAULT_SESSION_MAX_AGE,
 ): Promise<string> {
   const now = Date.now()
   const sessionData: SessionPayload = {
     role: payload.role,
+    userId: payload.userId,
+    username: payload.username,
+    displayName: payload.displayName,
     iat: now,
     exp: now + maxAgeSeconds * 1000,
   }
@@ -149,7 +160,7 @@ export async function verifySessionToken(
       return { valid: false, reason: 'expired', payload }
     }
 
-    if (payload.role !== 'admin') {
+    if (!['admin', 'owner', 'manager'].includes(payload.role)) {
       return { valid: false, reason: 'invalid_role' }
     }
 

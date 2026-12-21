@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+import { recordActivity } from '@/lib/activity-log'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import {
   computeBillCategoryState,
@@ -805,6 +806,29 @@ export async function POST(request: Request) {
         },
         residentAdvanceBalance,
       }
+    }
+
+    if (payment) {
+      const act =
+        action === 'reverse'
+          ? 'payment_reversed'
+          : action === 'record_advance'
+            ? 'advance_recorded'
+            : 'payment_collected'
+      const summary =
+        action === 'reverse'
+          ? `Reversed payment of ৳${payment.amountReceived} for ${payment.residentName} (Room ${payment.roomNumber})`
+          : action === 'record_advance'
+            ? `Recorded ৳${payment.amountReceived} advance for ${payment.residentName} (Room ${payment.roomNumber}) via ${payment.paymentMethod}`
+            : `Collected ৳${payment.amountReceived} from ${payment.residentName} (Room ${payment.roomNumber}) via ${payment.paymentMethod}`
+      await recordActivity(request, {
+        action: act,
+        category: 'payment',
+        summary,
+        roomNumber: payment.roomNumber ?? null,
+        amount: payment.amountReceived ?? null,
+        billingMonth: payment.billingMonth ?? '',
+      })
     }
 
     return NextResponse.json(

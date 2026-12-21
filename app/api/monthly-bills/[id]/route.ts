@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+import { recordActivity } from '@/lib/activity-log'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import {
   computeBillCategoryState,
@@ -478,6 +479,21 @@ export async function PATCH(
     }
 
     const updatedBill = await MonthlyBill.findById(id).lean()
+    if (updatedBill) {
+      const act = action === 'apply_advance' ? 'advance_applied' : `bill_${String(action || 'updated')}`
+      const summary =
+        action === 'apply_advance'
+          ? `Applied advance credit to ${updatedBill.residentName} (Room ${updatedBill.roomNumber}) for ${updatedBill.billingMonth}`
+          : `Updated bill (${String(action || 'edit')}) for ${updatedBill.residentName} (Room ${updatedBill.roomNumber}) — ${updatedBill.billingMonth}`
+      await recordActivity(request, {
+        action: act,
+        category: action === 'apply_advance' ? 'payment' : 'bill',
+        summary,
+        roomNumber: updatedBill.roomNumber ?? null,
+        amount: body.amount ? Number(body.amount) : null,
+        billingMonth: updatedBill.billingMonth ?? '',
+      })
+    }
     const [resident, payments] = await Promise.all([
       updatedBill ? Resident.findById(updatedBill.residentId).lean() : null,
       updatedBill ? Payment.find({ billId: updatedBill._id }).sort({ createdAt: -1 }).lean() : [],

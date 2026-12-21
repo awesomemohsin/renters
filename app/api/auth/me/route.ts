@@ -19,7 +19,9 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     authenticated: true,
-    role: verification.payload?.role,
+    role: verification.payload?.role || 'owner',
+    username: verification.payload?.username || 'owner',
+    displayName: verification.payload?.displayName || 'Owner',
     expiresAt: verification.payload ? new Date(verification.payload.exp).toISOString() : null,
   })
 }

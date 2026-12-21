@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+import { recordActivity } from '@/lib/activity-log'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import { computeBillCategoryState } from '@/lib/monthly-billing'
 import { getResidentWiFiDetails } from '@/lib/wifi'
@@ -241,6 +242,18 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
 
     const updatedResident = await Resident.findById(id).populate('roomId').lean()
+    if (updatedResident) {
+      const rmNum = (updatedResident.roomId as { roomNumber?: number } | null)?.roomNumber ?? null
+      await recordActivity(request, {
+        action: body.action === 'vacate' ? 'resident_vacated' : 'resident_updated',
+        category: 'resident',
+        summary:
+          body.action === 'vacate'
+            ? `Vacated resident ${updatedResident.fullName}${rmNum ? ` from Room ${rmNum}` : ''}`
+            : `Updated profile for ${updatedResident.fullName}${rmNum ? ` (Room ${rmNum})` : ''}`,
+        roomNumber: rmNum,
+      })
+    }
     return NextResponse.json({ resident: updatedResident })
   } catch {
     return NextResponse.json({ error: 'Unable to update resident.' }, { status: 500 })

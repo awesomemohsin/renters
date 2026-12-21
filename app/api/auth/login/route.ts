@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { recordActivity } from '@/lib/activity-log'
 import {
   checkLoginRateLimit,
   createSessionToken,
@@ -8,7 +9,10 @@ import {
   resetLoginRateLimit,
   SESSION_COOKIE_NAME,
   verifyAdminPassword,
+  verifyPasswordScrypt,
 } from '@/lib/auth'
+import { connectToDatabase } from '@/lib/mongodb'
+import { User } from '@/models/user'
 
 export async function POST(request: Request) {
   try {
@@ -30,6 +34,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json().catch(() => ({}))
+    const rawUsername = typeof body.username === 'string' ? body.username.trim().toLowerCase() : ''
     const password = typeof body.password === 'string' ? body.password : ''
 
     if (!password) {
@@ -39,9 +44,59 @@ export async function POST(request: Request) {
       )
     }
 
-    const isValid = await verifyAdminPassword(password)
+    await connectToDatabase()
 
-    if (!isValid) {
+    let authenticatedActor: {
+      role: 'owner' | 'manager' | 'admin'
+      userId?: string
+      username: string
+      displayName: string
+    } | null = null
+
+    if (rawUsername) {
+      const dbUser = await User.findOne({ username: rawUsername })
+      if (dbUser) {
+        if (dbUser.status !== 'active') {
+          return NextResponse.json(
+            { error: 'This account has been disabled. Contact the building owner.' },
+            { status: 403 },
+          )
+        }
+        const ok = await verifyPasswordScrypt(password, dbUser.passwordHash)
+        if (ok) {
+          dbUser.lastLoginAt = new Date()
+          await dbUser.save()
+          authenticatedActor = {
+            role: dbUser.role === 'owner' ? 'owner' : 'manager',
+            userId: String(dbUser._id),
+            username: dbUser.username,
+            displayName: dbUser.displayName,
+          }
+        }
+      } else if (rawUsername === 'owner' || rawUsername === 'admin') {
+        // Master env password fallback for 'owner' / 'admin'
+        const ok = await verifyAdminPassword(password)
+        if (ok) {
+          authenticatedActor = {
+            role: 'owner',
+            username: rawUsername,
+            displayName: 'Owner',
+          }
+        }
+      }
+    } else {
+      // Blank username: allow master env owner password
+      const ok = await verifyAdminPassword(password)
+      if (ok) {
+        authenticatedActor = {
+          role: 'owner',
+          username: 'owner',
+          displayName: 'Owner',
+        }
+      }
+    }
+
+    if (!authenticatedActor) {
       const failStatus = await recordFailedLogin(ip)
       if (failStatus.locked) {
         return NextResponse.json(
@@ -58,18 +113,30 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json(
-        { error: 'Invalid administrator password.' },
+        { error: 'Invalid username or password.' },
         { status: 401 },
       )
     }
 
     // Success: reset rate limit attempts for this IP
     await resetLoginRateLimit(ip)
-    const token = await createSessionToken({ role: 'admin' })
+    const token = await createSessionToken(authenticatedActor)
+
+    await recordActivity(request, {
+      actor: authenticatedActor,
+      action: 'login',
+      category: 'auth',
+      summary: `${authenticatedActor.displayName} (@${authenticatedActor.username}) signed in`,
+    })
 
     const response = NextResponse.json({
       success: true,
       message: 'Authentication successful.',
+      user: {
+        username: authenticatedActor.username,
+        displayName: authenticatedActor.displayName,
+        role: authenticatedActor.role,
+      },
     })
 
     const isProduction = process.env.NODE_ENV === 'production'
@@ -87,7 +154,6 @@ export async function POST(request: Request) {
     return response
   } catch (error) {
     console.error('Login route error:', error)
-    // Fail-closed: Return 503 when database or auth backend is unreachable
     return NextResponse.json(
       { error: 'Authentication service temporarily unavailable. Please try again later.' },
       { status: 503 },

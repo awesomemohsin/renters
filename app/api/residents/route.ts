@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+import { recordActivity } from '@/lib/activity-log'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import { computeBillCategoryState, fromPaisa, toPaisa } from '@/lib/monthly-billing'
 import { escapeRegex } from '@/lib/utils'
@@ -245,6 +246,14 @@ export async function POST(request: Request) {
     }
 
     const populatedResident = await Resident.findById(createdResidentId).populate('roomId').lean()
+    const assignedRoomNum = (populatedResident?.roomId as { roomNumber?: number } | null)?.roomNumber ?? null
+    await recordActivity(request, {
+      action: 'resident_added',
+      category: 'resident',
+      summary: `Added resident ${fullName}${nickname ? ` (${nickname})` : ''}${assignedRoomNum ? ` to Room ${assignedRoomNum}` : ''} — Rent ৳${monthlyRent}`,
+      roomNumber: assignedRoomNum,
+      amount: monthlyRent,
+    })
     return NextResponse.json({ resident: populatedResident }, { status: 201 })
   } catch {
     return NextResponse.json({ error: 'Unable to create resident.' }, { status: 500 })
