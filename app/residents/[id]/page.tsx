@@ -25,6 +25,7 @@ import { WIFI_DEVICE_TYPES, type WiFiDeviceType } from '@/lib/wifi-types'
 type Resident = {
   _id: string
   fullName: string
+  nickname?: string
   spouseName?: string
   fatherName?: string
   motherName?: string
@@ -37,6 +38,7 @@ type Resident = {
   occupation?: string
   emergencyContact?: string
   monthlyRent: number
+  rentPaymentType?: 'running' | 'postpaid'
   wifiCharge?: number
   advanceBalance?: number
   securityDeposit?: number | null
@@ -114,6 +116,7 @@ type WiFiDetails = {
 
 type EditForm = {
   fullName: string
+  nickname: string
   spouseName: string
   fatherName: string
   motherName: string
@@ -127,12 +130,14 @@ type EditForm = {
   emergencyContact: string
   moveInDate: string
   monthlyRent: string
+  rentPaymentType: 'running' | 'postpaid'
   wifiCharge: string
   securityDeposit: string
 }
 
 const editFields: [keyof EditForm, string][] = [
   ['fullName', 'Full name *'],
+  ['nickname', 'Nickname'],
   ['spouseName', 'Spouse name'],
   ['fatherName', "Father's name"],
   ['motherName', "Mother's name"],
@@ -167,6 +172,7 @@ function getDeviceIcon(type: WiFiDeviceType) {
 function toEditForm(resident: Resident): EditForm {
   return {
     fullName: resident.fullName ?? '',
+    nickname: resident.nickname ?? '',
     spouseName: resident.spouseName ?? '',
     fatherName: resident.fatherName ?? '',
     motherName: resident.motherName ?? '',
@@ -180,6 +186,7 @@ function toEditForm(resident: Resident): EditForm {
     emergencyContact: resident.emergencyContact ?? '',
     moveInDate: resident.moveInDate ?? '',
     monthlyRent: String(resident.monthlyRent ?? ''),
+    rentPaymentType: resident.rentPaymentType === 'postpaid' ? 'postpaid' : 'running',
     wifiCharge: String(resident.wifiCharge ?? 0),
     securityDeposit: resident.securityDeposit != null ? String(resident.securityDeposit) : '',
   }
@@ -525,6 +532,13 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
   }
 
   const fields: [string, string | undefined][] = [
+    ['Nickname', resident.nickname],
+    [
+      'Rent payment cycle',
+      resident.rentPaymentType === 'postpaid'
+        ? 'After 1 Month Stay (মাস শেষে)'
+        : 'Running Month (চলতি মাস)',
+    ],
     ['Spouse name', resident.spouseName],
     ["Father's name", resident.fatherName],
     ["Mother's name", resident.motherName],
@@ -555,7 +569,14 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
             </div>
             <div>
               <p className="text-[11px] sm:text-xs text-slate-500">Resident profile</p>
-              <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">{resident.fullName}</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">{resident.fullName}</h1>
+                {resident.nickname && (
+                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+                    {resident.nickname}
+                  </span>
+                )}
+              </div>
               <p className="mt-0.5 text-xs text-slate-500">
                 {resident.status === 'active' ? 'Active resident' : 'Historical resident record'}
               </p>
@@ -1365,6 +1386,17 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                     onChange={(e) => updateField('monthlyRent', e.target.value)}
                     className="h-10 rounded-md border border-slate-200 px-3 font-normal"
                   />
+                </label>
+                <label className="flex flex-col gap-2 text-sm font-medium">
+                  Rent payment cycle
+                  <select
+                    value={editForm.rentPaymentType}
+                    onChange={(e) => updateField('rentPaymentType', e.target.value)}
+                    className="h-10 rounded-md border border-slate-200 bg-white px-3 font-normal"
+                  >
+                    <option value="running">Running Month (চলতি মাস)</option>
+                    <option value="postpaid">After 1 Month Stay (মাস শেষে)</option>
+                  </select>
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-medium">
                   Monthly WiFi charge

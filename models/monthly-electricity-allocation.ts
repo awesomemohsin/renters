@@ -46,7 +46,15 @@ const monthlyElectricityAllocationSchema = new Schema(
     mainMeterBillAmount: { type: Number, required: true, min: 0 },
     mainMeterShare: { type: Number, required: true, min: 0 },
     additionalChargeRate: { type: Number, required: true, min: 0, default: 1 },
-    additionalCharge: { type: Number, required: true, min: 0 },
+    adjustmentType: {
+      type: String,
+      enum: ['per_unit', 'none', 'fixed', 'round_10', 'custom_final'],
+      default: 'per_unit',
+      required: true,
+    },
+    adjustmentValue: { type: Number, default: 0 },
+    roundToTen: { type: Boolean, default: false },
+    additionalCharge: { type: Number, required: true },
     finalElectricityAmount: { type: Number, required: true, min: 0 },
     calculatedAt: { type: Date, required: true, default: Date.now },
     status: {
@@ -77,7 +85,7 @@ const cycleAuditSchema = new Schema(
   {
     action: {
       type: String,
-      enum: ['finalized', 'reopened_for_correction', 'rate_updated'],
+      enum: ['finalized', 'reopened_for_correction', 'rate_updated', 'room_adjustments_updated'],
       required: true,
     },
     timestamp: { type: Date, required: true, default: Date.now },

@@ -280,232 +280,214 @@ export function ReportsPage() {
   }
 
   return (
-    <div className="space-y-5 sm:space-y-6 print:m-0 print:p-0">
-      {/* Top Header & Global Actions */}
-      <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <BarChart3 className="size-5 sm:size-6 text-primary shrink-0" />
-            Financial Reports & Analytics
+    <div className="space-y-3 sm:space-y-5 print:m-0 print:p-0">
+      {/* Top Header & Global Actions in 1 Row on Mobile */}
+      <div className="flex items-center justify-between gap-2 border-b pb-2.5 sm:pb-4">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-foreground flex items-center gap-1.5 sm:gap-2 truncate">
+            <BarChart3 className="size-4 sm:size-6 text-primary shrink-0" />
+            <span className="truncate">Financial Reports</span>
           </h1>
-          <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
+          <p className="hidden sm:block mt-0.5 text-xs sm:text-sm text-muted-foreground">
             Complete financial visibility across rent, electricity, WiFi, collections, and dues.
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center shrink-0 print:hidden">
+        <div className="flex items-center gap-1.5 shrink-0 print:hidden">
           <Button
             variant="outline"
             size="sm"
             onClick={fetchReports}
             disabled={loading}
-            className="flex items-center justify-center gap-1.5 text-xs sm:text-sm"
+            className="h-7.5 sm:h-9 px-2 sm:px-3 text-[11px] sm:text-sm"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            <span className="hidden sm:inline">Refresh</span>
           </Button>
           <Button
             variant="outline"
             size="sm"
             onClick={handlePrint}
-            className="flex items-center justify-center gap-1.5 text-xs sm:text-sm"
+            className="h-7.5 sm:h-9 px-2 sm:px-3 text-[11px] sm:text-sm"
           >
             <Printer className="h-3.5 w-3.5" />
-            Print Report
+            <span className="hidden sm:inline">Print</span>
           </Button>
         </div>
       </div>
 
-      {/* Global Filter Bar */}
-      <div className="bg-card border rounded-2xl p-3 sm:p-4 shadow-xs space-y-2.5 print:hidden">
-        <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-          <Filter className="size-3" />
-          Filter Records
-        </div>
-
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+      {/* Compact Global Filter Bar */}
+      <div className="bg-card border rounded-xl sm:rounded-2xl p-2 sm:p-3.5 shadow-2xs print:hidden">
+        <div className="grid grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-3">
           {/* Month Filter */}
-          <div>
-            <label className="block text-[11px] sm:text-xs font-medium text-muted-foreground mb-1">
-              Billing Month
-            </label>
-            <select
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="w-full h-9 bg-background border border-input rounded-xl px-2.5 sm:px-3 text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              <option value="all">All Months</option>
-              {data?.availableMonths?.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            aria-label="Billing Month"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="w-full h-8 sm:h-9 bg-background border border-input rounded-lg sm:rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+          >
+            <option value="all">All Months</option>
+            {data?.availableMonths?.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
 
           {/* Floor Filter */}
-          <div>
-            <label className="block text-[11px] sm:text-xs font-medium text-muted-foreground mb-1">Floor</label>
-            <select
-              value={selectedFloor}
-              onChange={(e) => setSelectedFloor(e.target.value)}
-              className="w-full h-9 bg-background border border-input rounded-xl px-2.5 sm:px-3 text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              <option value="all">All Floors (1 - 5)</option>
-              {[1, 2, 3, 4, 5].map((fl) => (
-                <option key={fl} value={String(fl)}>
-                  Floor {fl}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            aria-label="Floor"
+            value={selectedFloor}
+            onChange={(e) => setSelectedFloor(e.target.value)}
+            className="w-full h-8 sm:h-9 bg-background border border-input rounded-lg sm:rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+          >
+            <option value="all">All Floors</option>
+            {[1, 2, 3, 4, 5].map((fl) => (
+              <option key={fl} value={String(fl)}>
+                Floor {fl}
+              </option>
+            ))}
+          </select>
 
           {/* Room Filter */}
-          <div>
-            <label className="block text-[11px] sm:text-xs font-medium text-muted-foreground mb-1">Room</label>
-            <select
-              value={selectedRoom}
-              onChange={(e) => setSelectedRoom(e.target.value)}
-              className="w-full h-9 bg-background border border-input rounded-xl px-2.5 sm:px-3 text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              <option value="all">All 26 Rooms</option>
-              {Array.from({ length: 26 }, (_, i) => i + 1).map((rn) => (
-                <option key={rn} value={String(rn)}>
-                  {formatRoomNumber(rn)}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            aria-label="Room"
+            value={selectedRoom}
+            onChange={(e) => setSelectedRoom(e.target.value)}
+            className="w-full h-8 sm:h-9 bg-background border border-input rounded-lg sm:rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+          >
+            <option value="all">All Rooms</option>
+            {Array.from({ length: 26 }, (_, i) => i + 1).map((rn) => (
+              <option key={rn} value={String(rn)}>
+                {formatRoomNumber(rn)}
+              </option>
+            ))}
+          </select>
 
           {/* Search Query */}
-          <div>
-            <label className="block text-[11px] sm:text-xs font-medium text-muted-foreground mb-1">
-              Search Resident / Phone
-            </label>
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder="Name, room, phone..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-9 bg-background border border-input rounded-xl pl-8 pr-2.5 sm:pr-3 text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
-              />
-            </div>
+          <div className="relative col-span-3 lg:col-span-1">
+            <Search className="absolute left-2.5 top-2 sm:top-2.5 size-3.5 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Search name, room, phone..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-8 sm:h-9 bg-background border border-input rounded-lg sm:rounded-xl pl-7 sm:pl-8 pr-2.5 text-[11px] sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+            />
           </div>
         </div>
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs sm:text-sm flex items-center gap-2">
+        <div className="p-2.5 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           {error}
         </div>
       )}
 
-      {/* PART B: 8 CORE KPI SUMMARY CARDS */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
+      {/* PART B: 8 CORE KPI SUMMARY CARDS (2-per-row compact horizontal on mobile — zero clipping!) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3.5">
         {/* 1. Monthly Rent Collection */}
-        <div className="bg-card border rounded-2xl p-3 sm:p-4 shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-1 sm:mb-2">
-            <span className="text-[11px] sm:text-xs font-medium">Rent Collection</span>
-            <DollarSign className="size-3.5 sm:size-4 text-emerald-500" />
+        <div className="flex items-center justify-between sm:block border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-emerald-800/80 sm:mb-2">
+            <span className="text-xs font-semibold">Rent</span>
+            <DollarSign className="hidden sm:block size-4 text-emerald-600 shrink-0" />
           </div>
-          <div className="text-base sm:text-xl font-bold text-foreground">
+          <div className="text-sm sm:text-xl font-extrabold text-slate-900">
             {formatCurrency(data?.summary.monthlyRentCollection ?? 0)}
           </div>
-          <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-1">Paid on rent</div>
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">Paid on rent</div>
         </div>
 
         {/* 2. Monthly Electricity Collection */}
-        <div className="bg-card border rounded-2xl p-3 sm:p-4 shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-1 sm:mb-2">
-            <span className="text-[11px] sm:text-xs font-medium">Electricity</span>
-            <Zap className="size-3.5 sm:size-4 text-amber-500" />
+        <div className="flex items-center justify-between sm:block border border-amber-200/80 bg-gradient-to-br from-white to-amber-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-amber-800/80 sm:mb-2">
+            <span className="text-xs font-semibold">Electricity</span>
+            <Zap className="hidden sm:block size-4 text-amber-500 shrink-0" />
           </div>
-          <div className="text-base sm:text-xl font-bold text-foreground">
+          <div className="text-sm sm:text-xl font-extrabold text-slate-900">
             {formatCurrency(data?.summary.monthlyElectricityCollection ?? 0)}
           </div>
-          <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-1">Meter & surcharge</div>
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">Meter & surcharge</div>
         </div>
 
         {/* 3. Monthly WiFi Collection */}
-        <div className="bg-card border rounded-2xl p-3 sm:p-4 shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-1 sm:mb-2">
-            <span className="text-[11px] sm:text-xs font-medium">WiFi Collection</span>
-            <Wifi className="size-3.5 sm:size-4 text-sky-500" />
+        <div className="flex items-center justify-between sm:block border border-sky-200/80 bg-gradient-to-br from-white to-sky-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-sky-800/80 sm:mb-2">
+            <span className="text-xs font-semibold">WiFi</span>
+            <Wifi className="hidden sm:block size-4 text-sky-500 shrink-0" />
           </div>
-          <div className="text-base sm:text-xl font-bold text-foreground">
+          <div className="text-sm sm:text-xl font-extrabold text-slate-900">
             {formatCurrency(data?.summary.monthlyWifiCollection ?? 0)}
           </div>
-          <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-1">Paid on WiFi</div>
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">Paid on WiFi</div>
         </div>
 
         {/* 4. Total Amount Billed */}
-        <div className="bg-card border rounded-2xl p-3 sm:p-4 shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-1 sm:mb-2">
-            <span className="text-[11px] sm:text-xs font-medium">Total Billed</span>
-            <Layers className="size-3.5 sm:size-4 text-primary" />
+        <div className="flex items-center justify-between sm:block border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-indigo-800/80 sm:mb-2">
+            <span className="text-xs font-semibold">Billed</span>
+            <Layers className="hidden sm:block size-4 text-indigo-600 shrink-0" />
           </div>
-          <div className="text-base sm:text-xl font-bold text-foreground">
+          <div className="text-sm sm:text-xl font-extrabold text-slate-900">
             {formatCurrency(data?.summary.totalAmountBilled ?? 0)}
           </div>
-          <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-1">
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">
             {data?.summary.totalBillsCount ?? 0} invoices
           </div>
         </div>
 
         {/* 5. Total Amount Collected */}
-        <div className="bg-card border rounded-2xl p-3 sm:p-4 shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-1 sm:mb-2">
-            <span className="text-[11px] sm:text-xs font-medium">Total Collected</span>
-            <CheckCircle2 className="size-3.5 sm:size-4 text-emerald-500" />
+        <div className="flex items-center justify-between sm:block border border-teal-200/80 bg-gradient-to-br from-white to-teal-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-teal-800/80 sm:mb-2">
+            <span className="text-xs font-semibold">Collected</span>
+            <CheckCircle2 className="hidden sm:block size-4 text-teal-600 shrink-0" />
           </div>
-          <div className="text-base sm:text-xl font-bold text-emerald-600">
+          <div className="text-sm sm:text-xl font-extrabold text-teal-700">
             {formatCurrency(data?.summary.totalAmountCollected ?? 0)}
           </div>
-          <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-1">
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">
             {data?.summary.paidBillsCount ?? 0} paid bills
           </div>
         </div>
 
         {/* 6. Total Outstanding Due */}
-        <div className="bg-card border rounded-2xl p-3 sm:p-4 shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-1 sm:mb-2">
-            <span className="text-[11px] sm:text-xs font-medium">Total Outstanding</span>
-            <AlertTriangle className="size-3.5 sm:size-4 text-rose-500" />
+        <div className="flex items-center justify-between sm:block border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-rose-800/80 sm:mb-2">
+            <span className="text-xs font-semibold">Due</span>
+            <AlertTriangle className="hidden sm:block size-4 text-rose-500 shrink-0" />
           </div>
-          <div className="text-base sm:text-xl font-bold text-rose-600">
+          <div className="text-sm sm:text-xl font-extrabold text-rose-600">
             {formatCurrency(data?.summary.totalOutstandingDue ?? 0)}
           </div>
-          <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-1">
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">
             {data?.summary.unpaidBillsCount ?? 0} unpaid / {data?.summary.partiallyPaidBillsCount ?? 0} partial
           </div>
         </div>
 
         {/* 7. Previous Month Outstanding */}
-        <div className="bg-card border rounded-2xl p-3 sm:p-4 shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-1 sm:mb-2">
-            <span className="text-[11px] sm:text-xs font-medium">Carried Dues</span>
-            <Clock className="size-3.5 sm:size-4 text-orange-500" />
+        <div className="flex items-center justify-between sm:block border border-orange-200/80 bg-gradient-to-br from-white to-orange-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-orange-800/80 sm:mb-2">
+            <span className="text-xs font-semibold">Carried</span>
+            <Clock className="hidden sm:block size-4 text-orange-500 shrink-0" />
           </div>
-          <div className="text-base sm:text-xl font-bold text-orange-600">
+          <div className="text-sm sm:text-xl font-extrabold text-orange-600">
             {formatCurrency(data?.summary.previousMonthOutstanding ?? 0)}
           </div>
-          <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-1">From prior months</div>
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">From prior months</div>
         </div>
 
         {/* 8. Current Collection Rate */}
-        <div className="bg-card border rounded-2xl p-3 sm:p-4 shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-1 sm:mb-2">
-            <span className="text-[11px] sm:text-xs font-medium">Collection Rate</span>
-            <TrendingUp className="size-3.5 sm:size-4 text-blue-500" />
+        <div className="flex items-center justify-between sm:block border border-violet-200/80 bg-gradient-to-br from-white to-violet-50/60 rounded-2xl px-3 py-2 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-violet-800/80 sm:mb-2">
+            <span className="text-xs font-semibold">Rate</span>
+            <TrendingUp className="hidden sm:block size-4 text-violet-600 shrink-0" />
           </div>
-          <div className="text-base sm:text-xl font-bold text-foreground">
+          <div className="text-sm sm:text-xl font-extrabold text-violet-700">
             {data?.summary.collectionRate ?? 0}%
           </div>
-          <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-1">
-            {data?.summary.collectionRate ?? 0 >= 80 ? 'Good pacing' : 'Action needed'}
+          <div className="hidden sm:block text-xs text-slate-500 mt-1">
+            {(data?.summary.collectionRate ?? 0) >= 80 ? 'Good pacing' : 'Action needed'}
           </div>
         </div>
       </div>

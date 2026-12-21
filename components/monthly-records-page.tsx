@@ -480,30 +480,30 @@ export function MonthlyRecordsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-7xl px-3.5 py-5 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-      {/* Header & Month Selector */}
-      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+    <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
+      {/* Compact Header & Month Selector */}
+      <div className="flex flex-col justify-between gap-2 sm:gap-4 lg:flex-row lg:items-end">
         <div>
-          <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
+          <div className="hidden sm:inline-flex mb-2 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
             <CalendarDays aria-hidden="true" className="size-3 text-slate-700" />
             Monthly billing & due management
           </div>
-          <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
+          <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
             {formatMonthLabel(selectedMonth)} Billing
           </h2>
-          <p className="mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
+          <p className="hidden sm:block mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
             Generate monthly bills from rent, finalized electricity shares, and WiFi charges. Collect partial or full
             payments with manual category allocation and automatic carry-forward of unpaid dues.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 w-full lg:w-auto">
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs">
+        <div className="flex items-center gap-1.5 sm:gap-3 w-full lg:w-auto">
+          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-xs flex-1 sm:flex-initial min-w-0">
             <select
               aria-label="Select billing month"
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              className="h-8 rounded-lg bg-transparent px-2 text-xs sm:text-sm font-medium text-slate-800 outline-none"
+              className="h-7 sm:h-8 flex-1 sm:flex-initial rounded-lg bg-transparent px-1.5 sm:px-2 text-[11px] sm:text-sm font-medium text-slate-800 outline-none min-w-0"
             >
               {monthOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -518,43 +518,43 @@ export function MonthlyRecordsPage() {
               onChange={(e) => {
                 if (e.target.value) setSelectedMonth(e.target.value)
               }}
-              className="h-8 rounded-lg border border-slate-200 px-2 text-xs text-slate-600"
+              className="hidden sm:block h-8 rounded-lg border border-slate-200 px-2 text-xs text-slate-600"
             />
           </div>
 
           <Button
-            className="w-full sm:w-auto text-xs sm:text-sm h-9"
+            size="sm"
+            className="shrink-0 text-[11px] sm:text-sm h-8 sm:h-9 px-2.5 sm:px-4"
             onClick={() => {
               setGenerateError('')
               setGenerateOpen(true)
             }}
           >
             <FileSpreadsheet data-icon="inline-start" className="size-3.5" />
-            Generate Monthly Bills
+            Generate
           </Button>
         </div>
       </div>
 
       {/* Electricity cycle status banner */}
       {workspace && !workspace.generationPreview.isElectricityFinalized && (
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-900">
-          <div className="flex items-center gap-2.5">
-            <AlertTriangle className="size-4 shrink-0 text-amber-600" />
-            <span>
-              <strong>Electricity for {formatMonthLabel(selectedMonth)} is not finalized yet.</strong> Finalize main
-              meter bills on the Utilities page before generating final monthly bills, or review the preview carefully.
+        <div className="mt-2.5 sm:mt-5 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] sm:text-xs text-amber-900">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
+            <span className="truncate sm:whitespace-normal">
+              <strong>Electricity not finalized</strong> for {formatMonthLabel(selectedMonth)}.
             </span>
           </div>
-          <Link href="/utilities" className="font-semibold underline hover:text-amber-950">
-            Open Utilities →
+          <Link href="/utilities" className="font-semibold underline hover:text-amber-950 shrink-0">
+            Utilities →
           </Link>
         </div>
       )}
 
       {notice && (
-        <div className="mt-5 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="size-4" /> {notice}
+        <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2 className="size-3.5" /> {notice}
           </span>
           <button type="button" onClick={() => setNotice('')} className="text-emerald-700 hover:text-emerald-950">
             Dismiss
@@ -563,131 +563,128 @@ export function MonthlyRecordsPage() {
       )}
 
       {error && (
-        <div className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+        <div className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
           {error}
         </div>
       )}
 
-      {/* 7 Summary Cards */}
-      <section aria-label="Monthly billing summary" className="mt-5 sm:mt-7 grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-        <article className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Monthly Bills</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-slate-950">{summary.totalMonthlyBills}</p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400">For {selectedMonth}</p>
-        </article>
+      {/* Compact Colorful Summary Strip (2x2 on Mobile so Zero Text Clips + 3 Status Pills) */}
+      <section aria-label="Monthly billing summary" className="mt-2.5 sm:mt-6 space-y-2 sm:space-y-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3.5">
+          <article className="flex items-center justify-between sm:block rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/60 px-3 py-2 sm:p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-indigo-800/80">Monthly Bills</p>
+            <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">{summary.totalMonthlyBills}</p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">For {selectedMonth}</p>
+          </article>
 
-        <article className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Total Payable</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-slate-950">
-            {formatCurrency(summary.totalPayable)}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400">Includes prior dues</p>
-        </article>
+          <article className="flex items-center justify-between sm:block rounded-2xl border border-violet-200/80 bg-gradient-to-br from-white to-violet-50/60 px-3 py-2 sm:p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-violet-800/80">Payable</p>
+            <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">
+              {formatCurrency(summary.totalPayable)}
+            </p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">Includes prior dues</p>
+          </article>
 
-        <article className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Total Collected</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-emerald-700">
-            {formatCurrency(summary.totalCollected)}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400">Payments & credits</p>
-        </article>
+          <article className="flex items-center justify-between sm:block rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 px-3 py-2 sm:p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-emerald-800/80">Collected</p>
+            <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-emerald-700">
+              {formatCurrency(summary.totalCollected)}
+            </p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">Payments & credits</p>
+          </article>
 
-        <article className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Total Due</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-rose-600">
-            {formatCurrency(summary.totalOutstanding)}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400">Remaining unpaid</p>
-        </article>
+          <article className="flex items-center justify-between sm:block rounded-2xl border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/60 px-3 py-2 sm:p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-rose-800/80">Due</p>
+            <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-rose-600">
+              {formatCurrency(summary.totalOutstanding)}
+            </p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400">Remaining unpaid</p>
+          </article>
+        </div>
 
-        <article className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs font-medium text-emerald-800">Fully Paid</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-emerald-700">{summary.fullyPaidResidents}</p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-emerald-600">Status: Paid</p>
-        </article>
+        <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+          <article className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 sm:p-3.5">
+            <p className="text-xs font-semibold text-emerald-800">Paid</p>
+            <p className="text-sm sm:text-xl font-extrabold text-emerald-700">{summary.fullyPaidResidents}</p>
+          </article>
 
-        <article className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs font-medium text-amber-900">Partially Paid</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-amber-700">{summary.partiallyPaidResidents}</p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-amber-700">Status: Partial</p>
-        </article>
+          <article className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 sm:p-3.5">
+            <p className="text-xs font-semibold text-amber-900">Partial</p>
+            <p className="text-sm sm:text-xl font-extrabold text-amber-700">{summary.partiallyPaidResidents}</p>
+          </article>
 
-        <article className="rounded-2xl border border-rose-200/80 bg-rose-50/40 p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs font-medium text-rose-800">Unpaid</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-rose-700">{summary.unpaidResidents}</p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-rose-600">Status: Unpaid</p>
-        </article>
+          <article className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50/80 px-2.5 py-1.5 sm:p-3.5">
+            <p className="text-xs font-semibold text-rose-800">Unpaid</p>
+            <p className="text-sm sm:text-xl font-extrabold text-rose-700">{summary.unpaidResidents}</p>
+          </article>
+        </div>
       </section>
 
-      {/* Search and Filters */}
-      <div className="mt-5 sm:mt-7 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-        <label className="relative flex-1">
-          <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-slate-400" />
+      {/* Search and Filters in 1 Row on Mobile */}
+      <div className="mt-2.5 sm:mt-5 flex items-center gap-1.5 sm:gap-2.5">
+        <label className="relative flex-1 min-w-0">
+          <Search aria-hidden="true" className="absolute left-2.5 top-2 sm:top-2.5 size-3.5 sm:size-4 text-slate-400" />
           <input
             aria-label="Search monthly bills"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by resident name, room number, or phone..."
-            className="h-9 sm:h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs sm:text-sm outline-none focus:border-slate-400"
+            placeholder="Search room or name..."
+            className="h-8 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-7 sm:pl-9 pr-2 text-[11px] sm:text-sm outline-none focus:border-slate-400"
           />
         </label>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center shrink-0">
-          <select
-            aria-label="Filter bills by floor"
-            value={floorFilter}
-            onChange={(e) => setFloorFilter(e.target.value)}
-            className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-xs sm:text-sm"
-          >
-            <option value="0">All floors</option>
-            {[1, 2, 3, 4, 5].map((f) => (
-              <option key={f} value={f}>
-                Floor {f}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter bills by payment status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-xs sm:text-sm"
-          >
-            <option value="all">All statuses</option>
-            <option value="paid">Paid</option>
-            <option value="partially_paid">Partially Paid</option>
-            <option value="unpaid">Unpaid</option>
-          </select>
-        </div>
+        <select
+          aria-label="Filter bills by floor"
+          value={floorFilter}
+          onChange={(e) => setFloorFilter(e.target.value)}
+          className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
+        >
+          <option value="0">Floors</option>
+          {[1, 2, 3, 4, 5].map((f) => (
+            <option key={f} value={f}>
+              F{f}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter bills by payment status"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
+        >
+          <option value="all">All</option>
+          <option value="paid">Paid</option>
+          <option value="partially_paid">Partial</option>
+          <option value="unpaid">Unpaid</option>
+        </select>
       </div>
 
-      {/* Mobile & Tablet Card View (No Side-Scrolling!) */}
-      <div className="mt-4 space-y-3 lg:hidden">
+      {/* Mobile & Tablet Compact Card View (No Side-Scrolling!) */}
+      <div className="mt-2.5 space-y-2 lg:hidden">
         {filteredBills.map((bill) => {
           return (
             <article
               key={bill._id}
-              className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs transition hover:border-slate-300"
+              className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs transition hover:border-slate-300"
             >
               {/* Card Header: Room + Resident & Status */}
-              <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-950 text-sm">
+              <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-100">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-950 text-xs">
                       Room {formatRoomNumber(bill.roomNumber)}
                     </span>
-                    <span className="text-[11px] font-medium text-slate-400">
-                      Floor {bill.floor}
-                    </span>
+                    <span className="text-[10px] font-medium text-slate-400">F{bill.floor}</span>
+                    <span className="text-slate-300">·</span>
+                    <Link
+                      href={`/residents/${bill.residentId}`}
+                      className="font-medium text-xs text-slate-800 hover:underline truncate"
+                    >
+                      {bill.residentName}
+                    </Link>
                   </div>
-                  <Link
-                    href={`/residents/${bill.residentId}`}
-                    className="font-medium text-xs text-slate-800 hover:underline mt-0.5 block"
-                  >
-                    {bill.residentName}
-                  </Link>
-                  <p className="text-[10px] text-slate-400">{bill.residentPhone}</p>
                 </div>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium shrink-0 ${getStatusBadgeClass(
+                  className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium shrink-0 ${getStatusBadgeClass(
                     bill.status,
                   )}`}
                 >
@@ -696,30 +693,24 @@ export function MonthlyRecordsPage() {
                 </span>
               </div>
 
-              {/* Bill Details Grid: 4 items (Rent, Electricity, WiFi, Prev Due) */}
-              <div className="grid grid-cols-4 gap-1.5 py-2.5 text-center border-b border-slate-100 bg-slate-50/60 rounded-xl my-2 px-1">
+              {/* Compact 4-Column Bill Breakdown */}
+              <div className="grid grid-cols-4 gap-1 py-1.5 text-center bg-slate-50/70 rounded-lg my-1.5 px-1">
                 <div>
-                  <p className="text-[10px] text-slate-400">Rent</p>
-                  <p className="text-xs font-semibold text-slate-800 mt-0.5">
-                    {formatCurrency(bill.monthlyRent)}
-                  </p>
+                  <p className="text-[9px] text-slate-400">Rent</p>
+                  <p className="text-[11px] font-semibold text-slate-800">{formatCurrency(bill.monthlyRent)}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-slate-400">Electricity</p>
-                  <p className="text-xs font-semibold text-slate-800 mt-0.5">
-                    {formatCurrency(bill.totalElectricity)}
-                  </p>
+                  <p className="text-[9px] text-slate-400">Elec</p>
+                  <p className="text-[11px] font-semibold text-slate-800">{formatCurrency(bill.totalElectricity)}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-slate-400">WiFi</p>
-                  <p className="text-xs font-semibold text-slate-800 mt-0.5">
-                    {formatCurrency(bill.wifiCharge)}
-                  </p>
+                  <p className="text-[9px] text-slate-400">WiFi</p>
+                  <p className="text-[11px] font-semibold text-slate-800">{formatCurrency(bill.wifiCharge)}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-slate-400">Prev. Due</p>
+                  <p className="text-[9px] text-slate-400">Prev</p>
                   <p
-                    className={`text-xs font-semibold mt-0.5 ${
+                    className={`text-[11px] font-semibold ${
                       bill.previousOutstanding > 0 ? 'text-amber-700' : 'text-slate-500'
                     }`}
                   >
@@ -729,26 +720,24 @@ export function MonthlyRecordsPage() {
               </div>
 
               {/* Card Footer: Total, Paid, Due & Action Buttons */}
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <div>
-                  <p className="text-xs text-slate-500">
-                    Payable: <span className="font-semibold text-slate-900">{formatCurrency(bill.totalPayable)}</span>
-                    {' · '}Paid: <span className="font-semibold text-emerald-700">{formatCurrency(bill.totalPaid)}</span>
-                  </p>
-                  <p className="text-xs font-bold text-rose-600 mt-0.5">
-                    Remaining Due: {formatCurrency(bill.remainingDue)}
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[10.5px] text-slate-500 truncate">
+                    Total: <span className="font-semibold text-slate-900">{formatCurrency(bill.totalPayable)}</span>
+                    {' · '}Due: <span className="font-bold text-rose-600">{formatCurrency(bill.remainingDue)}</span>
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   {!bill.isLocked && (
-                    <Button size="xs" onClick={() => openCollectModalForBill(bill)}>
+                    <Button size="xs" className="h-6.5 px-2 text-[11px]" onClick={() => openCollectModalForBill(bill)}>
                       <CreditCard className="size-3" /> Collect
                     </Button>
                   )}
                   <Button
                     size="xs"
                     variant="outline"
+                    className="h-6.5 px-2 text-[11px]"
                     onClick={() => {
                       setBillDetailError('')
                       setActiveBillId(bill._id)

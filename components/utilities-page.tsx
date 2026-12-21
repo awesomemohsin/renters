@@ -94,6 +94,14 @@ type SavedReading = {
   status: 'draft' | 'finalized'
 }
 
+type AdjustmentType = 'per_unit' | 'none' | 'fixed' | 'round_10' | 'custom_final'
+
+type RoomAdjustmentInput = {
+  adjustmentType: AdjustmentType
+  adjustmentValue: string
+  roundToTen: boolean
+}
+
 type SavedAllocation = {
   _id: string
   billingMonth: string
@@ -108,6 +116,9 @@ type SavedAllocation = {
   mainMeterBillAmount: number
   mainMeterShare: number
   additionalChargeRate: number
+  adjustmentType?: AdjustmentType
+  adjustmentValue?: number
+  roundToTen?: boolean
   additionalCharge: number
   finalElectricityAmount: number
   status: 'draft' | 'finalized'
@@ -297,9 +308,14 @@ export function UtilitiesPage() {
   const [reopenReason, setReopenReason] = useState('')
   const [reopening, setReopening] = useState(false)
 
+  // Per-room manual electricity adjustment inputs
+  const [roomAdjustments, setRoomAdjustments] = useState<Record<string, RoomAdjustmentInput>>({})
+  const [savingAdjustments, setSavingAdjustments] = useState(false)
+
   const syncMonthlyInputs = (workspace: MonthlyWorkspace) => {
     const today = new Date().toISOString().slice(0, 10)
     const nextReadings: Record<string, ReadingInputState> = {}
+    const nextAdj: Record<string, RoomAdjustmentInput> = {}
     for (const row of workspace.roomRows) {
       const prevVal = row.hasPriorReading
         ? String(row.autoPreviousReading ?? 0)
@@ -313,8 +329,19 @@ export function UtilitiesPage() {
         currentReading: currVal,
         readingDate: dateVal,
       }
+      if (row.allocation) {
+        nextAdj[row.roomId] = {
+          adjustmentType: row.allocation.adjustmentType ?? 'per_unit',
+          adjustmentValue:
+            row.allocation.adjustmentValue !== undefined && row.allocation.adjustmentValue !== 0
+              ? String(row.allocation.adjustmentValue)
+              : '',
+          roundToTen: Boolean(row.allocation.roundToTen),
+        }
+      }
     }
     setReadingInputs(nextReadings)
+    setRoomAdjustments(nextAdj)
 
     const nextBills: Record<string, BillInputState> = {}
     for (const mRow of workspace.mainMeterRows) {
@@ -739,6 +766,103 @@ export function UtilitiesPage() {
     setSavingRate(false)
   }
 
+  const updateRoomAdjustment = (roomId: string, patch: Partial<RoomAdjustmentInput>) => {
+    setRoomAdjustments((prev) => {
+      const current = prev[roomId] ?? {
+        adjustmentType: 'per_unit',
+        adjustmentValue: '',
+        roundToTen: false,
+      }
+      return {
+        ...prev,
+        [roomId]: { ...current, ...patch },
+      }
+    })
+  }
+
+  const applyAdjustmentPresetToAll = (preset: RoomAdjustmentInput) => {
+    if (!monthlyData) return
+    const next: Record<string, RoomAdjustmentInput> = {}
+    for (const row of monthlyData.roomRows) {
+      if (row.allocation) {
+        next[row.roomId] = { ...preset }
+      }
+    }
+    setRoomAdjustments(next)
+  }
+
+  const previewAdjustedValues = (alloc: SavedAllocation, input: RoomAdjustmentInput | undefined, defaultRate: number) => {
+    const adjType: AdjustmentType = input?.adjustmentType ?? alloc.adjustmentType ?? 'per_unit'
+    const rawVal = input?.adjustmentValue !== undefined && input.adjustmentValue !== '' ? Number(input.adjustmentValue) : 0
+    const safeVal = Number.isFinite(rawVal) ? rawVal : 0
+    const roundToTen = input?.roundToTen ?? Boolean(alloc.roundToTen)
+
+    let rawFinal = alloc.mainMeterShare
+    if (adjType === 'none') {
+      rawFinal = alloc.mainMeterShare
+    } else if (adjType === 'fixed') {
+      rawFinal = Math.max(0, Math.round((alloc.mainMeterShare + safeVal) * 100) / 100)
+    } else if (adjType === 'round_10') {
+      rawFinal = Math.ceil(alloc.mainMeterShare / 10) * 10
+    } else if (adjType === 'custom_final') {
+      rawFinal = Math.max(0, Math.round(safeVal * 100) / 100)
+    } else {
+      const effRate = safeVal > 0 ? safeVal : defaultRate
+      rawFinal = Math.round((alloc.mainMeterShare + alloc.consumption * effRate) * 100) / 100
+    }
+
+    const finalAmount =
+      roundToTen && adjType !== 'custom_final'
+        ? Math.ceil(rawFinal / 10) * 10
+        : Math.round(rawFinal * 100) / 100
+    const extraCharge = Math.round((finalAmount - alloc.mainMeterShare) * 100) / 100
+    return { extraCharge, finalAmount }
+  }
+
+  const saveRoomAdjustments = async () => {
+    if (!monthlyData) return
+    const adjustments = monthlyData.roomRows
+      .filter((r) => Boolean(r.allocation))
+      .map((r) => {
+        const inp = roomAdjustments[r.roomId]
+        return {
+          roomId: r.roomId,
+          adjustmentType: inp?.adjustmentType ?? r.allocation?.adjustmentType ?? 'per_unit',
+          adjustmentValue: inp?.adjustmentValue ? Number(inp.adjustmentValue) : 0,
+          roundToTen: Boolean(inp?.roundToTen),
+        }
+      })
+
+    if (adjustments.length === 0) return
+    setSavingAdjustments(true)
+    setMonthlyError('')
+    setMonthlyNotice('')
+
+    try {
+      const response = await fetch('/api/utilities/monthly', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'set_room_adjustments',
+          billingMonth: selectedMonth,
+          adjustments,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setMonthlyError(data.error ?? 'Unable to save room electricity adjustments.')
+      } else {
+        setMonthlyData(data)
+        syncMonthlyInputs(data)
+        setMonthlyNotice('Saved per-room electricity adjustments successfully!')
+      }
+    } catch {
+      setMonthlyError('Network error while saving room electricity adjustments.')
+    } finally {
+      setSavingAdjustments(false)
+    }
+  }
+
   const confirmFinalizeMonth = async () => {
     setFinalizing(true)
     setMonthlyError('')
@@ -824,57 +948,63 @@ export function UtilitiesPage() {
   const appliedRate = monthlyData?.cycle.additionalChargeRate ?? 1
 
   return (
-    <main className="mx-auto max-w-7xl px-3.5 py-5 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-      <section className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+    <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
+      <section className="flex flex-col justify-between gap-2 sm:gap-4 md:flex-row md:items-end">
         <div>
-          <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
+          <div className="hidden sm:inline-flex mb-2 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
             <Zap aria-hidden="true" className="size-3 text-slate-700" /> Electricity workspace
           </div>
-          <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
+          <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
             Main meters &amp; room sub-meters.
           </h2>
-          <p className="mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
+          <p className="hidden sm:block mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
             Configure building meters and room assignments, record monthly sub-meter readings, and automatically distribute main meter electricity bills.
           </p>
         </div>
 
-        <nav aria-label="Utilities sections" className="flex overflow-x-auto gap-1.5 scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] pb-1 sm:pb-0">
+        <nav aria-label="Utilities sections" className="grid grid-cols-3 sm:flex gap-1.5">
           <a
             href="#section-meter-config"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-[11px] sm:text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
           >
-            1. Meter Config
+            1. Config
           </a>
           <a
             href="#section-monthly-readings"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-[11px] sm:text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
           >
             2. Readings
           </a>
           <a
             href="#section-bills-distribution"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-[11px] sm:text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
           >
-            3. Distribution
+            3. Bills
           </a>
         </nav>
       </section>
 
-      <section aria-label="Electricity meter summary" className="mt-6 sm:mt-9 grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
-        {configCards.map((card) => {
+      <section aria-label="Electricity meter summary" className="mt-2.5 sm:mt-6 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4">
+        {configCards.map((card, idx) => {
           const Icon = card.icon
+          const tones = [
+            'border-amber-200/80 bg-gradient-to-br from-white to-amber-50/60 text-amber-700',
+            'border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/60 text-indigo-700',
+            'border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 text-emerald-700',
+            'border-sky-200/80 bg-gradient-to-br from-white to-sky-50/60 text-sky-700',
+          ]
           return (
             <article
               key={card.label}
-              className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+              className={`flex items-center justify-between sm:block rounded-2xl border px-3 py-2 sm:p-4 shadow-2xs ${tones[idx % tones.length]}`}
             >
-              <div className="flex size-8 sm:size-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-                <Icon aria-hidden="true" className="size-4 sm:size-5" />
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold leading-snug">{card.label}</p>
+                <Icon aria-hidden="true" className="hidden sm:block size-4 shrink-0" />
               </div>
-              <p className="mt-4 sm:mt-7 text-xs sm:text-sm text-slate-500">{card.label}</p>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <p className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900">{card.value}</p>
-                <p className="text-[10px] sm:text-xs text-slate-400 truncate">{card.detail}</p>
+              <div className="sm:mt-1.5 flex items-baseline gap-1.5 shrink-0">
+                <p className="text-base sm:text-2xl font-extrabold tracking-tight text-slate-900">{card.value}</p>
+                <p className="hidden sm:block text-xs text-slate-500">{card.detail}</p>
               </div>
             </article>
           )
@@ -1776,49 +1906,240 @@ export function UtilitiesPage() {
             </section>
           )}
 
-          {/* Room-Wise Electricity Breakdown Table (Requirement 6 & 9) */}
+          {/* Room-Wise Electricity Breakdown with Manual Per-Room Adjustment */}
           <section aria-labelledby="room-breakdown-heading" className="mt-8">
-            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
               <div>
-                <h5 id="room-breakdown-heading" className="text-base font-semibold text-slate-900">
+                <h5 id="room-breakdown-heading" className="text-base font-bold text-slate-900">
                   Room-Wise Electricity Breakdown ({formatBillingMonth(selectedMonth)})
                 </h5>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Formula: Room Main Meter Share = (Main Meter Bill × Room Consumption) ÷ Main Meter Total Consumption. Final Amount = Main Meter Share + (Consumption × ৳{appliedRate}).
+                  Adjust every room individually: Per Unit (৳{appliedRate}/u), No Adjustment (৳0), Fixed (+৳10/+৳20), Round to ৳10, or Custom Final amount.
                 </p>
               </div>
+
+              {!isFinalized && monthlyData && monthlyData.allocations.length > 0 && (
+                <Button
+                  size="sm"
+                  onClick={saveRoomAdjustments}
+                  disabled={savingAdjustments}
+                  className="bg-gradient-to-r from-indigo-600 to-violet-600 text-white hover:from-indigo-700 hover:to-violet-700 shadow-sm shrink-0"
+                >
+                  {savingAdjustments ? 'Saving...' : 'Save Room Adjustments'}
+                </Button>
+              )}
             </div>
 
-            <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            {/* 1-Click Quick Presets for All Rooms */}
+            {!isFinalized && monthlyData && monthlyData.allocations.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-2.5">
+                <span className="text-[11px] font-bold text-indigo-800 mr-1">Quick apply all:</span>
+                <button
+                  type="button"
+                  onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'per_unit', adjustmentValue: '', roundToTen: false })}
+                  className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+                >
+                  Per Unit (৳{appliedRate}/u)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'none', adjustmentValue: '', roundToTen: false })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition"
+                >
+                  No Adjust (৳0)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'fixed', adjustmentValue: '10', roundToTen: false })}
+                  className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 transition"
+                >
+                  +৳10 Fixed
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'fixed', adjustmentValue: '20', roundToTen: false })}
+                  className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 transition"
+                >
+                  +৳20 Fixed
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'round_10', adjustmentValue: '', roundToTen: false })}
+                  className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50 transition"
+                >
+                  Round to ৳10
+                </button>
+              </div>
+            )}
+
+            {/* Mobile Card View (Zero Side-Scrolling) */}
+            <div className="mt-3 space-y-2.5 lg:hidden">
+              {(monthlyData?.roomRows ?? []).map((row) => {
+                const alloc = row.allocation
+                const inp = roomAdjustments[row.roomId] ?? {
+                  adjustmentType: alloc?.adjustmentType ?? 'per_unit',
+                  adjustmentValue: alloc?.adjustmentValue ? String(alloc.adjustmentValue) : '',
+                  roundToTen: Boolean(alloc?.roundToTen),
+                }
+                const preview = alloc ? previewAdjustedValues(alloc, inp, appliedRate) : null
+
+                return (
+                  <div
+                    key={row.roomId}
+                    className="rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-sm font-bold text-slate-950">
+                          Room {formatRoomNumber(row.roomNumber)}
+                        </span>
+                        <span className="ml-1.5 text-xs text-slate-400">F{row.floor}</span>
+                        <p className="text-xs text-slate-600">
+                          {alloc ? (alloc.isVacant ? 'Vacant room' : alloc.residentName || row.residentName) : row.isVacant ? 'Vacant' : row.residentName}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] font-semibold uppercase text-slate-400">Final Bill</p>
+                        <p className="text-base font-extrabold text-indigo-700">
+                          {preview ? formatCurrency(preview.finalAmount) : 'Pending'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {alloc && preview && (
+                      <>
+                        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-50 p-2 text-center text-xs">
+                          <div>
+                            <p className="text-[10px] text-slate-400">Units</p>
+                            <p className="font-bold text-slate-800">{alloc.consumption}</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-slate-400">Main Share</p>
+                            <p className="font-bold text-slate-800">{formatCurrency(alloc.mainMeterShare)}</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-slate-400">Adjustment</p>
+                            <p className="font-bold text-amber-700">
+                              {preview.extraCharge >= 0 ? '+' : ''}
+                              {formatCurrency(preview.extraCharge)}
+                            </p>
+                          </div>
+                        </div>
+
+                        {!isFinalized && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <select
+                              value={inp.adjustmentType}
+                              onChange={(e) =>
+                                updateRoomAdjustment(row.roomId, {
+                                  adjustmentType: e.target.value as AdjustmentType,
+                                  adjustmentValue:
+                                    e.target.value === 'custom_final'
+                                      ? String(Math.ceil(alloc.mainMeterShare / 10) * 10)
+                                      : e.target.value === 'fixed'
+                                        ? inp.adjustmentValue || '10'
+                                        : '',
+                                })
+                              }
+                              className="h-8 flex-1 rounded-xl border border-indigo-200 bg-white px-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                            >
+                              <option value="per_unit">Per Unit (৳{appliedRate}/u)</option>
+                              <option value="none">No Adjustment (৳0)</option>
+                              <option value="fixed">Fixed (+৳)</option>
+                              <option value="round_10">Round to ৳10</option>
+                              <option value="custom_final">Custom Final (৳)</option>
+                            </select>
+
+                            {(inp.adjustmentType === 'fixed' || inp.adjustmentType === 'custom_final' || inp.adjustmentType === 'per_unit') && (
+                              <input
+                                type="number"
+                                step="1"
+                                value={inp.adjustmentValue}
+                                onChange={(e) => updateRoomAdjustment(row.roomId, { adjustmentValue: e.target.value })}
+                                placeholder={
+                                  inp.adjustmentType === 'fixed'
+                                    ? '10 / 20'
+                                    : inp.adjustmentType === 'custom_final'
+                                      ? 'Final ৳'
+                                      : String(appliedRate)
+                                }
+                                className="h-8 w-20 rounded-xl border border-slate-200 bg-white px-2 text-xs font-bold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                              />
+                            )}
+
+                            {inp.adjustmentType === 'fixed' && (
+                              <div className="flex items-center gap-1">
+                                {[10, 20].map((v) => (
+                                  <button
+                                    key={v}
+                                    type="button"
+                                    onClick={() => updateRoomAdjustment(row.roomId, { adjustmentValue: String(v) })}
+                                    className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800"
+                                  >
+                                    +{v}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+
+                            {inp.adjustmentType !== 'round_10' && inp.adjustmentType !== 'custom_final' && (
+                              <label className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2 py-1 text-[11px] font-semibold text-emerald-800 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={inp.roundToTen}
+                                  onChange={(e) => updateRoomAdjustment(row.roomId, { roundToTen: e.target.checked })}
+                                  className="accent-emerald-600"
+                                />
+                                Round ৳10
+                              </label>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* Desktop Table View */}
+            <div className="mt-4 hidden lg:block overflow-hidden rounded-2xl border border-slate-200 bg-white">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[820px] text-left text-sm">
+                <table className="w-full min-w-[960px] text-left text-sm">
                   <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-400">
                     <tr>
                       <th className="px-4 py-3.5">Room</th>
-                      <th className="px-4 py-3.5">Resident / Occupancy</th>
-                      <th className="px-4 py-3.5">Main Meter</th>
+                      <th className="px-4 py-3.5">Resident</th>
                       <th className="px-4 py-3.5 text-right">Units</th>
-                      <th className="px-4 py-3.5 text-right">Main Meter Share</th>
-                      <th className="px-4 py-3.5 text-right">Extra Charge (৳{appliedRate}/u)</th>
+                      <th className="px-4 py-3.5 text-right">Main Share</th>
+                      <th className="px-4 py-3.5">Manual Adjustment</th>
+                      <th className="px-4 py-3.5 text-right">Extra</th>
                       <th className="px-4 py-3.5 text-right">Final Amount</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(monthlyData?.roomRows ?? []).map((row) => {
                       const alloc = row.allocation
+                      const inp = roomAdjustments[row.roomId] ?? {
+                        adjustmentType: alloc?.adjustmentType ?? 'per_unit',
+                        adjustmentValue: alloc?.adjustmentValue ? String(alloc.adjustmentValue) : '',
+                        roundToTen: Boolean(alloc?.roundToTen),
+                      }
+                      const preview = alloc ? previewAdjustedValues(alloc, inp, appliedRate) : null
+
                       return (
-                        <tr key={row.roomId} className="hover:bg-slate-50">
-                          <td className="px-4 py-3.5 font-medium text-slate-900">
+                        <tr key={row.roomId} className="hover:bg-slate-50/80">
+                          <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">
                             Room {formatRoomNumber(row.roomNumber)}
                             <span className="ml-1.5 text-xs font-normal text-slate-400">
                               F{row.floor}
                             </span>
                           </td>
-                          <td className="px-4 py-3.5">
+                          <td className="px-4 py-3">
                             {alloc ? (
                               alloc.isVacant ? (
                                 <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                                  Vacant room allocation
+                                  Vacant
                                 </span>
                               ) : (
                                 <span className="font-medium text-slate-800">
@@ -1826,29 +2147,112 @@ export function UtilitiesPage() {
                                 </span>
                               )
                             ) : row.isVacant ? (
-                              <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-500">
-                                Vacant room
-                              </span>
+                              <span className="text-xs text-slate-400">Vacant</span>
                             ) : (
                               <span className="text-slate-700">{row.residentName}</span>
                             )}
                           </td>
-                          <td className="px-4 py-3.5 text-slate-600">
-                            {alloc?.mainMeterName || row.mainMeterName || (
-                              <span className="text-amber-700">Unassigned</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5 text-right font-medium text-slate-800">
+                          <td className="px-4 py-3 text-right font-medium text-slate-800">
                             {alloc ? alloc.consumption : row.reading ? row.reading.consumption : '—'}
                           </td>
-                          <td className="px-4 py-3.5 text-right text-slate-800">
+                          <td className="px-4 py-3 text-right text-slate-800">
                             {alloc ? formatCurrency(alloc.mainMeterShare) : 'Pending'}
                           </td>
-                          <td className="px-4 py-3.5 text-right text-slate-800">
-                            {alloc ? formatCurrency(alloc.additionalCharge) : 'Pending'}
+                          <td className="px-4 py-3">
+                            {alloc && !isFinalized ? (
+                              <div className="flex items-center gap-1.5">
+                                <select
+                                  value={inp.adjustmentType}
+                                  onChange={(e) =>
+                                    updateRoomAdjustment(row.roomId, {
+                                      adjustmentType: e.target.value as AdjustmentType,
+                                      adjustmentValue:
+                                        e.target.value === 'custom_final'
+                                          ? String(Math.ceil(alloc.mainMeterShare / 10) * 10)
+                                          : e.target.value === 'fixed'
+                                            ? inp.adjustmentValue || '10'
+                                            : '',
+                                    })
+                                  }
+                                  className="h-8 rounded-lg border border-indigo-200 bg-white px-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
+                                >
+                                  <option value="per_unit">Per Unit (৳{appliedRate}/u)</option>
+                                  <option value="none">No Adjust (৳0)</option>
+                                  <option value="fixed">Fixed (+৳)</option>
+                                  <option value="round_10">Round ৳10</option>
+                                  <option value="custom_final">Custom Final</option>
+                                </select>
+
+                                {(inp.adjustmentType === 'fixed' || inp.adjustmentType === 'custom_final' || inp.adjustmentType === 'per_unit') && (
+                                  <input
+                                    type="number"
+                                    step="1"
+                                    value={inp.adjustmentValue}
+                                    onChange={(e) => updateRoomAdjustment(row.roomId, { adjustmentValue: e.target.value })}
+                                    placeholder={
+                                      inp.adjustmentType === 'fixed'
+                                        ? '10 / 20'
+                                        : inp.adjustmentType === 'custom_final'
+                                          ? 'Final ৳'
+                                          : String(appliedRate)
+                                    }
+                                    className="h-8 w-20 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                                  />
+                                )}
+
+                                {inp.adjustmentType === 'fixed' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateRoomAdjustment(row.roomId, { adjustmentValue: '10' })}
+                                      className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                                    >
+                                      +10
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateRoomAdjustment(row.roomId, { adjustmentValue: '20' })}
+                                      className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                                    >
+                                      +20
+                                    </button>
+                                  </>
+                                )}
+
+                                {inp.adjustmentType !== 'round_10' && inp.adjustmentType !== 'custom_final' && (
+                                  <label className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 whitespace-nowrap cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={inp.roundToTen}
+                                      onChange={(e) => updateRoomAdjustment(row.roomId, { roundToTen: e.target.checked })}
+                                      className="accent-emerald-600"
+                                    />
+                                    Round ৳10
+                                  </label>
+                                )}
+                              </div>
+                            ) : alloc ? (
+                              <span className="text-xs text-slate-500">
+                                {alloc.adjustmentType === 'none'
+                                  ? 'No adjustment'
+                                  : alloc.adjustmentType === 'fixed'
+                                    ? `Fixed +৳${alloc.adjustmentValue ?? 0}`
+                                    : alloc.adjustmentType === 'round_10'
+                                      ? 'Rounded to ৳10'
+                                      : alloc.adjustmentType === 'custom_final'
+                                        ? 'Custom final'
+                                        : `Per unit (৳${alloc.additionalChargeRate}/u)`}
+                                {alloc.roundToTen ? ' · Rounded ৳10' : ''}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-400">—</span>
+                            )}
                           </td>
-                          <td className="px-4 py-3.5 text-right font-semibold text-slate-950">
-                            {alloc ? formatCurrency(alloc.finalElectricityAmount) : 'Pending'}
+                          <td className="px-4 py-3 text-right font-medium text-amber-700">
+                            {preview ? formatCurrency(preview.extraCharge) : 'Pending'}
+                          </td>
+                          <td className="px-4 py-3 text-right font-bold text-indigo-700">
+                            {preview ? formatCurrency(preview.finalAmount) : 'Pending'}
                           </td>
                         </tr>
                       )
@@ -1857,7 +2261,7 @@ export function UtilitiesPage() {
                   {monthlyData && monthlyData.allocations.length > 0 && (
                     <tfoot className="border-t border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900">
                       <tr>
-                        <td colSpan={3} className="px-4 py-3.5">
+                        <td colSpan={2} className="px-4 py-3.5">
                           Total ({monthlyData.allocations.length} rooms distributed)
                         </td>
                         <td className="px-4 py-3.5 text-right">
@@ -1867,9 +2271,21 @@ export function UtilitiesPage() {
                           {formatCurrency(monthlyData.summary.totalMainMeterShareDistributed)}
                         </td>
                         <td className="px-4 py-3.5 text-right">
+                          {!isFinalized && (
+                            <Button
+                              size="xs"
+                              onClick={saveRoomAdjustments}
+                              disabled={savingAdjustments}
+                              className="bg-indigo-600 text-white hover:bg-indigo-700"
+                            >
+                              {savingAdjustments ? 'Saving...' : 'Save Adjustments'}
+                            </Button>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right text-amber-700">
                           {formatCurrency(monthlyData.summary.totalAdditionalCharges)}
                         </td>
-                        <td className="px-4 py-3.5 text-right">
+                        <td className="px-4 py-3.5 text-right text-indigo-700">
                           {formatCurrency(monthlyData.summary.totalElectricityAmountDistributed)}
                         </td>
                       </tr>

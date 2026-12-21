@@ -406,18 +406,18 @@ export function WiFiManagementPage() {
   }
 
   return (
-    <main className="mx-auto max-w-7xl px-3.5 py-5 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
+    <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
       {/* Header */}
-      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+      <div className="flex flex-col justify-between gap-2 lg:flex-row lg:items-end">
         <div>
-          <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
+          <div className="hidden sm:inline-flex mb-2 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
             <Wifi aria-hidden="true" className="size-3 text-slate-700" />
             WiFi & Device Registry
           </div>
-          <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
+          <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
             WiFi Management
           </h2>
-          <p className="mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
+          <p className="hidden sm:block mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
             Maintain resident WiFi profiles, track registered devices and MAC addresses with building-wide uniqueness,
             and manage per-resident monthly WiFi charges that integrate into monthly bills.
           </p>
@@ -425,9 +425,9 @@ export function WiFiManagementPage() {
       </div>
 
       {notice && (
-        <div className="mt-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="size-4" /> {notice}
+        <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2 className="size-3.5" /> {notice}
           </span>
           <button type="button" onClick={() => setNotice('')} className="text-emerald-700 hover:text-emerald-950">
             Dismiss
@@ -436,94 +436,96 @@ export function WiFiManagementPage() {
       )}
 
       {error && (
-        <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+        <div className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
           {error}
         </div>
       )}
 
-      {/* 5 Summary Cards */}
-      <section aria-label="WiFi summary" className="mt-5 sm:mt-7 grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
-        <article className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Residents on WiFi</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-slate-950">
-            {summary.totalResidentsUsingWiFi}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400">Active connections</p>
-        </article>
+      {/* Compact Colorful Summary Cards (3 + 2 on mobile, 5 in 1 row on desktop) */}
+      <section aria-label="WiFi summary" className="mt-2.5 sm:mt-6 space-y-2 lg:space-y-0 lg:grid lg:grid-cols-5 lg:gap-3.5">
+        <div className="grid grid-cols-3 gap-2 lg:contents">
+          <article className="rounded-2xl border border-sky-200/80 bg-gradient-to-br from-white to-sky-50/60 p-2.5 sm:p-4 shadow-2xs">
+            <p className="text-[11px] sm:text-xs font-semibold text-sky-800/80">Users</p>
+            <p className="mt-0.5 sm:mt-1.5 text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">
+              {summary.totalResidentsUsingWiFi}
+            </p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500">Active connections</p>
+          </article>
 
-        <article className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Registered Devices</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-slate-950">
-            {summary.totalRegisteredDevices}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400">
-            {summary.activeRegisteredDevices} active
-          </p>
-        </article>
+          <article className="rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/60 p-2.5 sm:p-4 shadow-2xs">
+            <p className="text-[11px] sm:text-xs font-semibold text-indigo-800/80">Devices</p>
+            <p className="mt-0.5 sm:mt-1.5 text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">
+              {summary.totalRegisteredDevices}
+            </p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500">
+              {summary.activeRegisteredDevices} active
+            </p>
+          </article>
 
-        <article className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Active Connections</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-emerald-700">
-            {summary.activeWiFiConnections}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400">Active profiles</p>
-        </article>
+          <article className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 p-2.5 sm:p-4 shadow-2xs">
+            <p className="text-[11px] sm:text-xs font-semibold text-emerald-800/80">Active</p>
+            <p className="mt-0.5 sm:mt-1.5 text-base sm:text-2xl font-extrabold tracking-tight text-emerald-700">
+              {summary.activeWiFiConnections}
+            </p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500">Active profiles</p>
+          </article>
+        </div>
 
-        <article className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Monthly WiFi Total</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-slate-950">
-            {formatCurrency(summary.totalMonthlyWiFiCharges)}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400">Monthly recurring</p>
-        </article>
+        <div className="grid grid-cols-2 gap-2 lg:contents">
+          <article className="flex items-center justify-between sm:block rounded-2xl border border-violet-200/80 bg-gradient-to-br from-white to-violet-50/60 px-3 py-2 sm:p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-violet-800/80">Monthly Total</p>
+            <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">
+              {formatCurrency(summary.totalMonthlyWiFiCharges)}
+            </p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500">Monthly recurring</p>
+          </article>
 
-        <article className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Outstanding WiFi</p>
-          <p className="mt-1 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight text-rose-600">
-            {formatCurrency(summary.outstandingWiFiAmount)}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400">Unpaid dues</p>
-        </article>
+          <article className="flex items-center justify-between sm:block rounded-2xl border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/60 px-3 py-2 sm:p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-rose-800/80">WiFi Due</p>
+            <p className="sm:mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-rose-600">
+              {formatCurrency(summary.outstandingWiFiAmount)}
+            </p>
+            <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500">Unpaid dues</p>
+          </article>
+        </div>
       </section>
 
-      {/* Search and Filters */}
-      <div className="mt-5 sm:mt-7 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-        <label className="relative flex-1">
-          <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-slate-400" />
+      {/* Search and Filters in 1 Row on Mobile */}
+      <div className="mt-2.5 sm:mt-5 flex items-center gap-1.5 sm:gap-2.5">
+        <label className="relative flex-1 min-w-0">
+          <Search aria-hidden="true" className="absolute left-2.5 top-2 sm:top-2.5 size-3.5 sm:size-4 text-slate-400" />
           <input
             aria-label="Search WiFi records"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by resident, room, WiFi name, or device MAC..."
-            className="h-9 sm:h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs sm:text-sm outline-none focus:border-slate-400"
+            placeholder="Search room, name, MAC..."
+            className="h-8 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-7 sm:pl-9 pr-2 text-[11px] sm:text-sm outline-none focus:border-slate-400"
           />
         </label>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center shrink-0">
-          <select
-            aria-label="Filter WiFi by floor"
-            value={floorFilter}
-            onChange={(e) => setFloorFilter(e.target.value)}
-            className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-xs sm:text-sm"
-          >
-            <option value="0">All floors</option>
-            {[1, 2, 3, 4, 5].map((f) => (
-              <option key={f} value={f}>
-                Floor {f}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter WiFi by connection status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-xs sm:text-sm"
-          >
-            <option value="all">All statuses</option>
-            <option value="active">Active Connections</option>
-            <option value="inactive">Inactive / No WiFi</option>
-            <option value="has_due">Has Outstanding Dues</option>
-          </select>
-        </div>
+        <select
+          aria-label="Filter WiFi by floor"
+          value={floorFilter}
+          onChange={(e) => setFloorFilter(e.target.value)}
+          className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
+        >
+          <option value="0">Floors</option>
+          {[1, 2, 3, 4, 5].map((f) => (
+            <option key={f} value={f}>
+              F{f}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter WiFi by connection status"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
+        >
+          <option value="all">All</option>
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+          <option value="has_due">Has Due</option>
+        </select>
       </div>
 
       {/* Mobile & Tablet Card View (No Side-Scrolling!) */}

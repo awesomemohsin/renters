@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
 import {
+  computeRoomAdjustedElectricity,
+  type ElectricityAdjustmentType,
   getMonthlyElectricityWorkspace,
   isValidBillingMonth,
   recalculateMonthlyAllocations,
@@ -97,6 +99,77 @@ export async function POST(request: Request) {
           })
           await cycle.save({ session })
           await recalculateMonthlyAllocations(billingMonth, session, 'Additional charge rate updated')
+          return
+        }
+
+        if (action === 'set_room_adjustments') {
+          if (cycle.status === 'finalized') {
+            throw new Error('MONTH_FINALIZED')
+          }
+
+          const rawAdjustments = Array.isArray(body.adjustments) ? body.adjustments : []
+          if (rawAdjustments.length === 0) {
+            throw new Error('NO_ADJUSTMENTS')
+          }
+
+          const allowedTypes: ElectricityAdjustmentType[] = [
+            'per_unit',
+            'none',
+            'fixed',
+            'round_10',
+            'custom_final',
+          ]
+          const defaultRate = cycle.additionalChargeRate ?? 1
+          let updatedCount = 0
+
+          for (const item of rawAdjustments) {
+            const roomId = typeof item.roomId === 'string' ? item.roomId.trim() : ''
+            if (!mongoose.isValidObjectId(roomId)) continue
+
+            const adjType: ElectricityAdjustmentType = allowedTypes.includes(item.adjustmentType)
+              ? item.adjustmentType
+              : 'per_unit'
+            const adjVal = Number(item.adjustmentValue ?? 0)
+            const roundToTen = Boolean(item.roundToTen)
+
+            const alloc = await MonthlyElectricityAllocation.findOne({
+              billingMonth,
+              roomId,
+            }).session(session)
+
+            if (!alloc) continue
+
+            const computed = computeRoomAdjustedElectricity({
+              mainMeterShare: alloc.mainMeterShare,
+              consumption: alloc.consumption,
+              defaultRate,
+              adjustmentType: adjType,
+              adjustmentValue: Number.isFinite(adjVal) ? adjVal : 0,
+              roundToTen,
+            })
+
+            alloc.adjustmentType = computed.adjustmentType
+            alloc.adjustmentValue = computed.adjustmentValue
+            alloc.roundToTen = computed.roundToTen
+            alloc.additionalCharge = computed.additionalCharge
+            alloc.finalElectricityAmount = computed.finalElectricityAmount
+            alloc.calculatedAt = new Date()
+            await alloc.save({ session })
+            updatedCount++
+          }
+
+          if (updatedCount > 0) {
+            cycle.auditLog.push({
+              action: 'room_adjustments_updated',
+              timestamp: new Date(),
+              reason: `Updated manual electricity adjustments for ${updatedCount} room(s)`,
+              totalMainMeterBills: 0,
+              totalConsumption: 0,
+              totalAdditionalCharges: 0,
+              totalFinalAmount: 0,
+            })
+            await cycle.save({ session })
+          }
           return
         }
 

@@ -38,6 +38,69 @@ export function calculateConsumption(previousReading: number, currentReading: nu
   return roundUnits(currentReading - previousReading)
 }
 
+export type ElectricityAdjustmentType =
+  | 'per_unit'
+  | 'none'
+  | 'fixed'
+  | 'round_10'
+  | 'custom_final'
+
+export function computeRoomAdjustedElectricity(params: {
+  mainMeterShare: number
+  consumption: number
+  defaultRate: number
+  adjustmentType?: ElectricityAdjustmentType
+  adjustmentValue?: number
+  roundToTen?: boolean
+}): {
+  adjustmentType: ElectricityAdjustmentType
+  adjustmentValue: number
+  roundToTen: boolean
+  additionalCharge: number
+  finalElectricityAmount: number
+} {
+  const {
+    mainMeterShare,
+    consumption,
+    defaultRate,
+    adjustmentType = 'per_unit',
+    adjustmentValue = 0,
+    roundToTen = false,
+  } = params
+
+  const safeVal = Number.isFinite(adjustmentValue) ? adjustmentValue : 0
+  let rawFinal = mainMeterShare
+
+  if (adjustmentType === 'none') {
+    rawFinal = mainMeterShare
+  } else if (adjustmentType === 'fixed') {
+    rawFinal = Math.max(0, roundMoney(mainMeterShare + safeVal))
+  } else if (adjustmentType === 'round_10') {
+    rawFinal = Math.ceil(mainMeterShare / 10) * 10
+  } else if (adjustmentType === 'custom_final') {
+    rawFinal = Math.max(0, roundMoney(safeVal))
+  } else {
+    // 'per_unit'
+    const effectiveRate = safeVal > 0 ? safeVal : defaultRate
+    rawFinal = roundMoney(mainMeterShare + consumption * effectiveRate)
+  }
+
+  const finalElectricityAmount =
+    roundToTen && adjustmentType !== 'custom_final'
+      ? Math.ceil(rawFinal / 10) * 10
+      : roundMoney(rawFinal)
+
+  const additionalCharge = roundMoney(finalElectricityAmount - mainMeterShare)
+
+  return {
+    adjustmentType,
+    adjustmentValue: roundMoney(safeVal),
+    roundToTen: Boolean(roundToTen),
+    additionalCharge,
+    finalElectricityAmount,
+  }
+}
+
 export type RoomConsumptionInput = {
   roomId: string
   roomNumber: number
@@ -244,11 +307,25 @@ export async function recalculateMonthlyAllocations(
       const residentName = reading.residentName ?? activeResident?.fullName ?? null
       const isVacant = reading.isVacant ?? !activeResident
 
+      // Preserve any room-specific manual adjustment already saved on this allocation
+      const existingAdjType = (existingAlloc?.adjustmentType as ElectricityAdjustmentType | undefined) ?? 'per_unit'
+      const existingAdjValue = Number(existingAlloc?.adjustmentValue ?? 0)
+      const existingRoundToTen = Boolean(existingAlloc?.roundToTen ?? false)
+
+      const adjusted = computeRoomAdjustedElectricity({
+        mainMeterShare: share.mainMeterShare,
+        consumption: share.consumption,
+        defaultRate: share.additionalChargeRate,
+        adjustmentType: existingAdjType,
+        adjustmentValue: existingAdjValue,
+        roundToTen: existingRoundToTen,
+      })
+
       if (existingAlloc) {
         const changed =
           existingAlloc.mainMeterShare !== share.mainMeterShare ||
-          existingAlloc.additionalCharge !== share.additionalCharge ||
-          existingAlloc.finalElectricityAmount !== share.finalElectricityAmount ||
+          existingAlloc.additionalCharge !== adjusted.additionalCharge ||
+          existingAlloc.finalElectricityAmount !== adjusted.finalElectricityAmount ||
           existingAlloc.consumption !== share.consumption
 
         if (changed && (revisionReason || cycle.lastCorrectionReason)) {
@@ -279,8 +356,11 @@ export async function recalculateMonthlyAllocations(
         existingAlloc.mainMeterBillAmount = bill.billAmount
         existingAlloc.mainMeterShare = share.mainMeterShare
         existingAlloc.additionalChargeRate = share.additionalChargeRate
-        existingAlloc.additionalCharge = share.additionalCharge
-        existingAlloc.finalElectricityAmount = share.finalElectricityAmount
+        existingAlloc.adjustmentType = adjusted.adjustmentType
+        existingAlloc.adjustmentValue = adjusted.adjustmentValue
+        existingAlloc.roundToTen = adjusted.roundToTen
+        existingAlloc.additionalCharge = adjusted.additionalCharge
+        existingAlloc.finalElectricityAmount = adjusted.finalElectricityAmount
         existingAlloc.calculatedAt = new Date()
         existingAlloc.status = cycle.status
         await existingAlloc.save(sessionOpt)
@@ -306,8 +386,11 @@ export async function recalculateMonthlyAllocations(
               mainMeterBillAmount: bill.billAmount,
               mainMeterShare: share.mainMeterShare,
               additionalChargeRate: share.additionalChargeRate,
-              additionalCharge: share.additionalCharge,
-              finalElectricityAmount: share.finalElectricityAmount,
+              adjustmentType: adjusted.adjustmentType,
+              adjustmentValue: adjusted.adjustmentValue,
+              roundToTen: adjusted.roundToTen,
+              additionalCharge: adjusted.additionalCharge,
+              finalElectricityAmount: adjusted.finalElectricityAmount,
               calculatedAt: new Date(),
               status: cycle.status,
               finalizedAt: cycle.status === 'finalized' ? new Date() : null,

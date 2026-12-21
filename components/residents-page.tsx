@@ -35,6 +35,7 @@ type ResidentBillingSummary = {
 type Resident = {
   _id: string
   fullName: string
+  nickname?: string
   phone: string
   monthlyRent: number
   wifiCharge?: number
@@ -51,6 +52,7 @@ type Resident = {
 
 const empty = {
   fullName: '',
+  nickname: '',
   spouseName: '',
   fatherName: '',
   motherName: '',
@@ -64,6 +66,7 @@ const empty = {
   emergencyContact: '',
   roomId: '',
   monthlyRent: '',
+  rentPaymentType: 'running',
   wifiCharge: '',
   moveInDate: '',
   securityDeposit: '',
@@ -71,6 +74,7 @@ const empty = {
 
 const formFields: [keyof typeof empty, string][] = [
   ['fullName', 'Full name *'],
+  ['nickname', 'Nickname'],
   ['spouseName', 'Spouse name'],
   ['fatherName', "Father's name"],
   ['motherName', "Mother's name"],
@@ -184,116 +188,124 @@ export function ResidentsPage() {
   ]
 
   return (
-    <main className="mx-auto max-w-7xl px-3.5 py-5 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
-          <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
+    <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
+      <div className="flex items-center justify-between gap-2 md:items-end">
+        <div className="min-w-0">
+          <div className="hidden sm:inline-flex mb-2 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
             <UserRound aria-hidden="true" className="size-3 text-slate-700" /> Resident management
           </div>
-          <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">People, not paperwork.</h2>
-          <p className="mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-slate-500">
+          <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950 truncate">People, not paperwork.</h2>
+          <p className="hidden sm:block mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-slate-500">
             Keep resident details connected to the room they call home, view current monthly dues at a glance, and
             collect payments directly.
           </p>
         </div>
         <Button
-          className="w-full sm:w-auto shrink-0"
+          size="sm"
+          className="shrink-0 text-xs sm:text-sm h-8 sm:h-9 px-2.5 sm:px-4"
           onClick={() => {
             setOpen(true)
             setError('')
           }}
         >
-          <UserPlus data-icon="inline-start" className="size-4" /> Add new resident
+          <UserPlus data-icon="inline-start" className="size-3.5 sm:size-4" /> Add resident
         </Button>
       </div>
 
-      <section aria-label="Resident summary" className="mt-5 sm:mt-7 grid grid-cols-3 gap-2 sm:gap-4">
-        {summaryItems.map(([label, value, detail]) => (
-          <article key={label} className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5">
-            <p className="text-[11px] sm:text-sm text-slate-500 truncate">{label}</p>
-            <p className="mt-1 sm:mt-2 text-lg sm:text-3xl font-bold tracking-tight text-slate-950">{value}</p>
-            <p className="mt-0.5 text-[10px] sm:text-xs text-slate-400 truncate">{detail}</p>
-          </article>
-        ))}
+      <section aria-label="Resident summary" className="mt-2.5 sm:mt-6 grid grid-cols-3 gap-2 sm:gap-4">
+        {summaryItems.map(([label, value, detail], idx) => {
+          const tones = [
+            'border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/60 text-indigo-800',
+            'border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/60 text-emerald-800',
+            'border-amber-200/80 bg-gradient-to-br from-white to-amber-50/60 text-amber-800',
+          ]
+          return (
+            <article key={label} className={`rounded-2xl border p-2.5 sm:p-4 shadow-2xs ${tones[idx % tones.length]}`}>
+              <p className="text-[11px] sm:text-xs font-semibold leading-tight">{label}</p>
+              <p className="mt-1 text-lg sm:text-2xl font-extrabold tracking-tight text-slate-950">{value}</p>
+              <p className="hidden sm:block mt-0.5 text-xs text-slate-500">{detail}</p>
+            </article>
+          )
+        })}
       </section>
 
-      <div className="mt-5 sm:mt-7 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-        <label className="relative flex-1">
-          <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-slate-400" />
+      <div className="mt-2.5 sm:mt-5 flex items-center gap-1.5 sm:gap-2.5">
+        <label className="relative flex-1 min-w-0">
+          <Search aria-hidden="true" className="absolute left-2.5 top-2 sm:top-2.5 size-3.5 sm:size-4 text-slate-400" />
           <input
             aria-label="Search residents"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name or phone..."
-            className="h-9 sm:h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs sm:text-sm outline-none focus:border-slate-400"
+            placeholder="Search name/phone..."
+            className="h-8 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-7 sm:pl-9 pr-2 text-[11px] sm:text-sm outline-none focus:border-slate-400"
           />
         </label>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center shrink-0">
-          <select
-            aria-label="Filter by floor"
-            value={floor}
-            onChange={(e) => setFloor(e.target.value)}
-            className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-xs sm:text-sm"
-          >
-            <option value="0">All floors</option>
-            {[1, 2, 3, 4, 5].map((f) => (
-              <option key={f} value={f}>
-                Floor {f}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-xs sm:text-sm"
-          >
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </select>
-        </div>
+        <select
+          aria-label="Filter by floor"
+          value={floor}
+          onChange={(e) => setFloor(e.target.value)}
+          className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
+        >
+          <option value="0">Floors</option>
+          {[1, 2, 3, 4, 5].map((f) => (
+            <option key={f} value={f}>
+              F{f}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter by status"
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
+        >
+          <option value="all">All</option>
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+        </select>
       </div>
 
-      {error && !open && <p className="mt-3 text-xs sm:text-sm text-red-600">{error}</p>}
+      {error && !open && <p className="mt-2 text-xs sm:text-sm text-red-600">{error}</p>}
 
-      {/* Mobile & Tablet Card View (No Side-Scrolling!) */}
-      <div className="mt-4 space-y-3 lg:hidden">
+      {/* Mobile & Tablet Compact Card View (No Side-Scrolling!) */}
+      <div className="mt-2.5 space-y-2 lg:hidden">
         {residents.map((resident) => {
           const bs = resident.billingSummary
           return (
             <article
               key={resident._id}
-              className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs transition hover:border-slate-300"
+              className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs transition hover:border-slate-300"
             >
               {/* Header: Room badge + Resident Name & Status */}
-              <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-950 text-sm">
+              <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-100">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-950 text-xs truncate">
                       {resident.roomId
-                        ? `Room ${formatRoomNumber(resident.roomId.roomNumber)}`
+                        ? resident.nickname
+                          ? `(${resident.nickname} - Room ${formatRoomNumber(resident.roomId.roomNumber)})`
+                          : `Room ${formatRoomNumber(resident.roomId.roomNumber)}`
                         : 'Vacated'}
                     </span>
                     {resident.roomId && (
-                      <span className="text-[11px] font-medium text-slate-400">
-                        Floor {resident.roomId.floor}
+                      <span className="text-[10px] font-medium text-slate-400 shrink-0">
+                        F{resident.roomId.floor}
                       </span>
                     )}
                   </div>
-                  <Link
-                    href={`/residents/${resident._id}`}
-                    className="font-medium text-xs text-slate-800 hover:underline mt-0.5 block"
-                  >
-                    {resident.fullName}
-                  </Link>
-                  <p className="text-[10px] text-slate-400">
-                    {resident.phone}
-                    {bs ? ` · Bill ${bs.billingMonth}` : ''}
-                  </p>
+                  <div className="flex items-center gap-1.5 mt-0.5 text-[11px]">
+                    <Link
+                      href={`/residents/${resident._id}`}
+                      className="font-medium text-slate-800 hover:underline truncate"
+                    >
+                      {resident.fullName}
+                    </Link>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-[10px] text-slate-400 font-mono shrink-0">{resident.phone}</span>
+                  </div>
                 </div>
                 <span
-                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0 ${
+                  className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium shrink-0 ${
                     resident.status === 'active'
                       ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
                       : 'border border-slate-200 bg-slate-50 text-slate-500'
@@ -303,55 +315,50 @@ export function ResidentsPage() {
                 </span>
               </div>
 
-              {/* Dues Breakdown Grid (3 columns) */}
-              <div className="grid grid-cols-3 gap-1.5 py-2.5 text-center border-b border-slate-100 bg-slate-50/60 rounded-xl my-2 px-1">
+              {/* Compact 4-Column Breakdown Strip */}
+              <div className="grid grid-cols-4 gap-1 py-1.5 text-center bg-slate-50/70 rounded-lg my-1.5 px-1">
                 <div>
-                  <p className="text-[10px] text-slate-400">Rent</p>
-                  <p className="text-xs font-semibold text-slate-800 mt-0.5">
-                    {formatCurrency(resident.monthlyRent)}
-                  </p>
+                  <p className="text-[9px] text-slate-400">Rent</p>
+                  <p className="text-[11px] font-semibold text-slate-800">{formatCurrency(resident.monthlyRent)}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-slate-400">Electricity</p>
-                  <p className="text-xs font-semibold text-slate-800 mt-0.5">
-                    {bs ? formatCurrency(bs.electricityDue) : '—'}
-                  </p>
+                  <p className="text-[9px] text-slate-400">Elec</p>
+                  <p className="text-[11px] font-semibold text-slate-800">{bs ? formatCurrency(bs.electricityDue) : '—'}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-slate-400">WiFi</p>
-                  <p className="text-xs font-semibold text-slate-800 mt-0.5">
+                  <p className="text-[9px] text-slate-400">WiFi</p>
+                  <p className="text-[11px] font-semibold text-slate-800">
                     {bs ? formatCurrency(bs.wifiDue) : formatCurrency(resident.wifiCharge ?? 0)}
                   </p>
                 </div>
+                <div>
+                  <p className="text-[9px] text-slate-400">Due</p>
+                  <p className="text-[11px] font-bold text-rose-600">{bs ? formatCurrency(bs.remainingDue) : '—'}</p>
+                </div>
               </div>
 
-              {/* Footer: Payable, Paid, Remaining Due & Actions */}
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <div>
+              {/* Compact Footer Row */}
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[10.5px] text-slate-500 truncate">
                   {bs ? (
                     <>
-                      <p className="text-xs text-slate-500">
-                        Payable: <span className="font-semibold text-slate-900">{formatCurrency(bs.totalPayable)}</span>
-                        {' · '}Paid: <span className="font-semibold text-emerald-700">{formatCurrency(bs.totalPaid)}</span>
-                      </p>
-                      <p className="text-xs font-bold text-rose-600 mt-0.5">
-                        Remaining Due: {formatCurrency(bs.remainingDue)}
-                      </p>
+                      Bill: <span className="font-semibold text-slate-800">{formatCurrency(bs.totalPayable)}</span>
+                      {' · '}Paid: <span className="font-semibold text-emerald-700">{formatCurrency(bs.totalPaid)}</span>
                     </>
                   ) : (
-                    <p className="text-xs text-slate-400">No active bill for this month</p>
+                    <span className="text-slate-400">No active bill</span>
                   )}
-                </div>
+                </p>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   {bs && !bs.isLocked && (
-                    <Button size="xs" onClick={() => openQuickCollect(resident)}>
+                    <Button size="xs" className="h-6.5 px-2 text-[11px]" onClick={() => openQuickCollect(resident)}>
                       <CreditCard className="size-3" /> Collect
                     </Button>
                   )}
                   <Link
                     href={`/residents/${resident._id}`}
-                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900"
+                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-2xs hover:bg-slate-50"
                   >
                     Profile
                   </Link>
@@ -394,9 +401,11 @@ export function ResidentsPage() {
                   <tr key={resident._id} className="hover:bg-slate-50">
                     <td className="px-3.5 py-3 font-medium text-slate-800">
                       {resident.roomId
-                        ? `Room ${formatRoomNumber(resident.roomId.roomNumber)}${
-                            resident.status === 'inactive' ? ' (Vacated)' : ''
-                          }`
+                        ? `${
+                            resident.nickname
+                              ? `(${resident.nickname} - Room ${formatRoomNumber(resident.roomId.roomNumber)})`
+                              : `Room ${formatRoomNumber(resident.roomId.roomNumber)}`
+                          }${resident.status === 'inactive' ? ' (Vacated)' : ''}`
                         : 'Vacated'}
                       <p className="mt-0.5 text-[11px] font-normal text-slate-400">
                         {resident.roomId ? `Floor ${resident.roomId.floor}` : '—'}
@@ -405,6 +414,7 @@ export function ResidentsPage() {
                     <td className="px-3.5 py-3">
                       <Link href={`/residents/${resident._id}`} className="font-medium text-slate-900 hover:underline">
                         {resident.fullName}
+                        {resident.nickname ? <span className="text-slate-400 font-normal"> ({resident.nickname})</span> : null}
                       </Link>
                       <p className="mt-0.5 text-[11px] text-slate-400">
                         {resident.phone}
@@ -533,6 +543,17 @@ export function ResidentsPage() {
                   onChange={(e) => update('monthlyRent', e.target.value)}
                   className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal"
                 />
+              </label>
+              <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium text-slate-700">
+                Rent payment cycle *
+                <select
+                  value={form.rentPaymentType}
+                  onChange={(e) => update('rentPaymentType', e.target.value)}
+                  className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:text-sm font-normal"
+                >
+                  <option value="running">Running Month (চলতি মাস)</option>
+                  <option value="postpaid">After 1 Month Stay (মাস শেষে)</option>
+                </select>
               </label>
               <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium text-slate-700">
                 Monthly WiFi charge (optional)
