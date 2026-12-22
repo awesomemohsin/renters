@@ -135,3 +135,15 @@
     cursor: pointer;
   }
 }
+
+/* Lock background page scroll whenever any modal, drawer, or overlay is open */
+html:has([role="dialog"], [aria-modal="true"], .fixed.inset-0),
+body:has([role="dialog"], [aria-modal="true"], .fixed.inset-0) {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+.fixed.inset-0,
+.fixed.inset-0 > * {
+  overscroll-behavior: contain;
+}
