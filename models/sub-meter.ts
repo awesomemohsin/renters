@@ -15,6 +15,21 @@ const subMeterSchema = new Schema(
       required: true,
     },
     description: { type: String, default: '', trim: true },
+    defaultAdjustmentType: {
+      type: String,
+      enum: ['per_unit', 'none', 'fixed', 'round_10'],
+      default: 'per_unit',
+      required: true,
+    },
+    defaultAdjustmentValue: {
+      type: Number,
+      default: 1,
+      min: 0,
+    },
+    defaultRoundToTen: {
+      type: Boolean,
+      default: false,
+    },
     hasHistoricalReadings: { type: Boolean, default: false },
   },
   { timestamps: true },
@@ -38,6 +53,13 @@ subMeterSchema.index(
 
 export type SubMeterDocument = InferSchemaType<typeof subMeterSchema> & {
   _id: mongoose.Types.ObjectId
+}
+
+if (
+  mongoose.models.SubMeter &&
+  !mongoose.models.SubMeter.schema.path('defaultAdjustmentValue')
+) {
+  delete mongoose.models.SubMeter
 }
 
 export const SubMeter =

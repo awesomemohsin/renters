@@ -17,6 +17,13 @@ export function isValidBillingMonth(value: unknown): value is string {
   return typeof value === 'string' && BILLING_MONTH_REGEX.test(value.trim())
 }
 
+export function getPreviousBillingMonth(referenceDate = new Date()): string {
+  const year = referenceDate.getFullYear()
+  const month = referenceDate.getMonth() // 0-indexed: Jan = 0, so month === previous 1-indexed month
+  const prevDate = new Date(year, month - 1, 1)
+  return `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`
+}
+
 export function roundUnits(value: number): number {
   return Math.round((value + Number.EPSILON) * 10000) / 10000
 }
@@ -223,17 +230,19 @@ export async function recalculateMonthlyAllocations(
 
   const additionalChargeRate = cycle.additionalChargeRate ?? 1
 
-  const [rooms, activeResidents, mainMeters, readings, bills, existingAllocations] =
+  const [rooms, activeResidents, mainMeters, subMeters, readings, bills, existingAllocations] =
     await Promise.all([
       Room.find().sort({ roomNumber: 1 }).session(session ?? null).lean(),
       Resident.find({ status: 'active' }).session(session ?? null).lean(),
       MainMeter.find().sort({ slotNumber: 1 }).session(session ?? null).lean(),
+      SubMeter.find({ status: 'active' }).session(session ?? null).lean(),
       MonthlySubMeterReading.find({ billingMonth }).session(session ?? null).lean(),
       MonthlyMainMeterBill.find({ billingMonth }).session(session ?? null).lean(),
       MonthlyElectricityAllocation.find({ billingMonth }).session(session ?? null),
     ])
 
   const roomById = new Map(rooms.map((r) => [String(r._id), r]))
+  const subMeterByRoomId = new Map(subMeters.map((s) => [String(s.roomId), s]))
   const residentByRoomId = new Map(
     activeResidents
       .filter((res) => res.roomId)
@@ -307,10 +316,27 @@ export async function recalculateMonthlyAllocations(
       const residentName = reading.residentName ?? activeResident?.fullName ?? null
       const isVacant = reading.isVacant ?? !activeResident
 
-      // Preserve any room-specific manual adjustment already saved on this allocation
-      const existingAdjType = (existingAlloc?.adjustmentType as ElectricityAdjustmentType | undefined) ?? 'per_unit'
-      const existingAdjValue = Number(existingAlloc?.adjustmentValue ?? 0)
-      const existingRoundToTen = Boolean(existingAlloc?.roundToTen ?? false)
+      // Preserve any room-specific manual adjustment already saved on this allocation;
+      // otherwise initialize from this room's Sub-Meter default adjustment policy!
+      const subMeter = subMeterByRoomId.get(share.roomId) as
+        | {
+            defaultAdjustmentType?: ElectricityAdjustmentType
+            defaultAdjustmentValue?: number
+            defaultRoundToTen?: boolean
+          }
+        | undefined
+      const existingAdjType =
+        (existingAlloc?.adjustmentType as ElectricityAdjustmentType | undefined) ??
+        subMeter?.defaultAdjustmentType ??
+        'per_unit'
+      const existingAdjValue =
+        existingAlloc !== undefined
+          ? Number(existingAlloc.adjustmentValue ?? 0)
+          : Number(subMeter?.defaultAdjustmentValue ?? share.additionalChargeRate)
+      const existingRoundToTen =
+        existingAlloc !== undefined
+          ? Boolean(existingAlloc.roundToTen ?? false)
+          : Boolean(subMeter?.defaultRoundToTen ?? false)
 
       const adjusted = computeRoomAdjustedElectricity({
         mainMeterShare: share.mainMeterShare,
@@ -320,6 +346,13 @@ export async function recalculateMonthlyAllocations(
         adjustmentValue: existingAdjValue,
         roundToTen: existingRoundToTen,
       })
+
+      const effectiveSavedRate =
+        adjusted.adjustmentType === 'per_unit'
+          ? adjusted.adjustmentValue > 0
+            ? adjusted.adjustmentValue
+            : share.additionalChargeRate
+          : 0
 
       if (existingAlloc) {
         const changed =
@@ -355,7 +388,7 @@ export async function recalculateMonthlyAllocations(
         existingAlloc.mainMeterTotalConsumption = distribution.totalConsumption
         existingAlloc.mainMeterBillAmount = bill.billAmount
         existingAlloc.mainMeterShare = share.mainMeterShare
-        existingAlloc.additionalChargeRate = share.additionalChargeRate
+        existingAlloc.additionalChargeRate = effectiveSavedRate
         existingAlloc.adjustmentType = adjusted.adjustmentType
         existingAlloc.adjustmentValue = adjusted.adjustmentValue
         existingAlloc.roundToTen = adjusted.roundToTen
@@ -385,7 +418,7 @@ export async function recalculateMonthlyAllocations(
               mainMeterTotalConsumption: distribution.totalConsumption,
               mainMeterBillAmount: bill.billAmount,
               mainMeterShare: share.mainMeterShare,
-              additionalChargeRate: share.additionalChargeRate,
+              additionalChargeRate: effectiveSavedRate,
               adjustmentType: adjusted.adjustmentType,
               adjustmentValue: adjusted.adjustmentValue,
               roundToTen: adjusted.roundToTen,
@@ -584,8 +617,7 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
     const bill = billByMainMeterId.get(meterIdStr) ?? null
 
     const meterCategory: 'tenant' | 'own_use' =
-      (meter as { meterCategory?: 'tenant' | 'own_use' }).meterCategory ??
-      (meter.slotNumber > 10 ? 'own_use' : 'tenant')
+      (meter as { meterCategory?: 'tenant' | 'own_use' }).meterCategory ?? 'tenant'
     const isOwnUse = meterCategory === 'own_use'
 
     let distributionStatus:
@@ -681,20 +713,21 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
     allocations.reduce((sum, a) => sum + a.finalElectricityAmount, 0),
   )
 
+  const activeMetersWithUsage = activeMainMetersWithRooms.filter((m) => m.totalConsumption > 0)
   const canFinalize =
     cycle.status === 'draft' &&
     rooms.length === 26 &&
     unassignedRoomNumbers.length === 0 &&
     missingReadingRoomNumbers.length === 0 &&
-    activeMainMetersWithRooms.length > 0 &&
-    mainMetersPendingBills === 0 &&
-    activeMainMetersWithRooms.every((m) => m.distributionStatus === 'distributed') &&
-    allocations.length === 26
+    activeMetersWithUsage.length > 0 &&
+    activeMetersWithUsage.every((m) => m.distributionStatus === 'distributed')
 
-  const defaultMonths = ['2026-10', '2026-11', '2026-12']
+  const prevMonth = getPreviousBillingMonth()
+  const currMonth = new Date().toISOString().slice(0, 7)
   const availableMonths = Array.from(
     new Set([
-      ...defaultMonths,
+      prevMonth,
+      currMonth,
       billingMonth,
       ...(readingMonths as string[]),
       ...(billMonths as string[]),

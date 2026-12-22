@@ -61,19 +61,19 @@ export const MAIN_METER_SLOTS: {
   serialNumber: string
   meterCategory: 'tenant' | 'own_use'
 }[] = [
-  { slotNumber: 1, name: 'Main Meter 01', serialNumber: '1596', meterCategory: 'tenant' },
-  { slotNumber: 2, name: 'Main Meter 02', serialNumber: '1117', meterCategory: 'tenant' },
-  { slotNumber: 3, name: 'Main Meter 03', serialNumber: '1140', meterCategory: 'tenant' },
-  { slotNumber: 4, name: 'Main Meter 04', serialNumber: '1141', meterCategory: 'tenant' },
-  { slotNumber: 5, name: 'Main Meter 05', serialNumber: '1520', meterCategory: 'tenant' },
-  { slotNumber: 6, name: 'Main Meter 06', serialNumber: '1521', meterCategory: 'tenant' },
-  { slotNumber: 7, name: 'Main Meter 07', serialNumber: '1522', meterCategory: 'tenant' },
-  { slotNumber: 8, name: 'Main Meter 08', serialNumber: '1523', meterCategory: 'tenant' },
-  { slotNumber: 9, name: 'Main Meter 09', serialNumber: '1591', meterCategory: 'tenant' },
-  { slotNumber: 10, name: 'Main Meter 10', serialNumber: '1595', meterCategory: 'tenant' },
-  { slotNumber: 11, name: 'IPS', serialNumber: '1592', meterCategory: 'own_use' },
-  { slotNumber: 12, name: 'Kitchen', serialNumber: '1593', meterCategory: 'own_use' },
-  { slotNumber: 13, name: 'Motor', serialNumber: '1594', meterCategory: 'own_use' },
+  { slotNumber: 1, name: 'Main Meter 01', serialNumber: '1117', meterCategory: 'tenant' },
+  { slotNumber: 2, name: 'Main Meter 02', serialNumber: '1140', meterCategory: 'tenant' },
+  { slotNumber: 3, name: 'Main Meter 03', serialNumber: '1141', meterCategory: 'tenant' },
+  { slotNumber: 4, name: 'Main Meter 04', serialNumber: '1520', meterCategory: 'tenant' },
+  { slotNumber: 5, name: 'Main Meter 05', serialNumber: '1521', meterCategory: 'tenant' },
+  { slotNumber: 6, name: 'Main Meter 06', serialNumber: '1522', meterCategory: 'tenant' },
+  { slotNumber: 7, name: 'Main Meter 07', serialNumber: '1523', meterCategory: 'tenant' },
+  { slotNumber: 8, name: 'Main Meter 08', serialNumber: '1594', meterCategory: 'tenant' },
+  { slotNumber: 9, name: 'Main Meter 09', serialNumber: '1595', meterCategory: 'tenant' },
+  { slotNumber: 10, name: 'Main Meter 10', serialNumber: '1596', meterCategory: 'tenant' },
+  { slotNumber: 11, name: 'IPS', serialNumber: '1591', meterCategory: 'own_use' },
+  { slotNumber: 12, name: 'Kitchen', serialNumber: '1592', meterCategory: 'own_use' },
+  { slotNumber: 13, name: 'Motor', serialNumber: '1593', meterCategory: 'own_use' },
 ]
 
 export async function ensureMainMetersExist() {

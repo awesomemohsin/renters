@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+import { computeRoomAdjustedElectricity, getPreviousBillingMonth } from '@/lib/electricity-calculations'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
+import { MonthlyElectricityAllocation } from '@/models/monthly-electricity-allocation'
 import { SubMeter } from '@/models/sub-meter'
 
 const cleanString = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
@@ -71,6 +73,25 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           subMeter.description = cleanString(body.description)
         }
 
+        let adjustmentChanged = false
+        if (body.defaultAdjustmentType !== undefined) {
+          if (['per_unit', 'none', 'fixed', 'round_10'].includes(body.defaultAdjustmentType)) {
+            subMeter.defaultAdjustmentType = body.defaultAdjustmentType
+            adjustmentChanged = true
+          }
+        }
+        if (body.defaultAdjustmentValue !== undefined) {
+          const val = Number(body.defaultAdjustmentValue)
+          if (Number.isFinite(val) && val >= 0) {
+            subMeter.defaultAdjustmentValue = val
+            adjustmentChanged = true
+          }
+        }
+        if (body.defaultRoundToTen !== undefined) {
+          subMeter.defaultRoundToTen = Boolean(body.defaultRoundToTen)
+          adjustmentChanged = true
+        }
+
         if (body.status !== undefined) {
           if (!['active', 'inactive'].includes(body.status)) {
             throw new Error('INVALID_STATUS')
@@ -89,6 +110,33 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         }
 
         await subMeter.save({ session })
+
+        // Apply updated adjustment ONLY to active/current & future draft months (never finalized or older months)
+        if (adjustmentChanged) {
+          const activeDraftMonth = getPreviousBillingMonth()
+          const draftAllocs = await MonthlyElectricityAllocation.find({
+            roomId: subMeter.roomId,
+            billingMonth: { $gte: activeDraftMonth },
+            status: 'draft',
+          }).session(session)
+
+          for (const alloc of draftAllocs) {
+            const adjusted = computeRoomAdjustedElectricity({
+              mainMeterShare: Number(alloc.mainMeterShare ?? 0),
+              consumption: Number(alloc.consumption ?? 0),
+              defaultRate: Number(subMeter.defaultAdjustmentValue ?? 1),
+              adjustmentType: subMeter.defaultAdjustmentType as 'per_unit' | 'none' | 'fixed' | 'round_10',
+              adjustmentValue: Number(subMeter.defaultAdjustmentValue ?? 0),
+              roundToTen: Boolean(subMeter.defaultRoundToTen),
+            })
+            alloc.adjustmentType = adjusted.adjustmentType
+            alloc.adjustmentValue = adjusted.adjustmentValue
+            alloc.roundToTen = adjusted.roundToTen
+            alloc.additionalCharge = adjusted.additionalCharge
+            alloc.finalElectricityAmount = adjusted.finalElectricityAmount
+            await alloc.save({ session })
+          }
+        }
       })
     } catch (error) {
       const code = (error as Error).message

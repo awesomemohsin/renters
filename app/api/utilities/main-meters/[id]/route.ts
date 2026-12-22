@@ -87,6 +87,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           meter.meterNumber = meterNumber
         }
 
+        if (body.meterCategory === 'tenant' || body.meterCategory === 'own_use') {
+          meter.meterCategory = body.meterCategory
+          if (body.meterCategory === 'own_use') {
+            meter.assignedRooms = []
+          }
+        }
+
         if (body.location !== undefined) {
           meter.location = cleanString(body.location)
         }

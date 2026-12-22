@@ -103,7 +103,7 @@ export async function POST(request: Request) {
           const assignedRoomIds: string[] = ((meter.assignedRooms ?? []) as unknown[]).map(
             (id: unknown) => String(id),
           )
-          const isOwnUse = meter.meterCategory === 'own_use' || meter.slotNumber > 10
+          const isOwnUse = meter.meterCategory === 'own_use'
           let totalConsumption = 0
 
           if (!isOwnUse) {
