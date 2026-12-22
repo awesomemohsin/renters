@@ -367,7 +367,11 @@ export function UtilitiesPage() {
       setTimeout(() => {
         qrCurrInputRef.current?.focus()
         qrCurrInputRef.current?.select()
+        qrCurrInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       }, 60)
+      setTimeout(() => {
+        qrCurrInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 320)
     }
   }
 
@@ -448,7 +452,11 @@ export function UtilitiesPage() {
       setTimeout(() => {
         qbAmountInputRef.current?.focus()
         qbAmountInputRef.current?.select()
+        qbAmountInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       }, 60)
+      setTimeout(() => {
+        qbAmountInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 320)
     }
   }
 
@@ -2852,11 +2860,11 @@ export function UtilitiesPage() {
             <div
               role="dialog"
               aria-modal="true"
-              className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200/80 max-h-[96vh] flex flex-col overflow-hidden"
+              className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200/80 max-h-[94dvh] flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
-              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5 sm:py-4">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="flex size-10 items-center justify-center rounded-2xl border border-orange-200 bg-orange-50 text-orange-700 shrink-0">
                     <Gauge className="size-5" />
@@ -3003,8 +3011,9 @@ export function UtilitiesPage() {
                           step="0.01"
                           value={qrCurr}
                           onChange={(e) => setQrCurr(e.target.value)}
+                          onFocus={(e) => e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'center' })}
                           placeholder={String(prevNum)}
-                          className="w-full rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-sm font-bold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
+                          className="w-full scroll-mb-24 rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-sm font-bold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
                         />
                       </div>
                     </div>
@@ -3091,11 +3100,11 @@ export function UtilitiesPage() {
             <div
               role="dialog"
               aria-modal="true"
-              className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200/80 max-h-[96vh] flex flex-col overflow-hidden"
+              className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200/80 max-h-[94dvh] flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
-              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5 sm:py-4">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="flex size-10 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50 text-amber-700 shrink-0">
                     <Zap className="size-5" />
@@ -3247,8 +3256,9 @@ export function UtilitiesPage() {
                         step="1"
                         value={qbAmount}
                         onChange={(e) => setQbAmount(e.target.value)}
+                        onFocus={(e) => e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'center' })}
                         placeholder={isBn ? 'টাকার পরিমাণ লিখুন...' : 'Enter bill amount...'}
-                        className="w-full rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-base font-extrabold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
+                        className="w-full scroll-mb-24 rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-base font-extrabold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
                       />
                     </div>
 
