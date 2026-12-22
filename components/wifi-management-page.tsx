@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { Button } from '@/components/ui/button'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -35,7 +36,12 @@ type WiFiSubscriberItem = {
   devices: DeviceRef[]
   status: 'active' | 'inactive'
   notes: string
+  previousDue?: number
+  previousAdvance?: number
+  monthCharge?: number
+  totalPayable?: number
   paidForMonth: number
+  adjustedForMonth?: number
   dueForMonth: number
   paymentStatus: 'paid' | 'partial' | 'unpaid'
 }
@@ -50,6 +56,7 @@ type WiFiWorkspaceResponse = {
     totalDue: number
   }
   subscribers: WiFiSubscriberItem[]
+  roomResidents?: Record<string, { fullName: string; nickname: string; phone: string }>
 }
 
 const ALL_ROOMS = Array.from({ length: 26 }, (_, i) => i + 1)
@@ -74,8 +81,9 @@ export function WiFiManagementPage() {
   const [personName, setPersonName] = useState('')
   const [phone, setPhone] = useState('')
   const [monthlyCharge, setMonthlyCharge] = useState('')
-  const [deviceCount, setDeviceCount] = useState('1')
-  const [devices, setDevices] = useState<DeviceRef[]>([{ label: 'Device 1', macRef: '' }])
+  const [phoneDevices, setPhoneDevices] = useState(1)
+  const [tvDevices, setTvDevices] = useState(0)
+  const [devices, setDevices] = useState<DeviceRef[]>([{ label: 'Phone 1', macRef: '' }])
   const [userStatus, setUserStatus] = useState<'active' | 'inactive'>('active')
   const [notes, setNotes] = useState('')
   const [savingUser, setSavingUser] = useState(false)
@@ -84,6 +92,7 @@ export function WiFiManagementPage() {
   // Standalone WiFi Bill Collection Modal (per card)
   const [payTarget, setPayTarget] = useState<WiFiSubscriberItem | null>(null)
   const [payAmount, setPayAmount] = useState('')
+  const [payRemainingAction, setPayRemainingAction] = useState<'due' | 'adjustment'>('due')
   const [payMethod, setPayMethod] = useState<'Cash' | 'bKash' | 'Nagad' | 'Bank'>('Cash')
   const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [payNotes, setPayNotes] = useState('')
@@ -96,21 +105,75 @@ export function WiFiManagementPage() {
   const [qcDueOnly, setQcDueOnly] = useState(true)
   const [qcSelectedId, setQcSelectedId] = useState('')
   const [qcAmount, setQcAmount] = useState('')
+  const [qcRemainingAction, setQcRemainingAction] = useState<'due' | 'adjustment'>('due')
   const [qcMethod, setQcMethod] = useState<'Cash' | 'bKash' | 'Nagad' | 'Bank'>('Cash')
   const [qcDate, setQcDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [qcNotes, setQcNotes] = useState('')
   const [qcSaving, setQcSaving] = useState(false)
   const [qcError, setQcError] = useState('')
   const qcAmountRef = useRef<HTMLInputElement>(null)
+  const [wifiUnsavedAction, setWifiUnsavedAction] = useState<{
+    source: 'quick' | 'card'
+    amount: string
+    proceed: () => void
+  } | null>(null)
+
+  const hasUnsavedWifi =
+    (quickCollectOpen && qcAmount.trim() !== '' && Number(qcAmount) > 0 && !qcSaving) ||
+    (Boolean(payTarget) && payAmount.trim() !== '' && Number(payAmount) > 0 && !savingPay)
+
+  useEffect(() => {
+    if (!hasUnsavedWifi) return
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [hasUnsavedWifi])
+
+  const requestCloseQuickCollect = () => {
+    if (qcAmount.trim() !== '' && Number(qcAmount) > 0 && !qcSaving) {
+      setWifiUnsavedAction({
+        source: 'quick',
+        amount: qcAmount,
+        proceed: () => {
+          setQcAmount('')
+          setQuickCollectOpen(false)
+        },
+      })
+      return
+    }
+    setQuickCollectOpen(false)
+  }
+
+  const requestClosePayCard = () => {
+    if (payAmount.trim() !== '' && Number(payAmount) > 0 && !savingPay) {
+      setWifiUnsavedAction({
+        source: 'card',
+        amount: payAmount,
+        proceed: () => {
+          setPayAmount('')
+          setPayTarget(null)
+        },
+      })
+      return
+    }
+    setPayTarget(null)
+  }
 
   const openQuickCollectModal = () => {
-    const subs = (data?.subscribers ?? []).filter((s) => s.status === 'active')
+    // Include active users AND discontinued users who still have unpaid dues
+    const subs = (data?.subscribers ?? []).filter(
+      (s) => s.status === 'active' || s.dueForMonth > 0,
+    )
     const dueSubs = subs.filter((s) => s.dueForMonth > 0)
     const initialList = dueSubs.length > 0 ? dueSubs : subs
     setQcFloor(0)
     setQcDueOnly(dueSubs.length > 0)
     setQcSelectedId(initialList[0]?._id ?? '')
     setQcAmount('') // Always blank for easy partial payments
+    setQcRemainingAction('due')
     setQcMethod('Cash')
     setQcDate(new Date().toISOString().slice(0, 10))
     setQcNotes('')
@@ -122,6 +185,20 @@ export function WiFiManagementPage() {
   }
 
   const selectQcSubscriber = (sub: WiFiSubscriberItem) => {
+    if (sub._id === qcSelectedId) return
+    if (qcAmount.trim() !== '' && Number(qcAmount) > 0 && !qcSaving) {
+      setWifiUnsavedAction({
+        source: 'quick',
+        amount: qcAmount,
+        proceed: () => {
+          setQcSelectedId(sub._id)
+          setQcAmount('')
+          setQcError('')
+          setTimeout(() => qcAmountRef.current?.focus(), 60)
+        },
+      })
+      return
+    }
     setQcSelectedId(sub._id)
     setQcAmount('')
     setQcError('')
@@ -151,6 +228,7 @@ export function WiFiManagementPage() {
           method: qcMethod,
           paidDate: qcDate,
           notes: qcNotes.trim(),
+          remainingAction: qcRemainingAction,
         }),
       })
       const json = await res.json()
@@ -192,26 +270,53 @@ export function WiFiManagementPage() {
     loadData(selectedMonth)
   }, [selectedMonth, loadData])
 
-  const syncDeviceCount = (countStr: string) => {
-    setDeviceCount(countStr)
-    const count = Math.max(1, Math.min(10, Math.floor(Number(countStr) || 1)))
+  const syncPhoneTvDevices = (nextPhone: number, nextTv: number) => {
+    const p = Math.max(0, Math.min(10, nextPhone))
+    const t = Math.max(0, Math.min(5, nextTv))
+    // Keep at least 1 total device
+    if (p + t < 1) return
+    setPhoneDevices(p)
+    setTvDevices(t)
     setDevices((prev) => {
+      const prevPhones = prev.filter((d) => !d.label.toLowerCase().startsWith('tv'))
+      const prevTvs = prev.filter((d) => d.label.toLowerCase().startsWith('tv'))
       const next: DeviceRef[] = []
-      for (let i = 0; i < count; i++) {
-        next.push(prev[i] ?? { label: `Device ${i + 1}`, macRef: '' })
+      for (let i = 0; i < p; i++) {
+        next.push({ label: `Phone ${i + 1}`, macRef: prevPhones[i]?.macRef ?? '' })
+      }
+      for (let i = 0; i < t; i++) {
+        next.push({ label: `TV ${i + 1}`, macRef: prevTvs[i]?.macRef ?? '' })
       }
       return next
     })
   }
 
+  const applyRoomAutoFill = (nextRoom: string, isAdding: boolean) => {
+    setRoomNumber(nextRoom)
+    if (!isAdding) return
+    const res = data?.roomResidents?.[nextRoom]
+    if (res) {
+      setPersonName(res.nickname || res.fullName)
+      setPhone(res.phone || '')
+    } else {
+      setPersonName('')
+      setPhone('')
+    }
+  }
+
   const openAddModal = () => {
     setEditingId(null)
-    setRoomNumber('1')
-    setPersonName('')
-    setPhone('')
+    const firstOccupied =
+      ALL_ROOMS.find((rn) => Boolean(data?.roomResidents?.[String(rn)])) ?? 1
+    const initRoom = String(firstOccupied)
+    setRoomNumber(initRoom)
+    const res = data?.roomResidents?.[initRoom]
+    setPersonName(res ? res.nickname || res.fullName : '')
+    setPhone(res?.phone || '')
     setMonthlyCharge('')
-    setDeviceCount('1')
-    setDevices([{ label: 'Device 1', macRef: '' }])
+    setPhoneDevices(1)
+    setTvDevices(0)
+    setDevices([{ label: 'Phone 1', macRef: '' }])
     setUserStatus('active')
     setNotes('')
     setFormError('')
@@ -224,11 +329,19 @@ export function WiFiManagementPage() {
     setPersonName(sub.personName)
     setPhone(sub.phone || '')
     setMonthlyCharge(String(sub.monthlyCharge))
-    const cnt = Math.max(1, sub.deviceCount || 1)
-    setDeviceCount(String(cnt))
+    const existingDevs = sub.devices ?? []
+    const existingTvs = existingDevs.filter((d) => d.label.toLowerCase().startsWith('tv'))
+    const existingPhones = existingDevs.filter((d) => !d.label.toLowerCase().startsWith('tv'))
+    const tCnt = existingTvs.length
+    const pCnt = Math.max(tCnt === 0 ? 1 : 0, existingPhones.length || (sub.deviceCount || 1) - tCnt)
+    setPhoneDevices(pCnt)
+    setTvDevices(tCnt)
     const list: DeviceRef[] = []
-    for (let i = 0; i < cnt; i++) {
-      list.push(sub.devices[i] ?? { label: `Device ${i + 1}`, macRef: '' })
+    for (let i = 0; i < pCnt; i++) {
+      list.push({ label: `Phone ${i + 1}`, macRef: existingPhones[i]?.macRef ?? '' })
+    }
+    for (let i = 0; i < tCnt; i++) {
+      list.push({ label: `TV ${i + 1}`, macRef: existingTvs[i]?.macRef ?? '' })
     }
     setDevices(list)
     setUserStatus(sub.status)
@@ -252,10 +365,11 @@ export function WiFiManagementPage() {
           personName: personName.trim(),
           phone: phone.trim(),
           monthlyCharge: Number(monthlyCharge || 0),
-          deviceCount: Number(deviceCount || 1),
+          deviceCount: Math.max(1, phoneDevices + tvDevices),
           devices,
           status: userStatus,
           notes: notes.trim(),
+          effectiveMonth: selectedMonth,
         }),
       })
       const json = await res.json()
@@ -299,6 +413,7 @@ export function WiFiManagementPage() {
   const openPayModal = (sub: WiFiSubscriberItem) => {
     setPayTarget(sub)
     setPayAmount('') // Always blank so partial payments are effortless
+    setPayRemainingAction('due')
     setPayMethod('Cash')
     setPayDate(new Date().toISOString().slice(0, 10))
     setPayNotes('')
@@ -327,6 +442,7 @@ export function WiFiManagementPage() {
           method: payMethod,
           paidDate: payDate,
           notes: payNotes.trim(),
+          remainingAction: payRemainingAction,
         }),
       })
       const json = await res.json()
@@ -397,9 +513,9 @@ export function WiFiManagementPage() {
               className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none"
             />
           </div>
-          <Button size="sm" onClick={openAddModal} className="h-8 sm:h-9 px-3 text-xs sm:text-sm">
+          <Button size="sm" onClick={openAddModal} className="hidden sm:inline-flex h-9 px-3 text-sm">
             <Plus className="size-3.5" />
-            {lang === 'bn' ? 'ইউজার যোগ করুন' : 'Add WiFi User'}
+            {lang === 'bn' ? 'নতুন ইউজার' : 'Add User'}
           </Button>
           <button
             type="button"
@@ -440,10 +556,10 @@ export function WiFiManagementPage() {
             <CreditCard className="size-4" />
           </span>
           <span className="text-left min-w-0">
-            <span className="block text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+            <span className="block text-xs sm:text-sm font-bold text-slate-900 leading-tight">
               {lang === 'bn' ? 'ওয়াইফাই বিল নিন' : 'Collect WiFi Bill'}
             </span>
-            <span className="block text-[10px] sm:text-xs font-medium text-sky-700/80 truncate">
+            <span className="block text-[10.5px] sm:text-xs font-medium text-sky-700/80">
               {lang === 'bn' ? `বকেয়া: ${formatCurrency(summary.totalDue)}` : `Due: ${formatCurrency(summary.totalDue)}`}
             </span>
           </span>
@@ -452,16 +568,16 @@ export function WiFiManagementPage() {
         <button
           type="button"
           onClick={openAddModal}
-          className="flex items-center justify-center gap-2 rounded-2xl border border-emerald-200/90 bg-gradient-to-br from-emerald-50 via-white to-teal-50 px-3 py-2.5 shadow-2xs transition-all hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99]"
+          className="flex items-center justify-center gap-2 rounded-2xl border border-emerald-200/90 bg-gradient-to-br from-emerald-50 via-white to-teal-50 px-2.5 sm:px-3 py-2.5 shadow-2xs transition-all hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99]"
         >
           <span className="flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm shadow-emerald-500/25">
             <Plus className="size-4" />
           </span>
           <span className="text-left min-w-0">
-            <span className="block text-xs sm:text-sm font-extrabold text-slate-900 truncate">
-              {lang === 'bn' ? 'ইউজার যোগ করুন' : 'Add WiFi User'}
+            <span className="block text-xs sm:text-sm font-bold text-slate-900 leading-tight">
+              {lang === 'bn' ? 'নতুন ইউজার' : 'Add User'}
             </span>
-            <span className="block text-[10px] sm:text-xs font-medium text-emerald-700/80 truncate">
+            <span className="block text-[10.5px] sm:text-xs font-medium text-emerald-700/80">
               {summary.totalActiveUsers} {lang === 'bn' ? 'জন সক্রিয়' : 'active'}
             </span>
           </span>
@@ -702,14 +818,21 @@ export function WiFiManagementPage() {
                 {lang === 'bn' ? 'রুম নাম্বার *' : 'Room *'}
                 <select
                   value={roomNumber}
-                  onChange={(e) => setRoomNumber(e.target.value)}
+                  onChange={(e) => applyRoomAutoFill(e.target.value, !editingId)}
                   className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold focus:border-sky-500 focus:outline-none"
                 >
-                  {ALL_ROOMS.map((rn) => (
-                    <option key={rn} value={rn}>
-                      Room {formatRoomNumber(rn)}
-                    </option>
-                  ))}
+                  {ALL_ROOMS.map((rn) => {
+                    const residentInfo = data?.roomResidents?.[String(rn)]
+                    const resLabel = residentInfo
+                      ? ` · ${residentInfo.nickname || residentInfo.fullName}`
+                      : ''
+                    return (
+                      <option key={rn} value={rn}>
+                        {lang === 'bn' ? 'রুম' : 'Room'} {formatRoomNumber(rn)}
+                        {resLabel}
+                      </option>
+                    )
+                  })}
                 </select>
               </label>
 
@@ -739,51 +862,86 @@ export function WiFiManagementPage() {
               </label>
 
               <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
-                {lang === 'bn' ? 'কতটি ডিভাইস? *' : 'How Many Devices? *'}
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  max="10"
-                  value={deviceCount}
-                  onChange={(e) => syncDeviceCount(e.target.value)}
-                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs font-bold focus:border-sky-500 focus:outline-none"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
-                {lang === 'bn' ? 'ফোন (ঐচ্ছিক)' : 'Phone (optional)'}
+                {lang === 'bn' ? 'মোবাইল নাম্বার' : 'Phone Number'}
                 <input
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="017XXXXXXXX"
-                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs focus:border-sky-500 focus:outline-none"
+                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs font-semibold focus:border-sky-500 focus:outline-none"
                 />
               </label>
 
-              <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
-                {lang === 'bn' ? 'নোট (ঐচ্ছিক)' : 'Note (optional)'}
-                <input
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Optional note"
-                  className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs focus:border-sky-500 focus:outline-none"
-                />
-              </label>
+              {/* Row 3: Phone & TV Device Steppers (- 1 +) side by side */}
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] font-bold text-slate-700">
+                  {lang === 'bn' ? 'ফোন ডিভাইস' : 'Phone'}
+                </span>
+                <div className="flex h-9 items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-1.5">
+                  <button
+                    type="button"
+                    onClick={() => syncPhoneTvDevices(phoneDevices - 1, tvDevices)}
+                    disabled={phoneDevices <= 0 || phoneDevices + tvDevices <= 1}
+                    className="flex size-7 items-center justify-center rounded-lg bg-white border border-slate-200 text-sm font-extrabold text-slate-700 hover:bg-sky-50 disabled:opacity-40"
+                  >
+                    −
+                  </button>
+                  <span className="text-sm font-extrabold text-slate-900">{phoneDevices}</span>
+                  <button
+                    type="button"
+                    onClick={() => syncPhoneTvDevices(phoneDevices + 1, tvDevices)}
+                    disabled={phoneDevices >= 10}
+                    className="flex size-7 items-center justify-center rounded-lg bg-white border border-slate-200 text-sm font-extrabold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
 
-              {/* Dynamic Optional Short MAC Reference Inputs (e.g. fc-ed) */}
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] font-bold text-slate-700">
+                  {lang === 'bn' ? 'টিভি (TV)' : 'TV'}
+                </span>
+                <div className="flex h-9 items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-1.5">
+                  <button
+                    type="button"
+                    onClick={() => syncPhoneTvDevices(phoneDevices, tvDevices - 1)}
+                    disabled={tvDevices <= 0 || phoneDevices + tvDevices <= 1}
+                    className="flex size-7 items-center justify-center rounded-lg bg-white border border-slate-200 text-sm font-extrabold text-slate-700 hover:bg-indigo-50 disabled:opacity-40"
+                  >
+                    −
+                  </button>
+                  <span className="text-sm font-extrabold text-slate-900">{tvDevices}</span>
+                  <button
+                    type="button"
+                    onClick={() => syncPhoneTvDevices(phoneDevices, tvDevices + 1)}
+                    disabled={tvDevices >= 5}
+                    className="flex size-7 items-center justify-center rounded-lg bg-white border border-slate-200 text-sm font-extrabold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              {/* Dynamic Short MAC Reference Inputs (e.g. fc-ed) */}
               <div className="col-span-2 rounded-xl border border-sky-100 bg-sky-50/50 p-2.5 space-y-2">
                 <p className="text-[11px] font-bold text-sky-900">
                   {lang === 'bn'
-                    ? 'ডিভাইস MAC রেফারেন্স (ঐচ্ছিক — প্রথম ও শেষ অক্ষর যেমন fc-ed)'
-                    : 'Device MAC References (Optional — e.g. first & last like fc-ed)'}
+                    ? 'ডিভাইস MAC রেফারেন্স (যেমন fc-ed)'
+                    : 'Device MAC References (e.g. fc-ed)'}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {devices.map((dev, idx) => (
                     <div key={idx} className="flex items-center gap-1">
-                      <span className="text-[10px] font-bold text-sky-700 shrink-0">#{idx + 1}</span>
+                      <span className="text-[10px] font-bold text-sky-700 shrink-0 min-w-[44px]">
+                        {dev.label.startsWith('TV')
+                          ? lang === 'bn'
+                            ? `টিভি ${dev.label.split(' ')[1]}`
+                            : dev.label
+                          : lang === 'bn'
+                            ? `ফোন ${dev.label.split(' ')[1] || idx + 1}`
+                            : dev.label}
+                      </span>
                       <input
                         type="text"
                         value={dev.macRef}
@@ -820,8 +978,8 @@ export function WiFiManagementPage() {
       {/* COLLECT STANDALONE WIFI BILL MODAL */}
       {payTarget && (
         <div
-          onClick={() => setPayTarget(null)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-2 sm:p-4"
+          onClick={requestClosePayCard}
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-2 sm:p-4"
         >
           <div
             role="dialog"
@@ -838,7 +996,7 @@ export function WiFiManagementPage() {
                   Room {formatRoomNumber(payTarget.roomNumber)} · {payTarget.personName} · {formatBillingMonth(selectedMonth)}
                 </p>
               </div>
-              <Button variant="ghost" size="icon-sm" onClick={() => setPayTarget(null)}>
+              <Button variant="ghost" size="icon-sm" onClick={requestClosePayCard}>
                 <X className="size-4" />
               </Button>
             </div>
@@ -866,6 +1024,32 @@ export function WiFiManagementPage() {
                   placeholder="0"
                   className="w-full rounded-xl border-2 border-sky-200 px-3 py-2 text-lg font-extrabold text-slate-950 focus:border-sky-600 focus:outline-none"
                 />
+                {payTarget.dueForMonth > 0 && Number(payAmount) > 0 && Number(payAmount) < payTarget.dueForMonth && (
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl border border-amber-200 bg-amber-50/70 p-2">
+                    <button
+                      type="button"
+                      onClick={() => setPayRemainingAction('due')}
+                      className={`rounded-lg border px-2 py-1.5 text-left text-[11px] font-bold transition ${
+                        payRemainingAction === 'due'
+                          ? 'border-indigo-600 bg-indigo-600 text-white'
+                          : 'border-slate-200 bg-white text-slate-700'
+                      }`}
+                    >
+                      {lang === 'bn' ? 'বকেয়া (Due)' : 'Due (Default)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPayRemainingAction('adjustment')}
+                      className={`rounded-lg border px-2 py-1.5 text-left text-[11px] font-bold transition ${
+                        payRemainingAction === 'adjustment'
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-slate-200 bg-white text-slate-700'
+                      }`}
+                    >
+                      {lang === 'bn' ? 'অ্যাডজাস্টমেন্ট' : 'Adjustment'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-4 gap-1.5">
@@ -896,7 +1080,7 @@ export function WiFiManagementPage() {
                   type="text"
                   value={payNotes}
                   onChange={(e) => setPayNotes(e.target.value)}
-                  placeholder={lang === 'bn' ? 'নোট (ঐচ্ছিক)' : 'Note (optional)'}
+                  placeholder={lang === 'bn' ? 'নোট' : 'Note'}
                   className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs"
                 />
               </div>
@@ -914,7 +1098,9 @@ export function WiFiManagementPage() {
       )}
       {/* Fast Top Quick Collect WiFi Bill Modal */}
       {quickCollectOpen && (() => {
-        const activeSubs = (data?.subscribers ?? []).filter((s) => s.status === 'active')
+        const activeSubs = (data?.subscribers ?? []).filter(
+          (s) => s.status === 'active' || s.dueForMonth > 0,
+        )
         const visibleSubs = activeSubs.filter((s) => {
           if (qcFloor !== 0 && s.floor !== qcFloor) return false
           if (qcDueOnly && s.dueForMonth <= 0) return false
@@ -925,7 +1111,7 @@ export function WiFiManagementPage() {
         return (
           <div
             className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4 sm:items-center"
-            onClick={() => setQuickCollectOpen(false)}
+            onClick={requestCloseQuickCollect}
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -945,7 +1131,7 @@ export function WiFiManagementPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setQuickCollectOpen(false)}
+                  onClick={requestCloseQuickCollect}
                   className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
                   <X className="size-4" />
@@ -1070,6 +1256,49 @@ export function WiFiManagementPage() {
                       placeholder={lang === 'bn' ? 'টাকা লিখুন...' : 'Enter amount...'}
                       className="mt-1 w-full rounded-xl border-2 border-sky-300 bg-white px-3 py-2 text-base font-extrabold text-slate-950 focus:border-sky-600 focus:outline-none"
                     />
+                    {selectedSub.dueForMonth > 0 && Number(qcAmount) > 0 && Number(qcAmount) < selectedSub.dueForMonth && (
+                      <div className="mt-2 space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/70 p-2">
+                        <p className="text-[10.5px] font-bold text-amber-950">
+                          {lang === 'bn'
+                            ? `অবশিষ্ট ৳${(selectedSub.dueForMonth - Number(qcAmount)).toLocaleString()} কীভাবে রাখবেন?`
+                            : `Remaining ৳${(selectedSub.dueForMonth - Number(qcAmount)).toLocaleString()}:`}
+                        </p>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setQcRemainingAction('due')}
+                            className={`rounded-lg border px-2 py-1.5 text-left transition ${
+                              qcRemainingAction === 'due'
+                                ? 'border-indigo-600 bg-indigo-600 text-white'
+                                : 'border-slate-200 bg-white text-slate-700'
+                            }`}
+                          >
+                            <span className="block text-[11px] font-bold">
+                              {lang === 'bn' ? 'বকেয়া (Due)' : 'Due (Default)'}
+                            </span>
+                            <span className={`block text-[9.5px] ${qcRemainingAction === 'due' ? 'text-indigo-100' : 'text-slate-500'}`}>
+                              {lang === 'bn' ? 'পরের মাসে যোগ হবে' : 'Carry next month'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setQcRemainingAction('adjustment')}
+                            className={`rounded-lg border px-2 py-1.5 text-left transition ${
+                              qcRemainingAction === 'adjustment'
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : 'border-slate-200 bg-white text-slate-700'
+                            }`}
+                          >
+                            <span className="block text-[11px] font-bold">
+                              {lang === 'bn' ? 'অ্যাডজাস্টমেন্ট' : 'Adjustment'}
+                            </span>
+                            <span className={`block text-[9.5px] ${qcRemainingAction === 'adjustment' ? 'text-emerald-100' : 'text-slate-500'}`}>
+                              {lang === 'bn' ? 'ডিসকাউন্ট (৳0 বাকি)' : 'Discount (৳0 due)'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-4 gap-1.5">
@@ -1100,7 +1329,7 @@ export function WiFiManagementPage() {
                       type="text"
                       value={qcNotes}
                       onChange={(e) => setQcNotes(e.target.value)}
-                      placeholder={lang === 'bn' ? 'নোট (ঐচ্ছিক)' : 'Note (optional)'}
+                      placeholder={lang === 'bn' ? 'নোট' : 'Note'}
                       className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
                     />
                   </div>
@@ -1120,6 +1349,28 @@ export function WiFiManagementPage() {
           </div>
         )
       })()}
+      {/* Unsaved WiFi Collection Protection Modal */}
+      <UnsavedChangesDialog
+        open={Boolean(wifiUnsavedAction)}
+        amountLabel={wifiUnsavedAction?.amount}
+        saving={qcSaving || savingPay}
+        onSave={async () => {
+          const src = wifiUnsavedAction?.source
+          setWifiUnsavedAction(null)
+          const fakeEvent = { preventDefault: () => {} } as React.FormEvent
+          if (src === 'quick') {
+            await handleQuickCollectSubmit(fakeEvent)
+          } else if (src === 'card') {
+            await handleCollectPayment(fakeEvent)
+          }
+        }}
+        onDiscard={() => {
+          const action = wifiUnsavedAction
+          setWifiUnsavedAction(null)
+          action?.proceed()
+        }}
+        onCancel={() => setWifiUnsavedAction(null)}
+      />
     </main>
   )
 }
