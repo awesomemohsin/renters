@@ -7,13 +7,10 @@ const isVercelBlobUrl = (url?: string | null): url is string =>
 import { recordActivity } from '@/lib/activity-log'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import { computeBillCategoryState } from '@/lib/monthly-billing'
-import { getResidentWiFiDetails } from '@/lib/wifi'
 import { MonthlyBill } from '@/models/monthly-bill'
 import { Payment } from '@/models/payment'
 import { Resident } from '@/models/resident'
 import { Room } from '@/models/room'
-import { WiFiConfiguration } from '@/models/wifi-configuration'
-import { WiFiDevice } from '@/models/wifi-device'
 
 const STRING_FIELDS = [
   'fullName',
@@ -26,6 +23,7 @@ const STRING_FIELDS = [
   'motherName',
   'phone',
   'alternativePhone',
+  'phoneImei',
   'nidNumber',
   'dateOfBirth',
   'permanentAddress',
@@ -46,10 +44,9 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     if (!resident) {
       return NextResponse.json({ error: 'Resident not found.' }, { status: 404 })
     }
-    const [rawBills, payments, wifiDetails] = await Promise.all([
+    const [rawBills, payments] = await Promise.all([
       MonthlyBill.find({ residentId: id }).sort({ billingMonth: -1 }).lean(),
       Payment.find({ residentId: id }).sort({ paymentDate: -1, createdAt: -1 }).lean(),
-      getResidentWiFiDetails(id),
     ])
     const bills = rawBills.map((bill: {
       monthlyRent: number
@@ -65,7 +62,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       ...bill,
       categoryState: computeBillCategoryState(bill),
     }))
-    return NextResponse.json({ resident, bills, payments, wifi: wifiDetails })
+    return NextResponse.json({ resident, bills, payments })
   } catch {
     return NextResponse.json({ error: 'Unable to load resident.' }, { status: 500 })
   }
@@ -110,29 +107,6 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           // Historical roomId is preserved intentionally for historical records.
 
           await resident.save({ session })
-
-          // Deactivate any active WiFi configurations for this resident while preserving history
-          await WiFiConfiguration.updateMany(
-            { residentId: resident._id, status: 'active' },
-            { $set: { status: 'inactive', endDate: today } },
-            { session },
-          )
-
-          // Deactivate active devices to free MAC addresses for reuse while preserving history
-          await WiFiDevice.updateMany(
-            { residentId: resident._id, status: 'active' },
-            {
-              $set: { status: 'inactive', deactivatedDate: today },
-              $push: {
-                history: {
-                  action: 'deactivated',
-                  timestamp: new Date(),
-                  details: 'Deactivated due to resident vacating room',
-                },
-              },
-            },
-            { session },
-          )
         } else {
           for (const key of STRING_FIELDS) {
             if (body[key] !== undefined) {

@@ -3,7 +3,6 @@ import mongoose from 'mongoose'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import { Resident } from '@/models/resident'
 import { Room } from '@/models/room'
-import { WiFiConfiguration } from '@/models/wifi-configuration'
 
 export async function POST(
   request: Request,
@@ -144,13 +143,6 @@ export async function POST(
           newRoom.monthlyRent = newMonthlyRent
         }
         await newRoom.save(queryOpts)
-
-        // Update WiFi Configuration if active for this resident
-        await WiFiConfiguration.updateMany(
-          { residentId: resident._id },
-          { $set: { roomId: newRoom._id } },
-          queryOpts,
-        )
 
         resultData = {
           residentName: resident.fullName,

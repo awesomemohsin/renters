@@ -11,6 +11,15 @@ type LanguageContextValue = {
 }
 
 const STORAGE_KEY = 'renters_language'
+const COOKIE_KEY = 'renters_lang'
+
+function writeLangCookie(value: Language) {
+  try {
+    document.cookie = `${COOKIE_KEY}=${value}; path=/; max-age=31536000; SameSite=Lax`
+  } catch {
+    // Ignore cookie errors
+  }
+}
 
 const LanguageContext = createContext<LanguageContextValue>({
   lang: 'bn',
@@ -19,20 +28,31 @@ const LanguageContext = createContext<LanguageContextValue>({
   t: (key) => translations.bn[key],
 })
 
-export function LanguageProvider({ children }: { children: ReactNode }) {
-  // Default language is Bangla ('bn') on both SSR and initial client render to avoid hydration mismatch
-  const [lang, setLangState] = useState<Language>('bn')
+export function LanguageProvider({
+  children,
+  initialLang = 'bn',
+}: {
+  children: ReactNode
+  initialLang?: Language
+}) {
+  // Matches server-rendered cookie language immediately — zero reload flash & zero hydration mismatch
+  const [lang, setLangState] = useState<Language>(initialLang)
 
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_KEY)
-      if (saved === 'en' || saved === 'bn') {
-        setLangState(saved)
+      // One-time migration if user previously had localStorage saved before cookie was added
+      const hasCookie = document.cookie.includes(`${COOKIE_KEY}=`)
+      if (!hasCookie) {
+        const saved = window.localStorage.getItem(STORAGE_KEY)
+        if (saved === 'en' || saved === 'bn') {
+          writeLangCookie(saved)
+          if (saved !== lang) setLangState(saved)
+        }
       }
     } catch {
       // Ignore storage access errors
     }
-  }, [])
+  }, [lang])
 
   useEffect(() => {
     try {
@@ -44,6 +64,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   const setLang = (next: Language) => {
     setLangState(next)
+    writeLangCookie(next)
     try {
       window.localStorage.setItem(STORAGE_KEY, next)
     } catch {

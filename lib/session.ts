@@ -3,6 +3,7 @@
 
 export const SESSION_COOKIE_NAME = 'renters_session'
 export const DEFAULT_SESSION_MAX_AGE = 24 * 60 * 60 // 24 hours in seconds (86,400s)
+export const REMEMBER_ME_SESSION_MAX_AGE = 90 * 24 * 60 * 60 // 90 days in seconds
 
 export function toBase64Url(str: string): string {
   if (typeof Buffer !== 'undefined') {

@@ -5,6 +5,7 @@ import {
   checkLoginRateLimit,
   createSessionToken,
   DEFAULT_SESSION_MAX_AGE,
+  REMEMBER_ME_SESSION_MAX_AGE,
   getClientIp,
   recordFailedAccountLogin,
   recordFailedLogin,
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
     const rawUsername = typeof body.username === 'string' ? body.username.trim().toLowerCase() : ''
     const password = typeof body.password === 'string' ? body.password : ''
     const totpCode = typeof body.totpCode === 'string' ? body.totpCode.trim() : ''
+    const rememberMe = Boolean(body.rememberMe)
     const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : undefined
 
     if (!password) {
@@ -238,7 +240,8 @@ export async function POST(request: Request) {
       resetLoginRateLimit(ip),
       resetAccountRateLimit(authenticatedActor.username),
     ])
-    const token = await createSessionToken(authenticatedActor)
+    const sessionMaxAge = rememberMe ? REMEMBER_ME_SESSION_MAX_AGE : DEFAULT_SESSION_MAX_AGE
+    const token = await createSessionToken(authenticatedActor, sessionMaxAge)
 
     await recordActivity(request, {
       actor: authenticatedActor,
@@ -266,7 +269,7 @@ export async function POST(request: Request) {
       secure: isProduction,
       sameSite: 'lax',
       path: '/',
-      maxAge: DEFAULT_SESSION_MAX_AGE,
+      maxAge: sessionMaxAge,
     })
 
     return response

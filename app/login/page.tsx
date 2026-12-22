@@ -33,6 +33,7 @@ function LoginForm() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [rememberMe, setRememberMe] = useState(true)
   const [requires2FA, setRequires2FA] = useState(false)
   const [totpCode, setTotpCode] = useState('')
   const [turnstileToken, setTurnstileToken] = useState('')
@@ -106,6 +107,7 @@ function LoginForm() {
           body: JSON.stringify({
             username: username.trim(),
             password,
+            rememberMe,
             totpCode: requires2FA ? totpCode.trim() : undefined,
             turnstileToken: TURNSTILE_SITE_KEY ? turnstileToken : undefined,
           }),
@@ -209,6 +211,21 @@ function LoginForm() {
             </button>
           </div>
         </div>
+
+        <label className="flex items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50/40 px-3 py-2 cursor-pointer select-none">
+          <span className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className="size-4 rounded border-indigo-300 accent-indigo-600"
+            />
+            Remember me
+          </span>
+          <span className="text-[10.5px] font-semibold text-indigo-600">
+            {rememberMe ? 'Stay signed in (90 days)' : '24 hours'}
+          </span>
+        </label>
 
         {requires2FA && (
           <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3.5 space-y-2">

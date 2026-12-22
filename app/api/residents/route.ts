@@ -138,9 +138,6 @@ export async function POST(request: Request) {
     if (!fullName || !phone || !roomId || !hasMonthlyRent) {
       return NextResponse.json({ error: 'Please complete all required fields.' }, { status: 400 })
     }
-    if (!nidNumber) {
-      return NextResponse.json({ error: "Renter's National ID (NID) is required." }, { status: 400 })
-    }
     if (!photoUrl) {
       return NextResponse.json({ error: "Renter's photograph is mandatory. Please upload an image." }, { status: 400 })
     }
@@ -201,6 +198,7 @@ export async function POST(request: Request) {
               motherName: cleanString(body.motherName),
               phone,
               alternativePhone: cleanString(body.alternativePhone),
+              phoneImei: cleanString(body.phoneImei),
               nidNumber,
               dateOfBirth: cleanString(body.dateOfBirth),
               permanentAddress,

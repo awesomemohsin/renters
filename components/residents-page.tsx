@@ -62,12 +62,10 @@ const empty = {
   motherName: '',
   phone: '',
   alternativePhone: '',
+  phoneImei: '',
   nidNumber: '',
   dateOfBirth: '',
   permanentAddress: '',
-  presentAddress: '',
-  occupation: '',
-  emergencyContact: '',
   roomId: '',
   monthlyRent: '',
   rentPaymentType: 'running',
@@ -83,17 +81,15 @@ const empty = {
 const formFields: [keyof typeof empty, string, string][] = [
   ['fullName', 'পূর্ণ নাম *', 'Full name *'],
   ['nickname', 'ডাকনাম', 'Nickname'],
-  ['spouseName', 'স্বামী/স্ত্রীর নাম', 'Spouse name'],
   ['fatherName', 'পিতার নাম', "Father's name"],
   ['motherName', 'মাতার নাম', "Mother's name"],
   ['phone', 'মোবাইল নাম্বার *', 'Phone number *'],
+  ['spouseName', 'স্বামী/স্ত্রীর নাম', 'Spouse name'],
   ['alternativePhone', 'বিকল্প মোবাইল', 'Alternative phone'],
-  ['nidNumber', 'জাতীয় পরিচয়পত্র (NID) *', 'NID number *'],
+  ['phoneImei', 'ফোন IMEI', 'Phone IMEI'],
+  ['nidNumber', 'জাতীয় পরিচয়পত্র (NID)', 'NID number'],
   ['dateOfBirth', 'জন্ম তারিখ', 'Date of birth'],
-  ['occupation', 'পেশা', 'Occupation'],
   ['permanentAddress', 'স্থায়ী ঠিকানা', 'Permanent address'],
-  ['presentAddress', 'বর্তমান ঠিকানা', 'Present address'],
-  ['emergencyContact', 'জরুরি যোগাযোগ', 'Emergency contact'],
   ['moveInDate', 'ওঠার তারিখ *', 'Move-in date *'],
 ]
 
@@ -567,7 +563,7 @@ export function ResidentsPage() {
                 <label key={key} className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
                   {isBn ? bnLabel : enLabel}
                   <input
-                    required={key === 'fullName' || key === 'phone' || key === 'moveInDate' || key === 'nidNumber'}
+                    required={key === 'fullName' || key === 'phone' || key === 'moveInDate'}
                     type={key === 'moveInDate' || key === 'dateOfBirth' ? 'date' : 'text'}
                     value={form[key]}
                     onChange={(e) => update(key, e.target.value)}

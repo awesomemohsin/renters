@@ -25,8 +25,7 @@ export function PhotoUploadField({
 }: PhotoUploadFieldProps) {
   const { lang } = useLanguage()
   const isBn = lang === 'bn'
-  const cameraInputRef = useRef<HTMLInputElement>(null)
-  const galleryInputRef = useRef<HTMLInputElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -64,8 +63,7 @@ export function PhotoUploadField({
       setError(isBn ? 'আপলোড করতে সমস্যা হয়েছে।' : 'Upload failed.')
     } finally {
       setUploading(false)
-      if (cameraInputRef.current) cameraInputRef.current.value = ''
-      if (galleryInputRef.current) galleryInputRef.current.value = ''
+      if (fileInputRef.current) fileInputRef.current.value = ''
     }
   }
 
@@ -138,58 +136,56 @@ export function PhotoUploadField({
           )}
         </button>
       ) : (
-        <div className="flex h-20 sm:h-24 w-full flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-slate-400">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => fileInputRef.current?.click()}
+          className="flex h-20 sm:h-24 w-full flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-slate-400 hover:border-indigo-400 hover:bg-indigo-50/30 transition disabled:opacity-50"
+        >
           {uploading ? (
             <Loader2 className="size-5 animate-spin text-indigo-600" />
           ) : (
             <>
               <ImageIcon className="size-5 text-slate-300" />
               <span className="mt-1 text-[10px] font-medium">
-                {isBn ? 'ছবি নেই' : 'No photo'}
+                {isBn ? 'ছবি দিন' : 'Add photo'}
               </span>
             </>
           )}
-        </div>
+        </button>
       )}
 
-      {/* Hidden Inputs: Camera & Gallery */}
+      {/* Single Unified File Input (Mobile OS shows Camera + Gallery automatically) */}
       <input
-        ref={cameraInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={(e) => handleFileSelected(e.target.files?.[0] ?? null)}
-      />
-      <input
-        ref={galleryInputRef}
+        ref={fileInputRef}
         type="file"
         accept="image/*"
         className="hidden"
         onChange={(e) => handleFileSelected(e.target.files?.[0] ?? null)}
       />
 
-      {/* Camera & Gallery Action Buttons */}
-      <div className="grid grid-cols-2 gap-1.5">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => cameraInputRef.current?.click()}
-          className="inline-flex items-center justify-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-[10.5px] sm:text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition disabled:opacity-50"
-        >
-          <Camera className="size-3 shrink-0" />
-          <span>{isBn ? 'ক্যামেরা' : 'Camera'}</span>
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => galleryInputRef.current?.click()}
-          className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-[10.5px] sm:text-xs font-bold text-emerald-700 hover:bg-emerald-50 transition disabled:opacity-50"
-        >
-          <ImageIcon className="size-3 shrink-0" />
-          <span>{isBn ? 'গ্যালারি' : 'Gallery'}</span>
-        </button>
-      </div>
+      {/* Single Clean Upload / Change Button */}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => fileInputRef.current?.click()}
+        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-[11px] sm:text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition disabled:opacity-50"
+      >
+        <Camera className="size-3.5 shrink-0" />
+        <span>
+          {uploading
+            ? isBn
+              ? 'আপলোড হচ্ছে...'
+              : 'Uploading...'
+            : value
+              ? isBn
+                ? 'ছবি বদলান'
+                : 'Change photo'
+              : isBn
+                ? 'ছবি আপলোড'
+                : 'Upload photo'}
+        </span>
+      </button>
 
       {error && <p className="text-[10.5px] font-semibold text-rose-600">{error}</p>}
 

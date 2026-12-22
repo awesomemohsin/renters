@@ -1,7 +1,24 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
+import { Hind_Siliguri, Plus_Jakarta_Sans } from 'next/font/google'
+import { cookies } from 'next/headers'
 import { LanguageProvider } from '@/components/language-provider'
+import type { Language } from '@/lib/i18n'
 import './globals.css'
+
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-plus-jakarta',
+  display: 'swap',
+})
+
+const hindSiliguri = Hind_Siliguri({
+  subsets: ['bengali', 'latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-hind-siliguri',
+  display: 'swap',
+})
 
 export const metadata: Metadata = {
   title: 'Renters | Smart Property & Utility Management Desk',
@@ -32,15 +49,22 @@ export const viewport: Viewport = {
   maximumScale: 1,
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  const cookieStore = await cookies()
+  const initialLang: Language = cookieStore.get('renters_lang')?.value === 'en' ? 'en' : 'bn'
+
   return (
-    <html lang="bn" className="light" style={{ colorScheme: 'light' }}>
-      <body className="antialiased">
-        <LanguageProvider>{children}</LanguageProvider>
+    <html
+      lang={initialLang}
+      className={`light ${plusJakarta.variable} ${hindSiliguri.variable}`}
+      style={{ colorScheme: 'light' }}
+    >
+      <body className="font-sans antialiased">
+        <LanguageProvider initialLang={initialLang}>{children}</LanguageProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>
