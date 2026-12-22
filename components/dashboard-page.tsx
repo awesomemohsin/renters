@@ -47,6 +47,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { QuickCollectModal, type QuickActionMode } from '@/components/quick-collect-modal'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
@@ -813,8 +814,13 @@ export function DashboardPage() {
     }
   }, [data])
 
+  if (loading && !data) {
+    return <PageLoadingOverlay />
+  }
+
   return (
     <div className="mx-auto max-w-7xl px-2.5 py-2.5 sm:px-6 sm:py-6 lg:px-8">
+      {loading && <PageLoadingOverlay />}
       {/* ----------------- Compact Top Header & Month Bar (Same Row on Mobile) ----------------- */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">

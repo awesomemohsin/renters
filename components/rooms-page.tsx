@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronRight, CircleDollarSign, DoorOpen, Pencil, Users, type LucideIcon } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -33,13 +34,16 @@ export function RoomsPage() {
   const [rent, setRent] = useState('')
   const [status, setStatus] = useState<Room['status']>('vacant')
   const [isSaving, setIsSaving] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
+    setLoading(true)
     fetch('/api/rooms')
       .then((response) => response.json())
       .then((data) => setRooms(data.rooms ?? []))
       .catch(() => setError('Unable to load rooms.'))
+      .finally(() => setLoading(false))
   }, [])
 
   const filteredRooms = useMemo(
@@ -81,6 +85,10 @@ export function RoomsPage() {
       setRent(data.room.monthlyRent == null ? '' : String(data.room.monthlyRent))
     }
     setIsSaving(false)
+  }
+
+  if (loading && rooms.length === 0) {
+    return <PageLoadingOverlay />
   }
 
   return (

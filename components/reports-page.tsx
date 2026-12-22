@@ -25,6 +25,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -363,8 +364,13 @@ export function ReportsPage() {
     URL.revokeObjectURL(url)
   }
 
+  if (loading && !data) {
+    return <PageLoadingOverlay />
+  }
+
   return (
     <div className="space-y-3 sm:space-y-5 print:m-0 print:p-0">
+      {loading && <PageLoadingOverlay />}
       {/* Top Header & Global Actions in 1 Row on Mobile */}
       <div className="flex items-center justify-between gap-2 border-b pb-2.5 sm:pb-4">
         <div className="min-w-0">

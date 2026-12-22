@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { CreditCard, Search, UserPlus, UserRound, X } from 'lucide-react'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
 import { useLanguage } from '@/components/language-provider'
+import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
@@ -106,19 +107,27 @@ export function ResidentsPage() {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadedOnce, setLoadedOnce] = useState(false)
   const [collectTarget, setCollectTarget] = useState<CollectibleBillTarget | null>(null)
 
   const load = async () => {
-    const response = await fetch(
-      `/api/residents?search=${encodeURIComponent(search)}&floor=${floor}&status=${status === 'all' ? '' : status}`,
-    )
-    const data = await response.json()
-    if (response.ok) {
-      setResidents(data.residents)
-      setRooms(data.rooms)
-      setSummary(data.summary)
-    } else {
-      setError(data.error)
+    setLoading(true)
+    try {
+      const response = await fetch(
+        `/api/residents?search=${encodeURIComponent(search)}&floor=${floor}&status=${status === 'all' ? '' : status}`,
+      )
+      const data = await response.json()
+      if (response.ok) {
+        setResidents(data.residents)
+        setRooms(data.rooms)
+        setSummary(data.summary)
+      } else {
+        setError(data.error)
+      }
+    } finally {
+      setLoading(false)
+      setLoadedOnce(true)
     }
   }
 
@@ -206,6 +215,10 @@ export function ResidentsPage() {
     [isBn ? 'সক্রিয় ভাড়াটিয়া' : 'Active residents', summary.active, isBn ? 'বর্তমানে বসবাসরত' : 'Currently living here'],
     [isBn ? 'খালি রুম' : 'Vacant rooms', summary.vacant, isBn ? 'ভাড়ার জন্য খালি' : 'Available for assignment'],
   ]
+
+  if (!loadedOnce && loading) {
+    return <PageLoadingOverlay />
+  }
 
   return (
     <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8 lg:py-10">

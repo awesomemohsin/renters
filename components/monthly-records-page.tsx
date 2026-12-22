@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
 import { useLanguage } from '@/components/language-provider'
+import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { QuickCollectModal, type QuickActionMode, type QuickRoomItem } from '@/components/quick-collect-modal'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
@@ -497,8 +498,13 @@ export function MonthlyRecordsPage() {
     unpaidResidents: 0,
   }
 
+  if (loading && !workspace) {
+    return <PageLoadingOverlay />
+  }
+
   return (
     <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
+      {loading && <PageLoadingOverlay />}
       {/* Compact Header & Month Selector */}
       <div className="flex flex-col justify-between gap-2 sm:gap-4 lg:flex-row lg:items-end">
         <div>

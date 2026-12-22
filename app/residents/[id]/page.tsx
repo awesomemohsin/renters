@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { RentersShell } from '@/components/renters-shell'
 import { Button } from '@/components/ui/button'
@@ -309,7 +310,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
   if (!resident) {
     return (
       <RentersShell currentPath="/residents" title="Resident profile">
-        <main className="mx-auto max-w-5xl px-5 py-10 text-slate-500 sm:px-8">Loading resident profile...</main>
+        <PageLoadingOverlay />
       </RentersShell>
     )
   }

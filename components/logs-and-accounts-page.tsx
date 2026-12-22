@@ -19,6 +19,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { Button } from '@/components/ui/button'
 
 type ActivityLogItem = {
@@ -367,6 +368,10 @@ export function LogsAndAccountsPage() {
     } catch {
       return iso
     }
+  }
+
+  if (loadingLogs && logs.length === 0 && !me) {
+    return <PageLoadingOverlay />
   }
 
   return (

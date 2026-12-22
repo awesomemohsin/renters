@@ -23,6 +23,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { Button } from '@/components/ui/button'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -1191,8 +1192,14 @@ export function UtilitiesPage() {
   const isFinalized = monthlyData?.cycle.status === 'finalized'
   const appliedRate = monthlyData?.cycle.additionalChargeRate ?? 1
 
+  const isInitialUtilitiesLoading = (loadingConfig || loadingMonthly) && (mainMeters.length === 0 || !monthlyData)
+  if (isInitialUtilitiesLoading) {
+    return <PageLoadingOverlay />
+  }
+
   return (
     <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8">
+      {(loadingConfig || loadingMonthly) && <PageLoadingOverlay />}
       {/* Compact Header + Month Selector (Same Row on Mobile) */}
       <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <div>

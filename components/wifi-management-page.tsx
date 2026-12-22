@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { Button } from '@/components/ui/button'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
@@ -488,8 +489,13 @@ export function WiFiManagementPage() {
     totalDue: 0,
   }
 
+  if (loading && !data) {
+    return <PageLoadingOverlay />
+  }
+
   return (
     <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8">
+      {loading && <PageLoadingOverlay />}
       {/* Header + Month Picker + Add WiFi User Button */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <div>
@@ -978,6 +984,7 @@ export function WiFiManagementPage() {
       {/* COLLECT STANDALONE WIFI BILL MODAL */}
       {payTarget && (
         <div
+          data-custom-unsaved-guard="true"
           onClick={requestClosePayCard}
           className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-2 sm:p-4"
         >
