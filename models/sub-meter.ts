@@ -65,39 +65,50 @@ if (
 export const SubMeter =
   mongoose.models.SubMeter || mongoose.model('SubMeter', subMeterSchema)
 
+let subMetersEnsuredPromise: Promise<void> | null = null
+
 export async function ensureSubMetersExist() {
-  await ensureRoomsExist()
-  const rooms = await Room.find().sort({ roomNumber: 1 }).lean()
-  const existing = await SubMeter.find({
-    roomId: { $in: rooms.map((room) => room._id) },
-  })
-    .select('roomId')
-    .lean()
+  if (subMetersEnsuredPromise) return subMetersEnsuredPromise
+  subMetersEnsuredPromise = (async () => {
+    await ensureRoomsExist()
+    const count = await SubMeter.estimatedDocumentCount()
+    if (count >= 26) return
+    const rooms = await Room.find().sort({ roomNumber: 1 }).lean()
+    const existing = await SubMeter.find({
+      roomId: { $in: rooms.map((room) => room._id) },
+    })
+      .select('roomId')
+      .lean()
 
-  const existingRoomIds = new Set(existing.map((item) => String(item.roomId)))
-  const missingRooms = rooms.filter((room) => !existingRoomIds.has(String(room._id)))
+    const existingRoomIds = new Set(existing.map((item) => String(item.roomId)))
+    const missingRooms = rooms.filter((room) => !existingRoomIds.has(String(room._id)))
 
-  if (missingRooms.length === 0) return
+    if (missingRooms.length === 0) return
 
-  const operations = missingRooms.map((room) => ({
-    updateOne: {
-      filter: { roomId: room._id },
-      update: {
-        $setOnInsert: {
-          roomId: room._id,
-          roomNumber: room.roomNumber,
-          meterNumber: null,
-          location: '',
-          installationDate: '',
-          status: 'active',
-          description: '',
-          hasHistoricalReadings: false,
+    const operations = missingRooms.map((room) => ({
+      updateOne: {
+        filter: { roomId: room._id },
+        update: {
+          $setOnInsert: {
+            roomId: room._id,
+            roomNumber: room.roomNumber,
+            meterNumber: null,
+            location: '',
+            installationDate: '',
+            status: 'active',
+            description: '',
+            hasHistoricalReadings: false,
+          },
         },
+        upsert: true,
       },
-      upsert: true,
-    },
-  }))
+    }))
 
-  await SubMeter.bulkWrite(operations, { ordered: false })
+    await SubMeter.bulkWrite(operations, { ordered: false })
+  })().catch((err) => {
+    subMetersEnsuredPromise = null
+    throw err
+  })
+  return subMetersEnsuredPromise
 }
 

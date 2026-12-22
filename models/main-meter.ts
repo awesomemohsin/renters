@@ -76,28 +76,39 @@ export const MAIN_METER_SLOTS: {
   { slotNumber: 13, name: 'Motor', serialNumber: '1593', meterCategory: 'own_use' },
 ]
 
-export async function ensureMainMetersExist() {
-  const operations = MAIN_METER_SLOTS.map(({ slotNumber, name, serialNumber, meterCategory }) => ({
-    updateOne: {
-      filter: { slotNumber },
-      update: {
-        $setOnInsert: {
-          slotNumber,
-          meterCategory,
-          name,
-          serialNumber,
-          meterNumber: null,
-          location: '',
-          description: '',
-          assignedRooms: [],
-          status: 'active',
-          hasHistoricalReadings: false,
-        },
-      },
-      upsert: true,
-    },
-  }))
+let mainMetersEnsuredPromise: Promise<void> | null = null
 
-  await MainMeter.bulkWrite(operations, { ordered: false })
+export async function ensureMainMetersExist() {
+  if (mainMetersEnsuredPromise) return mainMetersEnsuredPromise
+  mainMetersEnsuredPromise = (async () => {
+    const count = await MainMeter.estimatedDocumentCount()
+    if (count >= 13) return
+    const operations = MAIN_METER_SLOTS.map(({ slotNumber, name, serialNumber, meterCategory }) => ({
+      updateOne: {
+        filter: { slotNumber },
+        update: {
+          $setOnInsert: {
+            slotNumber,
+            meterCategory,
+            name,
+            serialNumber,
+            meterNumber: null,
+            location: '',
+            description: '',
+            assignedRooms: [],
+            status: 'active',
+            hasHistoricalReadings: false,
+          },
+        },
+        upsert: true,
+      },
+    }))
+
+    await MainMeter.bulkWrite(operations, { ordered: false })
+  })().catch((err) => {
+    mainMetersEnsuredPromise = null
+    throw err
+  })
+  return mainMetersEnsuredPromise
 }
 

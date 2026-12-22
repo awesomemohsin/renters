@@ -28,7 +28,7 @@ export async function connectToDatabase() {
   if (cached.conn) return cached.conn
 
   if (!cached.promise) {
-    if (mongodbUri.startsWith('mongodb+srv://')) {
+    if (process.platform === 'win32' && mongodbUri.startsWith('mongodb+srv://')) {
       try {
         dns.setServers(['8.8.8.8', '1.1.1.1'])
         dns.promises.setServers(['8.8.8.8', '1.1.1.1'])
@@ -40,6 +40,8 @@ export async function connectToDatabase() {
     cached.promise = mongoose
       .connect(mongodbUri, {
         bufferCommands: false,
+        maxPoolSize: 10,
+        serverSelectionTimeoutMS: 5000,
       })
       .catch((error) => {
         cached.promise = null

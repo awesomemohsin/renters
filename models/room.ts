@@ -23,15 +23,26 @@ export const ROOM_LAYOUT = [
   { floor: 5, rooms: [21, 22, 23, 24, 25, 26] },
 ]
 
+let roomsEnsuredPromise: Promise<void> | null = null
+
 export async function ensureRoomsExist() {
-  const operations = ROOM_LAYOUT.flatMap(({ floor, rooms }) =>
-    rooms.map((roomNumber) => ({
-      updateOne: {
-        filter: { roomNumber },
-        update: { $setOnInsert: { roomNumber, floor, status: 'vacant' } },
-        upsert: true,
-      },
-    })),
-  )
-  await Room.bulkWrite(operations, { ordered: false })
+  if (roomsEnsuredPromise) return roomsEnsuredPromise
+  roomsEnsuredPromise = (async () => {
+    const count = await Room.estimatedDocumentCount()
+    if (count >= 26) return
+    const operations = ROOM_LAYOUT.flatMap(({ floor, rooms }) =>
+      rooms.map((roomNumber) => ({
+        updateOne: {
+          filter: { roomNumber },
+          update: { $setOnInsert: { roomNumber, floor, status: 'vacant' } },
+          upsert: true,
+        },
+      })),
+    )
+    await Room.bulkWrite(operations, { ordered: false })
+  })().catch((err) => {
+    roomsEnsuredPromise = null
+    throw err
+  })
+  return roomsEnsuredPromise
 }
