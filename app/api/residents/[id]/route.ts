@@ -1,5 +1,9 @@
+import { copy, del } from '@vercel/blob'
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+
+const isVercelBlobUrl = (url?: string | null): url is string =>
+  typeof url === 'string' && /^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\//i.test(url)
 import { recordActivity } from '@/lib/activity-log'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import { computeBillCategoryState } from '@/lib/monthly-billing'
@@ -78,6 +82,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     await connectToDatabase()
 
     const session = await mongoose.startSession()
+    const blobUrlsToDelete: string[] = []
     try {
       await session.withTransaction(async () => {
         const resident = await Resident.findById(id).session(session)
@@ -181,13 +186,27 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             }
           }
 
+          const trackReplacedBlob = (oldUrl?: string | null, nextDoc?: { url?: string | null } | null) => {
+            const nextUrl = nextDoc?.url ?? null
+            if (isVercelBlobUrl(oldUrl) && oldUrl !== nextUrl) {
+              blobUrlsToDelete.push(oldUrl)
+            }
+          }
+
           if (body.profilePhoto !== undefined) {
+            trackReplacedBlob(resident.profilePhoto?.url, body.profilePhoto)
             resident.profilePhoto = body.profilePhoto
           }
+          if (body.spousePhoto !== undefined) {
+            trackReplacedBlob(resident.spousePhoto?.url, body.spousePhoto)
+            resident.spousePhoto = body.spousePhoto
+          }
           if (body.nidFront !== undefined) {
+            trackReplacedBlob(resident.nidFront?.url, body.nidFront)
             resident.nidFront = body.nidFront
           }
           if (body.nidBack !== undefined) {
+            trackReplacedBlob(resident.nidBack?.url, body.nidBack)
             resident.nidBack = body.nidBack
           }
           if (body.otherDocuments !== undefined && Array.isArray(body.otherDocuments)) {
@@ -239,6 +258,54 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       throw error
     } finally {
       await session.endSession()
+    }
+
+    // Purge any replaced or deleted images from Vercel Blob storage after DB commit
+    const blobToken =
+      process.env.BLOB_READ_WRITE_TOKEN?.trim() || process.env.RENTERS_READ_WRITE_TOKEN?.trim() || ''
+    if (blobToken && blobUrlsToDelete.length > 0) {
+      await Promise.allSettled(blobUrlsToDelete.map((url) => del(url, { token: blobToken })))
+    }
+
+    // When vacating a resident, move their active room photos to renters/<roomNumber>/old/<timestamp>
+    if (body.action === 'vacate' && blobToken) {
+      const vacatedDoc = await Resident.findById(id).populate('roomId')
+      if (vacatedDoc) {
+        const rmNum = (vacatedDoc.roomId as { roomNumber?: number } | null)?.roomNumber
+        const roomFolder = rmNum ? String(rmNum).padStart(2, '0') : 'general'
+        const photoFields = ['profilePhoto', 'spousePhoto', 'nidFront', 'nidBack'] as const
+        let movedAny = false
+
+        for (const field of photoFields) {
+          const currentUrl = vacatedDoc[field]?.url
+          if (!isVercelBlobUrl(currentUrl)) continue
+          if (currentUrl.includes(`/old/`)) continue
+
+          try {
+            const urlObj = new URL(currentUrl)
+            const segments = urlObj.pathname.split('/').filter(Boolean)
+            const fileName = segments[segments.length - 1] || `${Date.now()}-${field}.jpg`
+            const archivePath = `renters/${roomFolder}/old/${fileName}`
+            const copied = await copy(currentUrl, archivePath, {
+              access: 'public',
+              token: blobToken,
+            })
+            vacatedDoc[field] = {
+              url: copied.url,
+              name: vacatedDoc[field]?.name ?? fileName,
+              unavailable: false,
+            }
+            movedAny = true
+            await del(currentUrl, { token: blobToken }).catch(() => {})
+          } catch (moveErr) {
+            console.error(`Failed to archive ${field} blob on vacate:`, moveErr)
+          }
+        }
+
+        if (movedAny) {
+          await vacatedDoc.save()
+        }
+      }
     }
 
     const updatedResident = await Resident.findById(id).populate('roomId').lean()

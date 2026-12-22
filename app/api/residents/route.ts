@@ -121,6 +121,7 @@ export async function POST(request: Request) {
     const moveInDate = cleanString(body.moveInDate) || new Date().toISOString().slice(0, 10)
     const roomId = cleanString(body.roomId)
     const photoUrl = cleanString(body.photoUrl || body.profilePhoto?.url)
+    const spousePhotoUrl = cleanString(body.spousePhotoUrl || body.spousePhoto?.url)
     const partnerName = cleanString(body.partnerName || body.spouseName)
     const partnerPhone = cleanString(body.partnerPhone)
     const partnerNid = cleanString(body.partnerNid)
@@ -217,6 +218,9 @@ export async function POST(request: Request) {
               status: 'active',
               profilePhoto: photoUrl
                 ? { url: photoUrl, name: `${fullName}-photo`, unavailable: false }
+                : { unavailable: true },
+              spousePhoto: spousePhotoUrl
+                ? { url: spousePhotoUrl, name: `${fullName}-spouse-photo`, unavailable: false }
                 : { unavailable: true },
               nidFront: nidFrontUrl
                 ? { url: nidFrontUrl, name: `${fullName}-nid-front`, unavailable: false }

@@ -1,5 +1,11 @@
-import { put } from '@vercel/blob'
+import { del, put } from '@vercel/blob'
 import { NextResponse } from 'next/server'
+
+const isVercelBlobUrl = (url: string) =>
+  /^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\//i.test(url)
+
+const getBlobToken = () =>
+  process.env.BLOB_READ_WRITE_TOKEN?.trim() || process.env.RENTERS_READ_WRITE_TOKEN?.trim() || ''
 
 export async function POST(request: Request) {
   try {
@@ -19,14 +25,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Image size exceeds the 10MB limit.' }, { status: 400 })
     }
 
-    const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_')
-    const pathname = `renters/${Date.now()}-${cleanFileName}`
+    const rawRoom = formData.get('roomNumber')
+    const roomNum = rawRoom ? Number(String(rawRoom).trim()) : NaN
+    const roomFolder =
+      Number.isInteger(roomNum) && roomNum >= 1 && roomNum <= 99
+        ? String(roomNum).padStart(2, '0')
+        : 'general'
 
-    // Upload to Vercel Blob if BLOB_READ_WRITE_TOKEN is configured
-    if (process.env.BLOB_READ_WRITE_TOKEN) {
+    const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_')
+    const pathname = `renters/${roomFolder}/${Date.now()}-${cleanFileName}`
+
+    // Upload to Vercel Blob if BLOB_READ_WRITE_TOKEN or RENTERS_READ_WRITE_TOKEN is configured
+    const blobToken = getBlobToken()
+    if (blobToken) {
       const blob = await put(pathname, file, {
         access: 'public',
         addRandomSuffix: true,
+        token: blobToken,
       })
       return NextResponse.json({
         url: blob.url,
@@ -48,5 +63,29 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error('Image upload error:', error)
     return NextResponse.json({ error: 'Unable to upload image to Vercel Blob.' }, { status: 500 })
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    let url = new URL(request.url).searchParams.get('url')?.trim() || ''
+    if (!url) {
+      const body = await request.json().catch(() => ({}))
+      if (typeof body.url === 'string') url = body.url.trim()
+    }
+
+    if (!url) {
+      return NextResponse.json({ error: 'Image URL is required.' }, { status: 400 })
+    }
+
+    const blobToken = getBlobToken()
+    if (blobToken && isVercelBlobUrl(url)) {
+      await del(url, { token: blobToken })
+    }
+
+    return NextResponse.json({ deleted: true })
+  } catch (error) {
+    console.error('Image delete error:', error)
+    return NextResponse.json({ error: 'Unable to delete image from Vercel Blob.' }, { status: 500 })
   }
 }

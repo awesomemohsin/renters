@@ -37,6 +37,7 @@ const residentSchema = new Schema({
   occupation: { type: String, trim: true, default: '' },
   emergencyContact: { type: String, trim: true, default: '' },
   profilePhoto: { type: documentSchema, default: () => ({ unavailable: true }) },
+  spousePhoto: { type: documentSchema, default: () => ({ unavailable: true }) },
   nidFront: { type: documentSchema, default: () => ({ unavailable: true }) },
   nidBack: { type: documentSchema, default: () => ({ unavailable: true }) },
   otherDocuments: { type: [documentSchema], default: [] },
