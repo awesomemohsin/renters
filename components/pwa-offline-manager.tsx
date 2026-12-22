@@ -1,0 +1,221 @@
+'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { CheckCircle2, CloudOff, RefreshCw, WifiOff } from 'lucide-react'
+import { useLanguage } from '@/components/language-provider'
+import {
+  enqueueOfflineMutation,
+  getAllOfflineMutations,
+  isOfflineQueueableRequest,
+  removeOfflineMutation,
+} from '@/lib/offline-sync'
+
+export function PwaOfflineManager() {
+  const { lang } = useLanguage()
+  const isBn = lang === 'bn'
+  const [isOffline, setIsOffline] = useState(false)
+  const [pendingCount, setPendingCount] = useState(0)
+  const [syncing, setSyncing] = useState(false)
+  const [syncedNotice, setSyncedNotice] = useState(false)
+  const nativeFetchRef = useRef<typeof window.fetch | null>(null)
+  const syncingRef = useRef(false)
+
+  const refreshPendingCount = useCallback(async () => {
+    try {
+      const items = await getAllOfflineMutations()
+      setPendingCount(items.length)
+      return items.length
+    } catch {
+      return 0
+    }
+  }, [])
+
+  const syncPendingQueue = useCallback(async () => {
+    if (syncingRef.current || !navigator.onLine) return
+    const items = await getAllOfflineMutations().catch(() => [])
+    if (items.length === 0) {
+      setPendingCount(0)
+      return
+    }
+
+    syncingRef.current = true
+    setSyncing(true)
+    const rawFetch = nativeFetchRef.current || window.fetch.bind(window)
+    let syncedAny = false
+
+    try {
+      for (const item of items) {
+        if (!navigator.onLine) break
+        try {
+          const res = await rawFetch(item.url, {
+            method: item.method,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Offline-Sync-Id': item.id,
+            },
+            body: item.body,
+          })
+          // Remove from queue on success OR 4xx client validation conflict (don't block queue forever)
+          if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401)) {
+            await removeOfflineMutation(item.id)
+            syncedAny = true
+          } else {
+            break
+          }
+        } catch {
+          // Network dropped again mid-sync; retry next time online
+          break
+        }
+      }
+    } finally {
+      syncingRef.current = false
+      setSyncing(false)
+      const remaining = await refreshPendingCount()
+      if (syncedAny && remaining === 0) {
+        setSyncedNotice(true)
+        setTimeout(() => setSyncedNotice(false), 3500)
+        // Reload fresh data once all offline entries finish syncing
+        window.dispatchEvent(new CustomEvent('renters:offline-synced'))
+      }
+    }
+  }, [refreshPendingCount])
+
+  useEffect(() => {
+    // 1. Register Service Worker for PWA install, offline cache & Web Push
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
+    }
+
+    // 2. Patch window.fetch once to transparently queue daily mobile entries when offline
+    if (!nativeFetchRef.current) {
+      const originalFetch = window.fetch.bind(window)
+      nativeFetchRef.current = originalFetch
+
+      window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        const method = init?.method || (input instanceof Request ? input.method : 'GET')
+        const isReplay =
+          init?.headers &&
+          ((init.headers instanceof Headers && init.headers.has('X-Offline-Sync-Id')) ||
+            (typeof init.headers === 'object' && 'X-Offline-Sync-Id' in init.headers))
+
+        if (isReplay || !isOfflineQueueableRequest(url, method)) {
+          return originalFetch(input, init)
+        }
+
+        const bodyStr = typeof init?.body === 'string' ? init.body : ''
+
+        if (!navigator.onLine) {
+          await enqueueOfflineMutation({ url, method, body: bodyStr })
+          await refreshPendingCount()
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              offlineQueued: true,
+              message: 'Saved offline. Will sync automatically when internet returns.',
+            }),
+            { status: 202, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+
+        try {
+          return await originalFetch(input, init)
+        } catch (err) {
+          // Network failed mid-request -> queue offline so user never loses entered data
+          await enqueueOfflineMutation({ url, method, body: bodyStr })
+          await refreshPendingCount()
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              offlineQueued: true,
+              message: 'Network unavailable. Saved offline and will auto-sync.',
+            }),
+            { status: 202, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+      }
+    }
+
+    setIsOffline(!navigator.onLine)
+    void refreshPendingCount().then((count) => {
+      if (count > 0 && navigator.onLine) {
+        void syncPendingQueue()
+      }
+    })
+
+    const handleOnline = () => {
+      setIsOffline(false)
+      void syncPendingQueue()
+    }
+    const handleOffline = () => {
+      setIsOffline(true)
+    }
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [refreshPendingCount, syncPendingQueue])
+
+  if (!isOffline && pendingCount === 0 && !syncedNotice) return null
+
+  return (
+    <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[75] px-2 w-full max-w-md pointer-events-none">
+      <div
+        className={`pointer-events-auto flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs font-bold shadow-lg backdrop-blur-md ${
+          syncedNotice
+            ? 'border-emerald-200 bg-emerald-50/95 text-emerald-800'
+            : isOffline
+              ? 'border-amber-200 bg-amber-50/95 text-amber-900'
+              : 'border-indigo-200 bg-indigo-50/95 text-indigo-900'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {syncedNotice ? (
+            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+          ) : isOffline ? (
+            <WifiOff className="size-4 shrink-0 text-amber-600" />
+          ) : (
+            <CloudOff className="size-4 shrink-0 text-indigo-600" />
+          )}
+          <span className="truncate">
+            {syncedNotice
+              ? isBn
+                ? 'সব অফলাইন তথ্য সফলভাবে সিঙ্ক হয়েছে!'
+                : 'All offline entries synced!'
+              : isOffline
+                ? isBn
+                  ? pendingCount > 0
+                    ? `অফলাইন মোড • ${pendingCount}টি এন্ট্রি সিঙ্কের অপেক্ষায়`
+                    : 'অফলাইন মোড • এন্ট্রি ফোনে সেভ হবে'
+                  : pendingCount > 0
+                    ? `Offline • ${pendingCount} pending sync`
+                    : 'Offline • Entries will save locally'
+                : isBn
+                  ? syncing
+                    ? `সিঙ্ক হচ্ছে (${pendingCount}টি বাকি)...`
+                    : `${pendingCount}টি অফলাইন এন্ট্রি সিঙ্কের অপেক্ষায়`
+                  : syncing
+                    ? `Syncing (${pendingCount} left)...`
+                    : `${pendingCount} offline entries ready to sync`}
+          </span>
+        </div>
+
+        {!isOffline && pendingCount > 0 && (
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={() => void syncPendingQueue()}
+            className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-60 shrink-0"
+          >
+            <RefreshCw className={`size-3 ${syncing ? 'animate-spin' : ''}`} />
+            {isBn ? 'সিঙ্ক' : 'Sync'}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

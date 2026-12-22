@@ -4,6 +4,7 @@ import { Hind_Siliguri, Plus_Jakarta_Sans } from 'next/font/google'
 import { cookies } from 'next/headers'
 import { GlobalUnsavedGuard } from '@/components/global-unsaved-guard'
 import { LanguageProvider } from '@/components/language-provider'
+import { PwaOfflineManager } from '@/components/pwa-offline-manager'
 import type { Language } from '@/lib/i18n'
 import './globals.css'
 
@@ -66,6 +67,7 @@ export default async function RootLayout({
     >
       <body className="font-sans antialiased">
         <LanguageProvider initialLang={initialLang}>
+          <PwaOfflineManager />
           {children}
           <GlobalUnsavedGuard />
         </LanguageProvider>
