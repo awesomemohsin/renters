@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { PushNotificationToggle } from './push-notification-toggle'
 import { SignOutButton } from './sign-out-button'
 import { useLanguage } from './language-provider'
 import type { TranslationKey } from '@/lib/i18n'
@@ -132,15 +133,16 @@ export function RentersShell({
           </div>
         </nav>
 
-        <div className="border-t border-indigo-100/60 p-4">
-          <div className="rounded-2xl bg-gradient-to-br from-indigo-50 to-violet-50/80 border border-indigo-100 p-4">
-            <div className="mb-2.5 flex size-8 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm">
+        <div className="border-t border-indigo-100/60 p-4 space-y-2.5">
+          <PushNotificationToggle compact />
+          <div className="rounded-2xl bg-gradient-to-br from-indigo-50 to-violet-50/80 border border-indigo-100 p-3.5">
+            <div className="mb-2 flex size-8 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm">
               <ShieldCheck aria-hidden="true" className="size-4" />
             </div>
             <p className="text-sm font-semibold text-indigo-950">{t('privateWorkspace')}</p>
             <p className="mt-0.5 text-xs leading-5 text-indigo-700/75">{t('privateWorkspaceDesc')}</p>
           </div>
-          <div className="mt-2.5">
+          <div>
             <SignOutButton className="w-full justify-center border border-slate-200 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700" />
           </div>
         </div>
@@ -576,6 +578,11 @@ export function RentersShell({
                   </Link>
                 )
               })}
+            </div>
+
+            {/* Monthly Push Reminder Notification Toggle */}
+            <div className="mt-3">
+              <PushNotificationToggle />
             </div>
 
             {/* Quick summary, Language Switcher & Sign out */}

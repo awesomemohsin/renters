@@ -7,14 +7,16 @@ const PUBLIC_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/logout',
   '/api/auth/me',
+  '/api/cron/reminders',
 ])
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-  // Allow static files, Next.js internal files, PWA manifest, and favicon through immediately
+  // Allow static files, Next.js internal files, PWA manifest, well-known, and favicon through immediately
   if (
     pathname.startsWith('/_next') ||
+    pathname.startsWith('/.well-known') ||
     pathname.startsWith('/favicon.ico') ||
     pathname.match(/\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|webmanifest)$/)
   ) {
