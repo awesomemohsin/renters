@@ -4,10 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle,
+  Banknote,
   CalendarDays,
   CheckCircle2,
   CreditCard,
   FileSpreadsheet,
+  Home,
   Lock,
   Plus,
   RotateCcw,
@@ -16,9 +18,11 @@ import {
   Unlock,
   Wallet,
   X,
+  Zap,
 } from 'lucide-react'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
 import { useLanguage } from '@/components/language-provider'
+import { QuickCollectModal, type QuickActionMode, type QuickRoomItem } from '@/components/quick-collect-modal'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -259,11 +263,18 @@ export function MonthlyRecordsPage() {
   const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null)
   const [reversalReason, setReversalReason] = useState('')
 
+  // Overview-style 1-Tap Quick Collect Modal state
+  const [quickRooms, setQuickRooms] = useState<QuickRoomItem[]>([])
+  const [quickActionMode, setQuickActionMode] = useState<QuickActionMode | null>(null)
+
   const loadWorkspace = useCallback(async (month: string) => {
     setLoading(true)
     setError('')
     try {
-      const response = await fetch(`/api/monthly-bills?month=${encodeURIComponent(month)}`)
+      const [response, roomsRes] = await Promise.all([
+        fetch(`/api/monthly-bills?month=${encodeURIComponent(month)}`),
+        fetch(`/api/dashboard/rooms?month=${encodeURIComponent(month)}`),
+      ])
       const data = await response.json()
       if (!response.ok) {
         setError(data.error ?? 'Failed to load monthly billing workspace.')
@@ -274,6 +285,10 @@ export function MonthlyRecordsPage() {
           initialOverrides[item.residentId] = String(item.wifiCharge ?? 0)
         }
         setWifiOverrides(initialOverrides)
+      }
+      if (roomsRes.ok) {
+        const roomsData = await roomsRes.json()
+        setQuickRooms(roomsData.rooms ?? [])
       }
     } catch {
       setError('Unable to load monthly billing workspace.')
@@ -539,6 +554,50 @@ export function MonthlyRecordsPage() {
           </Button>
         </div>
       </div>
+
+      {/* Fast 1-Tap Quick Collect Bar (Same as Overview!) */}
+      <section aria-label="Quick bill collection" className="mt-2.5 sm:mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+        {[
+          {
+            mode: 'rent' as QuickActionMode,
+            label: isBn ? 'ভাড়া নিন' : 'Collect Rent',
+            icon: Home,
+            card: 'border-emerald-200/90 bg-gradient-to-br from-emerald-50 via-white to-teal-50',
+            iconBg: 'bg-gradient-to-br from-emerald-500 to-teal-600 shadow-emerald-500/25',
+          },
+          {
+            mode: 'electricity' as QuickActionMode,
+            label: isBn ? 'বিদ্যুৎ বিল' : 'Electricity',
+            icon: Zap,
+            card: 'border-amber-200/90 bg-gradient-to-br from-amber-50 via-white to-orange-50',
+            iconBg: 'bg-gradient-to-br from-amber-500 to-orange-500 shadow-amber-500/25',
+          },
+          {
+            mode: 'all' as QuickActionMode,
+            label: isBn ? 'সব বিল' : 'All Bills',
+            icon: Banknote,
+            card: 'border-indigo-200/90 bg-gradient-to-br from-indigo-50 via-white to-violet-50',
+            iconBg: 'bg-gradient-to-br from-indigo-600 to-violet-600 shadow-indigo-500/25',
+          },
+        ].map((item) => {
+          const Icon = item.icon
+          return (
+            <button
+              key={item.mode}
+              type="button"
+              onClick={() => setQuickActionMode(item.mode)}
+              className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 rounded-2xl border px-2 py-2.5 sm:px-4 sm:py-3 shadow-2xs transition-all hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] ${item.card}`}
+            >
+              <span className={`flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${item.iconBg}`}>
+                <Icon className="size-4 sm:size-5" />
+              </span>
+              <span className="text-[11.5px] sm:text-sm font-bold text-slate-900 leading-tight text-center sm:text-left">
+                {item.label}
+              </span>
+            </button>
+          )
+        })}
+      </section>
 
       {/* Electricity cycle status banner */}
       {workspace && !workspace.generationPreview.isElectricityFinalized && (
@@ -893,142 +952,218 @@ export function MonthlyRecordsPage() {
 
       {/* Generate Monthly Bills Modal */}
       {generateOpen && workspace && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/40 p-4 sm:items-center">
+        <div
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => setGenerateOpen(false)}
+        >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="generate-bills-title"
-            className="my-8 w-full max-w-4xl rounded-2xl bg-white p-6 shadow-xl sm:p-7"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-indigo-100"
           >
-            <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                  Pre-generation Preview · {formatMonthLabel(selectedMonth)}
+            {/* Pinned Header */}
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4 shrink-0">
+              <div className="min-w-0">
+                <p className="text-[10.5px] font-bold uppercase tracking-wide text-indigo-600">
+                  {isBn ? 'বিল তৈরির প্রিভিউ' : 'Pre-generation Preview'} · {formatMonthLabel(selectedMonth)}
                 </p>
-                <h3 id="generate-bills-title" className="mt-1 text-xl font-semibold text-slate-950">
-                  Generate Monthly Bills
+                <h3 id="generate-bills-title" className="mt-0.5 text-base sm:text-xl font-bold text-slate-950">
+                  {isBn ? 'মাসিক বিল তৈরি করুন' : 'Generate Monthly Bills'}
                 </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  Active residents: <strong>{workspace.generationPreview.activeResidentsCount}</strong> · Already
-                  generated: <strong>{workspace.generationPreview.existingBillsCount}</strong> · Ready to generate:{' '}
-                  <strong>{workspace.generationPreview.toGenerateCount}</strong>
+                <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500">
+                  {isBn
+                    ? `সক্রিয় ভাড়াটিয়া: ${workspace.generationPreview.activeResidentsCount} · তৈরি আছে: ${workspace.generationPreview.existingBillsCount} · নতুন তৈরি হবে: ${workspace.generationPreview.toGenerateCount}`
+                    : `Active: ${workspace.generationPreview.activeResidentsCount} · Generated: ${workspace.generationPreview.existingBillsCount} · Ready: ${workspace.generationPreview.toGenerateCount}`}
                 </p>
               </div>
-              <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setGenerateOpen(false)}>
-                <X />
+              <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={() => setGenerateOpen(false)}>
+                <X className="size-4" />
               </Button>
             </div>
 
-            <form onSubmit={handleGenerateBills} className="mt-5 space-y-4">
-              {!workspace.generationPreview.isElectricityFinalized && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
-                  <p className="font-semibold">
-                    Warning: Monthly electricity for {formatMonthLabel(selectedMonth)} is not finalized.
-                  </p>
-                  <p className="mt-1 text-amber-800">
-                    Electricity charges are read directly from MonthlyElectricityAllocation records. Finalizing
-                    electricity first ensures complete accuracy.
-                  </p>
-                  <label className="mt-2.5 flex items-center gap-2 font-medium">
-                    <input
-                      type="checkbox"
-                      checked={allowUnfinalizedElectricity}
-                      onChange={(e) => setAllowUnfinalizedElectricity(e.target.checked)}
-                      className="size-4 rounded border-amber-300"
-                    />
-                    Allow generating bills before electricity is finalized
-                  </label>
-                </div>
-              )}
+            <form onSubmit={handleGenerateBills} className="flex-1 flex flex-col overflow-hidden">
+              <div className="flex-1 overflow-y-auto px-4 py-3 sm:px-6 sm:py-4 space-y-3">
+                {!workspace.generationPreview.isElectricityFinalized && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <p className="font-bold">
+                      {isBn
+                        ? `সতর্কতা: ${formatMonthLabel(selectedMonth)}-এর বিদ্যুৎ বিল এখনো চূড়ান্ত হয়নি।`
+                        : `Warning: Electricity for ${formatMonthLabel(selectedMonth)} is not finalized.`}
+                    </p>
+                    <p className="mt-1 text-[11px] text-amber-800">
+                      {isBn
+                        ? 'বিদ্যুৎ চূড়ান্ত করার পর বিল তৈরি করলে হিসাব একদম সঠিক হবে।'
+                        : 'Finalizing electricity first ensures complete accuracy.'}
+                    </p>
+                    <label className="mt-2 flex items-center gap-2 font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allowUnfinalizedElectricity}
+                        onChange={(e) => setAllowUnfinalizedElectricity(e.target.checked)}
+                        className="size-4 rounded border-amber-300 accent-amber-600"
+                      />
+                      <span>
+                        {isBn
+                          ? 'বিদ্যুৎ চূড়ান্ত ছাড়াই বিল তৈরি করুন'
+                          : 'Allow generating bills before electricity is finalized'}
+                      </span>
+                    </label>
+                  </div>
+                )}
 
-              <div className="max-h-96 overflow-y-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
-                    <tr>
-                      <th className="px-3 py-2.5">Room</th>
-                      <th className="px-3 py-2.5">Resident</th>
-                      <th className="px-3 py-2.5">Rent</th>
-                      <th className="px-3 py-2.5">Electricity</th>
-                      <th className="px-3 py-2.5">WiFi Charge (৳)</th>
-                      <th className="px-3 py-2.5">Prev. Due</th>
-                      <th className="px-3 py-2.5">Est. Payable</th>
-                      <th className="px-3 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {workspace.generationPreview.residents.map((item) => {
-                      const wifiVal = Number(wifiOverrides[item.residentId] ?? item.wifiCharge ?? 0)
+                {/* Mobile Zero-Scroll Preview Cards */}
+                <div className="space-y-2 lg:hidden">
+                  {workspace.generationPreview.residents.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+                      {isBn
+                        ? 'কোনো সক্রিয় ভাড়াটিয়া পাওয়া যায়নি। প্রথমে রুমে ভাড়াটিয়া যুক্ত করুন।'
+                        : 'No active residents found. Assign active residents to rooms first.'}
+                    </div>
+                  ) : (
+                    workspace.generationPreview.residents.map((item) => {
                       const estPayable =
                         Math.round(
                           (item.monthlyRent +
                             item.electricity.totalElectricity +
-                            (Number.isFinite(wifiVal) ? wifiVal : 0) +
                             item.previousOutstanding +
                             Number.EPSILON) *
                             100,
                         ) / 100
                       return (
-                        <tr key={item.residentId}>
-                          <td className="px-3 py-2.5 font-medium">Room {formatRoomNumber(item.roomNumber)}</td>
-                          <td className="px-3 py-2.5">{item.fullName}</td>
-                          <td className="px-3 py-2.5">{formatCurrency(item.monthlyRent)}</td>
-                          <td className="px-3 py-2.5">
-                            {formatCurrency(item.electricity.totalElectricity)}
-                            {!item.electricity.hasFinalizedAllocation && (
-                              <span className="ml-1 text-[10px] text-amber-600">(Unfinalized)</span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              disabled={item.alreadyGenerated}
-                              value={wifiOverrides[item.residentId] ?? String(item.wifiCharge ?? 0)}
-                              onChange={(e) =>
-                                setWifiOverrides((curr) => ({ ...curr, [item.residentId]: e.target.value }))
-                              }
-                              className="h-7 w-24 rounded border border-slate-200 px-2 text-xs disabled:bg-slate-100"
-                            />
-                          </td>
-                          <td className="px-3 py-2.5">{formatCurrency(item.previousOutstanding)}</td>
-                          <td className="px-3 py-2.5 font-semibold">{formatCurrency(estPayable)}</td>
-                          <td className="px-3 py-2.5">
-                            {item.alreadyGenerated ? (
-                              <span className="text-emerald-600">Already generated</span>
-                            ) : (
-                              <span className="text-slate-600">Ready</span>
-                            )}
+                        <div
+                          key={item.residentId}
+                          className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-900 truncate">
+                              {isBn ? 'রুম' : 'R'} {formatRoomNumber(item.roomNumber)} · {item.fullName}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${
+                                item.alreadyGenerated
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-indigo-50 text-indigo-700'
+                              }`}
+                            >
+                              {item.alreadyGenerated
+                                ? isBn
+                                  ? 'তৈরি আছে'
+                                  : 'Generated'
+                                : isBn
+                                  ? 'প্রস্তুত'
+                                  : 'Ready'}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5 text-[10.5px]">
+                            <div className="rounded-lg bg-slate-50 px-2 py-1">
+                              <span className="block text-slate-400">{isBn ? 'ভাড়া' : 'Rent'}</span>
+                              <span className="font-bold text-slate-900">{formatCurrency(item.monthlyRent)}</span>
+                            </div>
+                            <div className="rounded-lg bg-amber-50/70 px-2 py-1">
+                              <span className="block text-amber-700/80">{isBn ? 'বিদ্যুৎ' : 'Elec'}</span>
+                              <span className="font-bold text-amber-800">
+                                {formatCurrency(item.electricity.totalElectricity)}
+                              </span>
+                            </div>
+                            <div className="rounded-lg bg-indigo-50/70 px-2 py-1">
+                              <span className="block text-indigo-700/80">{isBn ? 'মোট' : 'Total'}</span>
+                              <span className="font-extrabold text-indigo-700">{formatCurrency(estPayable)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+
+                {/* Desktop Table Preview */}
+                <div className="hidden lg:block max-h-96 overflow-y-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2.5">{isBn ? 'রুম' : 'Room'}</th>
+                        <th className="px-3 py-2.5">{isBn ? 'ভাড়াটিয়া' : 'Resident'}</th>
+                        <th className="px-3 py-2.5">{isBn ? 'ভাড়া' : 'Rent'}</th>
+                        <th className="px-3 py-2.5">{isBn ? 'বিদ্যুৎ' : 'Electricity'}</th>
+                        <th className="px-3 py-2.5">{isBn ? 'আগের বাকি' : 'Prev. Due'}</th>
+                        <th className="px-3 py-2.5">{isBn ? 'মোট বিল' : 'Est. Payable'}</th>
+                        <th className="px-3 py-2.5">{isBn ? 'অবস্থা' : 'Status'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {workspace.generationPreview.residents.map((item) => {
+                        const estPayable =
+                          Math.round(
+                            (item.monthlyRent +
+                              item.electricity.totalElectricity +
+                              item.previousOutstanding +
+                              Number.EPSILON) *
+                              100,
+                          ) / 100
+                        return (
+                          <tr key={item.residentId}>
+                            <td className="px-3 py-2.5 font-medium">
+                              {isBn ? 'রুম' : 'Room'} {formatRoomNumber(item.roomNumber)}
+                            </td>
+                            <td className="px-3 py-2.5">{item.fullName}</td>
+                            <td className="px-3 py-2.5">{formatCurrency(item.monthlyRent)}</td>
+                            <td className="px-3 py-2.5">
+                              {formatCurrency(item.electricity.totalElectricity)}
+                              {!item.electricity.hasFinalizedAllocation && (
+                                <span className="ml-1 text-[10px] text-amber-600">
+                                  ({isBn ? 'খসড়া' : 'Draft'})
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5">{formatCurrency(item.previousOutstanding)}</td>
+                            <td className="px-3 py-2.5 font-semibold">{formatCurrency(estPayable)}</td>
+                            <td className="px-3 py-2.5">
+                              {item.alreadyGenerated ? (
+                                <span className="text-emerald-600">{isBn ? 'তৈরি আছে' : 'Already generated'}</span>
+                              ) : (
+                                <span className="text-slate-600">{isBn ? 'প্রস্তুত' : 'Ready'}</span>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                      {workspace.generationPreview.residents.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                            {isBn
+                              ? 'কোনো সক্রিয় ভাড়াটিয়া পাওয়া যায়নি। প্রথমে রুমে ভাড়াটিয়া যুক্ত করুন।'
+                              : 'No active residents found. Assign active residents to rooms first.'}
                           </td>
                         </tr>
-                      )
-                    })}
-                    {workspace.generationPreview.residents.length === 0 && (
-                      <tr>
-                        <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                          No active residents found. Assign active residents to rooms first.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {generateError && (
+                  <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{generateError}</p>
+                )}
               </div>
 
-              {generateError && (
-                <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{generateError}</p>
-              )}
-
-              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-                <Button type="button" variant="outline" onClick={() => setGenerateOpen(false)}>
-                  Cancel
+              {/* Pinned Footer */}
+              <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-3 sm:px-6 shrink-0">
+                <Button type="button" variant="outline" size="sm" onClick={() => setGenerateOpen(false)}>
+                  {isBn ? 'বাতিল' : 'Cancel'}
                 </Button>
                 <Button
                   type="submit"
+                  size="sm"
                   disabled={generating || workspace.generationPreview.toGenerateCount === 0}
                 >
                   {generating
-                    ? 'Generating...'
-                    : `Generate ${workspace.generationPreview.toGenerateCount} Bill(s)`}
+                    ? isBn
+                      ? 'তৈরি হচ্ছে...'
+                      : 'Generating...'
+                    : isBn
+                      ? `${workspace.generationPreview.toGenerateCount}টি বিল তৈরি করুন`
+                      : `Generate ${workspace.generationPreview.toGenerateCount} Bill(s)`}
                 </Button>
               </div>
             </form>
@@ -1583,6 +1718,17 @@ export function MonthlyRecordsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Overview-Style 1-Tap Quick Collect Modal */}
+      {quickActionMode && (
+        <QuickCollectModal
+          mode={quickActionMode}
+          rooms={quickRooms}
+          selectedMonth={selectedMonth}
+          onClose={() => setQuickActionMode(null)}
+          onCompleted={() => loadWorkspace(selectedMonth)}
+        />
       )}
 
       {/* Shared Collect Payment Modal */}

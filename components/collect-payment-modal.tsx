@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { CheckCircle2, DollarSign, Sparkles, X } from 'lucide-react'
+import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -51,6 +52,17 @@ export function CollectPaymentModal({
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false)
+
+  const hasUnsaved = amountReceived.trim() !== '' && Number(amountReceived) > 0 && !submitting
+
+  const requestClose = () => {
+    if (hasUnsaved) {
+      setShowUnsavedConfirm(true)
+      return
+    }
+    onClose()
+  }
 
   useEffect(() => {
     if (!target) return
@@ -188,11 +200,15 @@ export function CollectPaymentModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/40 p-2 sm:p-4 sm:items-center">
+    <div
+      onClick={requestClose}
+      className="fixed inset-0 z-[60] flex items-end justify-center overflow-y-auto bg-slate-950/45 backdrop-blur-xs p-2 sm:p-4 sm:items-center"
+    >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="collect-payment-title"
+        onClick={(e) => e.stopPropagation()}
         className="my-auto w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-7 shadow-xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
@@ -210,7 +226,7 @@ export function CollectPaymentModal({
               <span className="font-semibold text-rose-600">{formatCurrency(target.remainingDue)}</span>
             </p>
           </div>
-          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose} className="shrink-0">
+          <Button variant="ghost" size="icon" aria-label="Close" onClick={requestClose} className="shrink-0">
             <X className="size-4" />
           </Button>
         </div>
@@ -411,7 +427,7 @@ export function CollectPaymentModal({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
-              Transaction Reference (optional)
+              Transaction Reference
               <input
                 type="text"
                 placeholder="Receipt #, bKash TrxID, Bank ref..."
@@ -421,10 +437,10 @@ export function CollectPaymentModal({
               />
             </label>
             <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
-              Notes (optional)
+              Notes
               <input
                 type="text"
-                placeholder="Optional payment note"
+                placeholder="Payment note"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 className="h-9 rounded-md border border-slate-200 px-3 text-sm font-normal"
@@ -445,6 +461,22 @@ export function CollectPaymentModal({
           </div>
         </form>
       </div>
+
+      <UnsavedChangesDialog
+        open={showUnsavedConfirm}
+        amountLabel={amountReceived}
+        saving={submitting}
+        onSave={async () => {
+          setShowUnsavedConfirm(false)
+          await submitPayment({ preventDefault: () => {} } as React.FormEvent)
+        }}
+        onDiscard={() => {
+          setShowUnsavedConfirm(false)
+          setAmountReceived('')
+          onClose()
+        }}
+        onCancel={() => setShowUnsavedConfirm(false)}
+      />
     </div>
   )
 }

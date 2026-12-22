@@ -9,7 +9,6 @@ import {
 import { Payment } from '@/models/payment'
 import { Resident } from '@/models/resident'
 import { Room } from '@/models/room'
-import { WiFiConfiguration } from '@/models/wifi-configuration'
 
 export function toPaisa(amount: number): number {
   return Math.round((Number(amount || 0) + Number.EPSILON) * 100)
@@ -57,7 +56,11 @@ export function computeBillCategoryState(bill: {
   totalElectricity: number
   wifiCharge: number
   additionalCharges?: { amount: number }[]
-  adjustments?: { amount: number; type: 'discount' | 'positive' | 'negative' }[]
+  adjustments?: {
+    amount: number
+    type: 'discount' | 'positive' | 'negative'
+    targetCategory?: 'electricity' | 'rent' | 'wifi' | 'other' | 'general'
+  }[]
   rentPaid?: number
   electricityPaid?: number
   wifiPaid?: number
@@ -85,24 +88,41 @@ export function computeBillCategoryState(bill: {
   let wifiCapPaisa = toPaisa(bill.wifiCharge)
   let otherCapPaisa = totalAdditionalPaisa + totalPositivePaisa
 
-  let deductionsRemaining = totalDiscountsPaisa + totalNegativePaisa
+  // First apply category-targeted discounts/negative adjustments directly to their category
+  // (e.g. Electricity Bill Adjustment reduces ONLY electricity, never rent!)
+  let generalDeductionsRemaining = 0
+  for (const adj of adjustments) {
+    if (adj.type !== 'discount' && adj.type !== 'negative') continue
+    const amt = toPaisa(adj.amount)
+    if (adj.targetCategory === 'electricity') {
+      elecCapPaisa = Math.max(0, elecCapPaisa - amt)
+    } else if (adj.targetCategory === 'rent') {
+      rentCapPaisa = Math.max(0, rentCapPaisa - amt)
+    } else if (adj.targetCategory === 'wifi') {
+      wifiCapPaisa = Math.max(0, wifiCapPaisa - amt)
+    } else if (adj.targetCategory === 'other') {
+      otherCapPaisa = Math.max(0, otherCapPaisa - amt)
+    } else {
+      generalDeductionsRemaining += amt
+    }
+  }
 
-  // Apply discounts/negative adjustments to otherCharges first, then rent, then wifi, then electricity
-  const reduceFromOther = Math.min(otherCapPaisa, deductionsRemaining)
+  // Apply general/untargeted discounts in fallback order: other -> rent -> wifi -> electricity
+  const reduceFromOther = Math.min(otherCapPaisa, generalDeductionsRemaining)
   otherCapPaisa -= reduceFromOther
-  deductionsRemaining -= reduceFromOther
+  generalDeductionsRemaining -= reduceFromOther
 
-  const reduceFromRent = Math.min(rentCapPaisa, deductionsRemaining)
+  const reduceFromRent = Math.min(rentCapPaisa, generalDeductionsRemaining)
   rentCapPaisa -= reduceFromRent
-  deductionsRemaining -= reduceFromRent
+  generalDeductionsRemaining -= reduceFromRent
 
-  const reduceFromWifi = Math.min(wifiCapPaisa, deductionsRemaining)
+  const reduceFromWifi = Math.min(wifiCapPaisa, generalDeductionsRemaining)
   wifiCapPaisa -= reduceFromWifi
-  deductionsRemaining -= reduceFromWifi
+  generalDeductionsRemaining -= reduceFromWifi
 
-  const reduceFromElec = Math.min(elecCapPaisa, deductionsRemaining)
+  const reduceFromElec = Math.min(elecCapPaisa, generalDeductionsRemaining)
   elecCapPaisa -= reduceFromElec
-  deductionsRemaining -= reduceFromElec
+  generalDeductionsRemaining -= reduceFromElec
 
   const currentMonthTotalPaisa =
     rentCapPaisa + elecCapPaisa + wifiCapPaisa + otherCapPaisa
@@ -220,7 +240,6 @@ export async function getMonthlyBillingWorkspace(billingMonth: string) {
     electricityAllocations,
     paymentsForMonth,
     billMonths,
-    activeWifiConfigs,
   ] = await Promise.all([
     Resident.find({
       $or: [
@@ -240,15 +259,7 @@ export async function getMonthlyBillingWorkspace(billingMonth: string) {
     MonthlyElectricityAllocation.find({ billingMonth }).lean(),
     Payment.find({ billingMonth }).sort({ createdAt: -1 }).lean(),
     MonthlyBill.distinct('billingMonth'),
-    WiFiConfiguration.find({ status: 'active' }).lean(),
   ])
-
-  const activeWifiConfigByResidentId = new Map<string, { monthlyCharge: number }>(
-    (activeWifiConfigs as Array<{ residentId: unknown; monthlyCharge: number }> ?? []).map((w) => [
-      String(w.residentId),
-      w,
-    ]),
-  )
 
   const allocByRoomId = new Map(
     electricityAllocations.map((a) => [String(a.roomId), a]),
@@ -325,8 +336,7 @@ export async function getMonthlyBillingWorkspace(billingMonth: string) {
       const mainMeterShare = alloc ? alloc.mainMeterShare : 0
       const additionalCharge = alloc ? alloc.additionalCharge : 0
       const totalElectricity = alloc ? alloc.finalElectricityAmount : 0
-      const activeWifi = activeWifiConfigByResidentId.get(String(res._id))
-      const wifiCharge = activeWifi ? activeWifi.monthlyCharge : 0
+      const wifiCharge = 0
       const previousOutstanding = priorUnpaidByResidentId.get(String(res._id)) ?? 0
       const estimatedTotalPayable = roundMoney(
         monthlyRent + totalElectricity + wifiCharge + previousOutstanding,

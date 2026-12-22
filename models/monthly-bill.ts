@@ -19,6 +19,11 @@ const adjustmentItemSchema = new Schema(
       enum: ['discount', 'positive', 'negative'],
       required: true,
     },
+    targetCategory: {
+      type: String,
+      enum: ['electricity', 'rent', 'wifi', 'other', 'general'],
+      default: 'general',
+    },
     date: { type: String, required: true, trim: true },
     notes: { type: String, default: '', trim: true },
   },
@@ -140,6 +145,13 @@ monthlyBillSchema.index({ roomId: 1, billingMonth: 1 })
 
 export type MonthlyBillDocument = InferSchemaType<typeof monthlyBillSchema> & {
   _id: mongoose.Types.ObjectId
+}
+
+if (
+  mongoose.models.MonthlyBill &&
+  !mongoose.models.MonthlyBill.schema.path('adjustments.targetCategory')
+) {
+  delete mongoose.models.MonthlyBill
 }
 
 export const MonthlyBill =

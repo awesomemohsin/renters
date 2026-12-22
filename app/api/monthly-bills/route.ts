@@ -4,6 +4,7 @@ import { recordActivity } from '@/lib/activity-log'
 import { isValidBillingMonth } from '@/lib/electricity-calculations'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import {
+  computeBillCategoryState,
   ensureBillingCollectionsExist,
   getMonthlyBillingWorkspace,
   recalculateResidentBillChain,
@@ -15,9 +16,9 @@ import {
   MonthlyElectricityAllocation,
   MonthlyElectricityCycle,
 } from '@/models/monthly-electricity-allocation'
+import { Payment } from '@/models/payment'
 import { Resident } from '@/models/resident'
 import { ensureRoomsExist } from '@/models/room'
-import { WiFiConfiguration } from '@/models/wifi-configuration'
 
 export async function GET(request: Request) {
   try {
@@ -136,19 +137,6 @@ export async function POST(request: Request) {
         if (residentsToGenerate.length === 0) {
           throw new Error('ALL_BILLS_ALREADY_EXIST')
         }
-
-        const activeWifiConfigs = await WiFiConfiguration.find({
-          status: 'active',
-          residentId: { $in: residentsToGenerate.map((r: { _id: mongoose.Types.ObjectId }) => r._id) },
-        })
-          .session(session)
-          .lean()
-        const wifiConfigByResidentId = new Map(
-          activeWifiConfigs.map((w: { residentId: mongoose.Types.ObjectId; monthlyCharge: number }) => [
-            String(w.residentId),
-            w,
-          ]),
-        )
 
         const allocByRoomId = new Map(
           allocations.map((a) => [String(a.roomId), a]),
@@ -273,7 +261,7 @@ export async function POST(request: Request) {
             effectiveRent = 0
           }
 
-          await MonthlyBill.create(
+          const [createdBill] = await MonthlyBill.create(
             [
               {
                 billingMonth,
@@ -302,6 +290,151 @@ export async function POST(request: Request) {
           )
 
           await recalculateResidentBillChain(res._id, session)
+
+          // Auto-deduct any recorded advance payment ONCE when the bill is generated
+          const availAdvPaisa = toPaisa((res as { advanceBalance?: number }).advanceBalance ?? 0)
+          if (availAdvPaisa > 0) {
+            const freshBill = await MonthlyBill.findById(createdBill._id).session(session)
+            if (freshBill && toPaisa(freshBill.remainingDue) > 0) {
+              const applyTotalPaisa = Math.min(availAdvPaisa, toPaisa(freshBill.remainingDue))
+              if (applyTotalPaisa > 0) {
+                const catState = computeBillCategoryState(freshBill)
+                let left = applyTotalPaisa
+
+                // Priority: Electricity -> Previous Due -> Rent
+                const elecApply = Math.min(left, toPaisa(catState.unpaidElectricity))
+                freshBill.electricityPaid = fromPaisa(toPaisa(freshBill.electricityPaid) + elecApply)
+                left -= elecApply
+
+                let prevApply = 0
+                const advAllocationDetails: {
+                  targetBillId: mongoose.Types.ObjectId
+                  billingMonth: string
+                  category: 'rent' | 'electricity' | 'wifi' | 'other' | 'advance'
+                  amount: number
+                }[] = []
+                if (elecApply > 0) {
+                  advAllocationDetails.push({
+                    targetBillId: freshBill._id,
+                    billingMonth,
+                    category: 'electricity',
+                    amount: fromPaisa(elecApply),
+                  })
+                }
+                if (left > 0 && toPaisa(freshBill.previousOutstanding) > 0) {
+                  prevApply = Math.min(left, toPaisa(freshBill.previousOutstanding))
+                  const priorBills = await MonthlyBill.find({
+                    residentId: res._id,
+                    billingMonth: { $lt: billingMonth },
+                  })
+                    .sort({ billingMonth: 1 })
+                    .session(session)
+
+                  let prevRem = prevApply
+                  for (const pBill of priorBills) {
+                    if (prevRem <= 0) break
+                    const pState = computeBillCategoryState(pBill)
+                    const pElec = Math.min(prevRem, toPaisa(pState.unpaidElectricity))
+                    if (pElec > 0) {
+                      pBill.electricityPaid = fromPaisa(toPaisa(pBill.electricityPaid) + pElec)
+                      prevRem -= pElec
+                      advAllocationDetails.push({
+                        targetBillId: pBill._id,
+                        billingMonth: pBill.billingMonth,
+                        category: 'electricity',
+                        amount: fromPaisa(pElec),
+                      })
+                    }
+                    const pRent = Math.min(prevRem, toPaisa(pState.unpaidRent))
+                    if (pRent > 0) {
+                      pBill.rentPaid = fromPaisa(toPaisa(pBill.rentPaid) + pRent)
+                      prevRem -= pRent
+                      advAllocationDetails.push({
+                        targetBillId: pBill._id,
+                        billingMonth: pBill.billingMonth,
+                        category: 'rent',
+                        amount: fromPaisa(pRent),
+                      })
+                    }
+                    await pBill.save({ session })
+                  }
+                  freshBill.previousOutstandingPaid = fromPaisa(
+                    toPaisa(freshBill.previousOutstandingPaid ?? 0) + (prevApply - prevRem),
+                  )
+                  prevApply -= prevRem
+                  left -= prevApply
+                }
+
+                const rentApply = Math.min(left, toPaisa(catState.unpaidRent))
+                if (rentApply > 0) {
+                  freshBill.rentPaid = fromPaisa(toPaisa(freshBill.rentPaid) + rentApply)
+                  left -= rentApply
+                  advAllocationDetails.push({
+                    targetBillId: freshBill._id,
+                    billingMonth,
+                    category: 'rent',
+                    amount: fromPaisa(rentApply),
+                  })
+                }
+
+                const actualAppliedPaisa = applyTotalPaisa - left
+                if (actualAppliedPaisa > 0) {
+                  // Find original advance payment date for clear audit trail
+                  const lastAdvPmt = await Payment.findOne({
+                    residentId: res._id,
+                    advanceAllocation: { $gt: 0 },
+                    status: 'completed',
+                  })
+                    .sort({ paymentDate: -1, createdAt: -1 })
+                    .session(session)
+                    .lean()
+                  const origDateLabel = lastAdvPmt?.paymentDate
+                    ? ` (paid ${lastAdvPmt.paymentDate})`
+                    : ''
+
+                  ;(res as { advanceBalance?: number }).advanceBalance = fromPaisa(
+                    Math.max(0, availAdvPaisa - actualAppliedPaisa),
+                  )
+                  await res.save({ session })
+
+                  freshBill.advanceApplied = fromPaisa(
+                    toPaisa(freshBill.advanceApplied ?? 0) + actualAppliedPaisa,
+                  )
+                  await freshBill.save({ session })
+
+                  await Payment.create(
+                    [
+                      {
+                        residentId: res._id,
+                        roomId: effectiveRoomId,
+                        billId: freshBill._id,
+                        residentName: res.fullName,
+                        roomNumber: effectiveRoomNumber,
+                        billingMonth,
+                        paymentDate: new Date().toISOString().slice(0, 10),
+                        amountReceived: fromPaisa(actualAppliedPaisa),
+                        paymentMethod: 'Advance Credit',
+                        transactionReference: '',
+                        notes: `Auto-adjusted advance payment${origDateLabel}`,
+                        rentAllocation: fromPaisa(rentApply),
+                        electricityAllocation: fromPaisa(elecApply),
+                        wifiAllocation: 0,
+                        otherAllocation: 0,
+                        previousDueAllocation: fromPaisa(prevApply),
+                        advanceAllocation: 0,
+                        allocationDetails: advAllocationDetails,
+                        status: 'completed',
+                      },
+                    ],
+                    { session },
+                  )
+
+                  await recalculateResidentBillChain(res._id, session)
+                }
+              }
+            }
+          }
+
           generatedCount += 1
         }
       })

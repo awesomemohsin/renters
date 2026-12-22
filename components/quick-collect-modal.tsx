@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Banknote,
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { formatRoomNumber } from '@/lib/utils'
 
 export type QuickActionMode = 'rent' | 'electricity' | 'wifi' | 'all' | 'advance' | 'reading'
@@ -121,6 +122,8 @@ export function QuickCollectModal({
   const [onlyDue, setOnlyDue] = useState<boolean>(false)
   const [selectedRoomId, setSelectedRoomId] = useState<string>(() => eligibleRooms[0]?._id ?? '')
   const [amount, setAmount] = useState<string>('')
+  const [remainingAction, setRemainingAction] = useState<'due' | 'adjustment'>('due')
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null)
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'bkash' | 'nagad' | 'bank_transfer'>('cash')
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [note, setNote] = useState('')
@@ -158,7 +161,21 @@ export function QuickCollectModal({
     })
   }, [eligibleRooms, search, floorFilter, onlyDue, mode, t])
 
-  const handleSelectRoom = (room: QuickRoomItem) => {
+  const hasUnsavedAmount =
+    mode !== 'reading' && amount.trim() !== '' && Number(amount) > 0 && !saving
+
+  // Warn browser tab reload/back when unsaved collection amount is entered
+  useEffect(() => {
+    if (!hasUnsavedAmount) return
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [hasUnsavedAmount])
+
+  const executeSelectRoom = (room: QuickRoomItem) => {
     setSelectedRoomId(room._id)
     setFeedback(null)
     if (mode === 'reading') {
@@ -169,11 +186,29 @@ export function QuickCollectModal({
       }, 30)
     } else {
       setAmount('')
+      setRemainingAction('due')
       setAdvanceApplyAmt('')
       setTimeout(() => {
         amountInputRef.current?.focus()
       }, 30)
     }
+  }
+
+  const handleSelectRoom = (room: QuickRoomItem) => {
+    if (room._id === selectedRoomId) return
+    if (hasUnsavedAmount) {
+      setPendingAction(() => () => executeSelectRoom(room))
+      return
+    }
+    executeSelectRoom(room)
+  }
+
+  const requestClose = () => {
+    if (hasUnsavedAmount) {
+      setPendingAction(() => () => onClose())
+      return
+    }
+    onClose()
   }
 
   const handleApplyAdvanceHere = async () => {
@@ -455,6 +490,9 @@ export function QuickCollectModal({
         paymentDate: date,
         notes: note.trim() || `${meta.title} (${selectedMonth})`,
         recordExcessAsAdvance: true,
+        remainingAction,
+        adjustmentCategory:
+          mode === 'electricity' ? 'electricity' : mode === 'rent' ? 'rent' : 'all',
       }
 
       // Category-specific allocation when user chose Rent, Electricity, or WiFi
@@ -499,7 +537,7 @@ export function QuickCollectModal({
   return (
     <div
       role="presentation"
-      onClick={onClose}
+      onClick={requestClose}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
     >
       <div
@@ -523,7 +561,7 @@ export function QuickCollectModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label={t('qcClose')}
             className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition shrink-0"
           >
@@ -861,6 +899,65 @@ export function QuickCollectModal({
                     className="w-full rounded-2xl border-2 border-indigo-200 bg-white pl-8 pr-4 py-2.5 text-lg font-bold text-slate-950 focus:border-indigo-600 focus:outline-none"
                   />
                 </div>
+
+                {/* Partial Payment Handler: Option 1 Due (Default) vs Option 2 Adjustment (Discount) */}
+                {mode !== 'advance' &&
+                  categoryDue > 0 &&
+                  Number(amount) > 0 &&
+                  Number(amount) < categoryDue && (
+                    <div className="mt-2.5 rounded-2xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-amber-950">
+                          {lang === 'bn'
+                            ? `অবশিষ্ট ৳${(categoryDue - Number(amount)).toLocaleString()} কীভাবে রাখবেন?`
+                            : `Remaining ৳${(categoryDue - Number(amount)).toLocaleString()} action:`}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setRemainingAction('due')}
+                          className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                            remainingAction === 'due'
+                              ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                          }`}
+                        >
+                          <span className="block text-xs font-extrabold">
+                            {lang === 'bn' ? 'বকেয়া (Due)' : 'Due (Default)'}
+                          </span>
+                          <span
+                            className={`block text-[10px] mt-0.5 ${
+                              remainingAction === 'due' ? 'text-indigo-100' : 'text-slate-500'
+                            }`}
+                          >
+                            {lang === 'bn' ? 'পরের মাসের বিলে যোগ হবে' : 'Carry forward next month'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setRemainingAction('adjustment')}
+                          className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                            remainingAction === 'adjustment'
+                              ? 'border-emerald-600 bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'
+                          }`}
+                        >
+                          <span className="block text-xs font-extrabold">
+                            {lang === 'bn' ? 'অ্যাডজাস্টমেন্ট' : 'Adjustment'}
+                          </span>
+                          <span
+                            className={`block text-[10px] mt-0.5 ${
+                              remainingAction === 'adjustment' ? 'text-emerald-100' : 'text-slate-500'
+                            }`}
+                          >
+                            {lang === 'bn' ? 'ডিসকাউন্ট (পরের মাসে ৳0)' : 'Discount (৳0 carried)'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
               </div>
 
               {/* Step 3: Payment Method (1-tap pills) */}
@@ -945,6 +1042,24 @@ export function QuickCollectModal({
           </div>
         </form>
       </div>
+
+      <UnsavedChangesDialog
+        open={Boolean(pendingAction)}
+        amountLabel={amount}
+        saving={saving}
+        onSave={async () => {
+          const fakeEvent = { preventDefault: () => {} } as React.FormEvent
+          setPendingAction(null)
+          await handleSubmit(fakeEvent)
+        }}
+        onDiscard={() => {
+          const action = pendingAction
+          setPendingAction(null)
+          setAmount('')
+          action?.()
+        }}
+        onCancel={() => setPendingAction(null)}
+      />
     </div>
   )
 }

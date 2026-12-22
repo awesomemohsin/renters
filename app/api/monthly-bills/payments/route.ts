@@ -430,12 +430,12 @@ export async function POST(request: Request) {
         }
 
         const amountReceivedPaisa = toPaisa(amountReceivedNum)
-        const rentAllocPaisa = toPaisa(rentAllocNum)
-        const elecAllocPaisa = toPaisa(elecAllocNum)
-        const wifiAllocPaisa = toPaisa(wifiAllocNum)
+        let rentAllocPaisa = toPaisa(rentAllocNum)
+        let elecAllocPaisa = toPaisa(elecAllocNum)
+        let wifiAllocPaisa = toPaisa(wifiAllocNum)
         const otherAllocPaisa = toPaisa(otherAllocNum)
         const prevDueAllocPaisa = toPaisa(prevDueAllocNum)
-        const advanceAllocPaisa = toPaisa(advanceAllocNum)
+        let advanceAllocPaisa = toPaisa(advanceAllocNum)
 
         const totalAllocatedPaisa =
           rentAllocPaisa +
@@ -447,6 +447,27 @@ export async function POST(request: Request) {
 
         if (totalAllocatedPaisa !== amountReceivedPaisa) {
           throw new Error('ALLOCATION_MISMATCH')
+        }
+
+        // Seamless Advance Payment Support:
+        // If recordExcessAsAdvance is true and the tenant pays more than current category due
+        // (e.g. paying Electricity in advance before the bill is generated), route the excess into advance credit!
+        if (recordExcessAsAdvance) {
+          const unpaidRentPaisa = toPaisa(catState.unpaidRent)
+          if (rentAllocPaisa > unpaidRentPaisa) {
+            advanceAllocPaisa += rentAllocPaisa - unpaidRentPaisa
+            rentAllocPaisa = unpaidRentPaisa
+          }
+          const unpaidElecPaisa = toPaisa(catState.unpaidElectricity)
+          if (elecAllocPaisa > unpaidElecPaisa) {
+            advanceAllocPaisa += elecAllocPaisa - unpaidElecPaisa
+            elecAllocPaisa = unpaidElecPaisa
+          }
+          const unpaidWifiPaisa = toPaisa(catState.unpaidWifi)
+          if (wifiAllocPaisa > unpaidWifiPaisa) {
+            advanceAllocPaisa += wifiAllocPaisa - unpaidWifiPaisa
+            wifiAllocPaisa = unpaidWifiPaisa
+          }
         }
 
         if (advanceAllocPaisa > 0 && !recordExcessAsAdvance) {
@@ -613,6 +634,53 @@ export async function POST(request: Request) {
             category: 'advance',
             amount: fromPaisa(advanceAllocPaisa),
           })
+        }
+
+        // 4. Optional Remaining Amount Adjustment (Discount / Write-off instead of carrying forward as Due)
+        const remainingAction: 'due' | 'adjustment' =
+          body.remainingAction === 'adjustment' ? 'adjustment' : 'due'
+        const adjustmentCategory: 'electricity' | 'rent' | 'all' =
+          body.adjustmentCategory === 'rent'
+            ? 'rent'
+            : body.adjustmentCategory === 'all'
+              ? 'all'
+              : 'electricity'
+
+        if (remainingAction === 'adjustment') {
+          const postPayState = computeBillCategoryState(bill)
+          const elecRemaining = toPaisa(postPayState.unpaidElectricity)
+          const rentRemaining = toPaisa(postPayState.unpaidRent)
+
+          if ((adjustmentCategory === 'electricity' || adjustmentCategory === 'all') && elecRemaining > 0) {
+            const adjAmount = fromPaisa(elecRemaining)
+            bill.adjustments.push({
+              type: 'discount',
+              targetCategory: 'electricity',
+              description: 'Electricity Bill Adjustment (Discount)',
+              amount: adjAmount,
+              date: paymentDate,
+              notes: notes || `Adjusted remaining ৳${adjAmount} electricity balance as discount`,
+            })
+            bill.revisionHistory.push({
+              timestamp: new Date(),
+              action: 'electricity_adjustment_discount',
+              reason: `Adjusted remaining electricity balance of ৳${adjAmount} as discount (not carried forward)`,
+              previousTotalPayable: bill.totalPayable,
+              newTotalPayable: fromPaisa(Math.max(0, toPaisa(bill.totalPayable) - elecRemaining)),
+            })
+          }
+
+          if ((adjustmentCategory === 'rent' || adjustmentCategory === 'all') && rentRemaining > 0) {
+            const adjAmount = fromPaisa(rentRemaining)
+            bill.adjustments.push({
+              type: 'discount',
+              targetCategory: 'rent',
+              description: 'Rent Adjustment (Discount)',
+              amount: adjAmount,
+              date: paymentDate,
+              notes: notes || `Adjusted remaining ৳${adjAmount} rent balance as discount`,
+            })
+          }
         }
 
         await bill.save({ session })

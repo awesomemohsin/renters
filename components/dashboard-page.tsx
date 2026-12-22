@@ -415,10 +415,6 @@ export function DashboardPage() {
       setRenterMessage({ text: "Renter's mobile number is required.", isError: true })
       return
     }
-    if (!renterNid.trim()) {
-      setRenterMessage({ text: "Renter's National ID (NID) is mandatory.", isError: true })
-      return
-    }
     if (!renterPhotoUrl.trim()) {
       setRenterMessage({ text: "Renter's photo is mandatory. Please upload an image.", isError: true })
       return
@@ -1595,7 +1591,7 @@ export function DashboardPage() {
 
                               <div>
                                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                  Shift Reason / Note (optional)
+                                  Shift Reason / Note
                                 </label>
                                 <input
                                   type="text"
@@ -1739,14 +1735,13 @@ export function DashboardPage() {
 
                         <div>
                           <label className="block text-xs font-bold text-slate-800 mb-1">
-                            National ID (NID) *
+                            {lang === 'bn' ? 'জাতীয় পরিচয়পত্র (NID)' : 'National ID (NID)'}
                           </label>
                           <input
                             type="text"
-                            required
                             value={renterNid}
                             onChange={(e) => setRenterNid(e.target.value)}
-                            placeholder="NID number"
+                            placeholder={lang === 'bn' ? 'NID নাম্বার' : 'NID number'}
                             className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 font-mono focus:border-slate-950 focus:outline-none"
                           />
                         </div>
@@ -2420,7 +2415,7 @@ export function DashboardPage() {
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Reference / Note (optional)
+                        Reference / Note
                       </label>
                       <input
                         type="text"
