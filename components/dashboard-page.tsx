@@ -47,6 +47,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { PhotoUploadField } from '@/components/photo-upload-field'
 import { QuickCollectModal, type QuickActionMode } from '@/components/quick-collect-modal'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -197,6 +198,7 @@ export function DashboardPage() {
   const [renterPhone, setRenterPhone] = useState('')
   const [renterNid, setRenterNid] = useState('')
   const [renterPhotoUrl, setRenterPhotoUrl] = useState('')
+  const [spousePhotoUrl, setSpousePhotoUrl] = useState('')
   const [partnerName, setPartnerName] = useState('')
   const [partnerPhone, setPartnerPhone] = useState('')
   const [partnerNid, setPartnerNid] = useState('')
@@ -288,6 +290,7 @@ export function DashboardPage() {
     setRenterPhone('')
     setRenterNid('')
     setRenterPhotoUrl('')
+    setSpousePhotoUrl('')
     setPartnerName('')
     setPartnerPhone('')
     setPartnerNid('')
@@ -384,6 +387,22 @@ export function DashboardPage() {
   }
 
   // Add / Assign Renter
+  const closeRoomDrawer = () => {
+    const unsavedUrls = [renterPhotoUrl, spousePhotoUrl, nidFrontUrl, nidBackUrl].filter(Boolean)
+    for (const url of unsavedUrls) {
+      fetch('/api/upload', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      }).catch(() => {})
+    }
+    setRenterPhotoUrl('')
+    setSpousePhotoUrl('')
+    setNidFrontUrl('')
+    setNidBackUrl('')
+    setActiveRoom(null)
+  }
+
   const handleAddRenter = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!activeRoom) return
@@ -422,6 +441,7 @@ export function DashboardPage() {
           phone: renterPhone.trim(),
           nidNumber: renterNid.trim(),
           photoUrl: renterPhotoUrl,
+          spousePhotoUrl,
           partnerName: partnerName.trim(),
           partnerPhone: partnerPhone.trim(),
           partnerNid: partnerNid.trim(),
@@ -440,6 +460,10 @@ export function DashboardPage() {
       if (!res.ok) {
         setRenterMessage({ text: result.error || 'Failed to add renter.', isError: true })
       } else {
+        setRenterPhotoUrl('')
+        setSpousePhotoUrl('')
+        setNidFrontUrl('')
+        setNidBackUrl('')
         setRenterMessage({ text: `Renter ${renterName} assigned to Room ${formatRoomNumber(activeRoom.roomNumber)}!`, isError: false })
         await loadDashboard(selectedMonth)
       }
@@ -1238,7 +1262,7 @@ export function DashboardPage() {
 
               <button
                 type="button"
-                onClick={() => setActiveRoom(null)}
+                onClick={closeRoomDrawer}
                 className="rounded-full p-1.5 sm:p-2 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 transition"
               >
                 <X className="size-4 sm:size-5" />
@@ -1649,55 +1673,23 @@ export function DashboardPage() {
                         </p>
                       </div>
 
-                      {/* Photo Upload (Mandatory) */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-800 mb-1.5 flex items-center gap-1.5">
-                          <span>Renter Photograph *</span>
-                          <span className="text-[10px] font-normal text-rose-600">(Mandatory)</span>
-                        </label>
-                        <input
-                          ref={photoInputRef}
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={onPhotoSelected}
+                      {/* Renter & Spouse Photos (Camera + Gallery + Vercel Blob) */}
+                      <div className="grid grid-cols-2 gap-2">
+                        <PhotoUploadField
+                          label={lang === 'bn' ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
+                          required
+                          roomNumber={activeRoom.roomNumber}
+                          value={renterPhotoUrl || null}
+                          deleteBlobImmediatelyOnRemove
+                          onChange={(url) => setRenterPhotoUrl(url ?? '')}
                         />
-
-                        {renterPhotoUrl ? (
-                          <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3">
-                            <img
-                              src={renterPhotoUrl}
-                              alt="Renter preview"
-                              className="size-14 rounded-xl object-cover border border-emerald-300"
-                            />
-                            <div className="flex-1 text-xs">
-                              <p className="font-bold text-emerald-900 flex items-center gap-1">
-                                <CheckCircle2 className="size-3.5 text-emerald-600" /> Photo Uploaded
-                              </p>
-                              <p className="text-[11px] text-slate-500 mt-0.5">Stored on Vercel Blob</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => photoInputRef.current?.click()}
-                              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                            >
-                              Change
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={uploadingPhoto}
-                            onClick={() => photoInputRef.current?.click()}
-                            className="w-full flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/60 p-4 hover:border-slate-400 hover:bg-slate-100/50 transition cursor-pointer"
-                          >
-                            <Camera className="size-6 text-slate-400" />
-                            <span className="text-xs font-bold text-slate-700">
-                              {uploadingPhoto ? 'Uploading to Vercel Blob...' : 'Click to Upload Renter Photo'}
-                            </span>
-                            <span className="text-[10px] text-slate-400">JPG, PNG, WEBP up to 10MB</span>
-                          </button>
-                        )}
+                        <PhotoUploadField
+                          label={lang === 'bn' ? 'স্ত্রী/স্বামীর ছবি' : 'Spouse Photo'}
+                          roomNumber={activeRoom.roomNumber}
+                          value={spousePhotoUrl || null}
+                          deleteBlobImmediatelyOnRemove
+                          onChange={(url) => setSpousePhotoUrl(url ?? '')}
+                        />
                       </div>
 
                       {/* Mandatory Fields */}

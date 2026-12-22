@@ -17,10 +17,18 @@ import {
   Wifi,
   X,
 } from 'lucide-react'
+import { useLanguage } from '@/components/language-provider'
+import { PhotoUploadField } from '@/components/photo-upload-field'
 import { RentersShell } from '@/components/renters-shell'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 import { WIFI_DEVICE_TYPES, type WiFiDeviceType } from '@/lib/wifi-types'
+
+type PhotoDoc = {
+  url?: string | null
+  name?: string | null
+  unavailable?: boolean
+}
 
 type Resident = {
   _id: string
@@ -37,6 +45,10 @@ type Resident = {
   presentAddress?: string
   occupation?: string
   emergencyContact?: string
+  profilePhoto?: PhotoDoc | null
+  spousePhoto?: PhotoDoc | null
+  nidFront?: PhotoDoc | null
+  nidBack?: PhotoDoc | null
   monthlyRent: number
   rentPaymentType?: 'running' | 'postpaid'
   wifiCharge?: number
@@ -135,21 +147,21 @@ type EditForm = {
   securityDeposit: string
 }
 
-const editFields: [keyof EditForm, string][] = [
-  ['fullName', 'Full name *'],
-  ['nickname', 'Nickname'],
-  ['spouseName', 'Spouse name'],
-  ['fatherName', "Father's name"],
-  ['motherName', "Mother's name"],
-  ['phone', 'Phone number *'],
-  ['alternativePhone', 'Alternative phone'],
-  ['nidNumber', 'NID number'],
-  ['dateOfBirth', 'Date of birth'],
-  ['occupation', 'Occupation'],
-  ['permanentAddress', 'Permanent address'],
-  ['presentAddress', 'Present address'],
-  ['emergencyContact', 'Emergency contact'],
-  ['moveInDate', 'Move-in date *'],
+const editFields: [keyof EditForm, string, string][] = [
+  ['fullName', 'পূর্ণ নাম *', 'Full name *'],
+  ['nickname', 'ডাকনাম', 'Nickname'],
+  ['spouseName', 'স্বামী/স্ত্রীর নাম', 'Spouse name'],
+  ['fatherName', 'পিতার নাম', "Father's name"],
+  ['motherName', 'মাতার নাম', "Mother's name"],
+  ['phone', 'মোবাইল নাম্বার *', 'Phone number *'],
+  ['alternativePhone', 'বিকল্প মোবাইল', 'Alternative phone'],
+  ['nidNumber', 'জাতীয় পরিচয়পত্র (NID)', 'NID number'],
+  ['dateOfBirth', 'জন্ম তারিখ', 'Date of birth'],
+  ['occupation', 'পেশা', 'Occupation'],
+  ['permanentAddress', 'স্থায়ী ঠিকানা', 'Permanent address'],
+  ['presentAddress', 'বর্তমান ঠিকানা', 'Present address'],
+  ['emergencyContact', 'জরুরি যোগাযোগ', 'Emergency contact'],
+  ['moveInDate', 'ওঠার তারিখ *', 'Move-in date *'],
 ]
 
 function getDeviceIcon(type: WiFiDeviceType) {
@@ -193,6 +205,7 @@ function toEditForm(resident: Resident): EditForm {
 }
 
 export default function ResidentProfile({ params }: { params: Promise<{ id: string }> }) {
+  const { lang } = useLanguage()
   const [residentId, setResidentId] = useState<string>('')
   const [resident, setResident] = useState<Resident | null>(null)
   const [payments, setPayments] = useState<PaymentRecord[]>([])
@@ -552,6 +565,29 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
     ['Permanent address', resident.permanentAddress],
   ]
 
+  const updateResidentPhoto = async (
+    field: 'profilePhoto' | 'spousePhoto' | 'nidFront' | 'nidBack',
+    nextUrl: string | null,
+  ) => {
+    if (!residentId || !resident) return
+    setError('')
+    const docPayload = nextUrl
+      ? { url: nextUrl, name: `${resident.fullName}-${field}`, unavailable: false }
+      : { url: null, name: null, unavailable: true }
+
+    const res = await fetch(`/api/residents/${residentId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [field]: docPayload }),
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      setError(data.error || 'Unable to update photo.')
+    } else if (data.resident) {
+      setResident(data.resident)
+    }
+  }
+
   const activeWiFi = wifiData?.activeConfiguration
   const registeredDevices = wifiData?.devices ?? []
 
@@ -564,9 +600,17 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
 
         <div className="mt-4 sm:mt-6 flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:pb-6 md:flex-row md:items-end">
           <div className="flex items-center gap-3 sm:gap-4">
-            <div className="flex size-12 sm:size-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 shrink-0">
-              <UserRound className="size-6 sm:size-7" />
-            </div>
+            {resident.profilePhoto?.url ? (
+              <img
+                src={resident.profilePhoto.url}
+                alt={resident.fullName}
+                className="size-12 sm:size-16 rounded-2xl object-cover border border-indigo-200 shadow-xs shrink-0"
+              />
+            ) : (
+              <div className="flex size-12 sm:size-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 shrink-0">
+                <UserRound className="size-6 sm:size-7" />
+              </div>
+            )}
             <div>
               <p className="text-[11px] sm:text-xs text-slate-500">Resident profile</p>
               <div className="flex flex-wrap items-center gap-2">
@@ -596,7 +640,54 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
 
         {error && <p className="mt-3 text-xs sm:text-sm text-red-600">{error}</p>}
 
-        <div className="mt-5 sm:mt-7 grid gap-4 sm:gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+        {/* Photos & Documents (Camera, Gallery, Replace, Delete with Vercel Blob purge) */}
+        <section className="mt-4 sm:mt-6 rounded-2xl border border-indigo-100 bg-white p-3.5 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-950">
+                {lang === 'bn' ? 'ছবি ও ডকুমেন্ট' : 'Photos & Documents'}
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                {lang === 'bn'
+                  ? 'ক্যামেরা বা গ্যালারি থেকে ছবি আপলোড, পরিবর্তন বা ডিলিট করুন (ডিলিট করলে স্টোরেজ থেকেও মুছে যাবে)।'
+                  : 'Upload via camera or gallery, replace, or delete images (deleting also removes the file from Vercel Blob).'}
+              </p>
+            </div>
+            {resident.status === 'inactive' && (
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-bold text-slate-600 shrink-0">
+                {lang === 'bn' ? 'সংরক্ষিত পুরনো রেকর্ড' : 'Archived Record'}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+            <PhotoUploadField
+              label={lang === 'bn' ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
+              roomNumber={resident.roomId?.roomNumber ?? null}
+              value={resident.profilePhoto?.url ?? null}
+              onChange={(url) => updateResidentPhoto('profilePhoto', url)}
+            />
+            <PhotoUploadField
+              label={lang === 'bn' ? 'স্ত্রী/স্বামীর ছবি' : 'Spouse Photo'}
+              roomNumber={resident.roomId?.roomNumber ?? null}
+              value={resident.spousePhoto?.url ?? null}
+              onChange={(url) => updateResidentPhoto('spousePhoto', url)}
+            />
+            <PhotoUploadField
+              label={lang === 'bn' ? 'NID (সামনে)' : 'NID Front'}
+              roomNumber={resident.roomId?.roomNumber ?? null}
+              value={resident.nidFront?.url ?? null}
+              onChange={(url) => updateResidentPhoto('nidFront', url)}
+            />
+            <PhotoUploadField
+              label={lang === 'bn' ? 'NID (পেছনে)' : 'NID Back'}
+              roomNumber={resident.roomId?.roomNumber ?? null}
+              value={resident.nidBack?.url ?? null}
+              onChange={(url) => updateResidentPhoto('nidBack', url)}
+            />
+          </div>
+        </section>
+
+        <div className="mt-4 sm:mt-6 grid gap-4 sm:gap-6 lg:grid-cols-[1.2fr_0.8fr]">
           <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs">
             <h2 className="text-sm sm:text-base font-semibold text-slate-950">Personal details</h2>
             <div className="mt-4 sm:mt-5 grid grid-cols-2 gap-x-3 sm:gap-x-6 gap-y-3 sm:gap-y-4">
@@ -1409,9 +1500,11 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
             >
               <div className="flex items-start justify-between">
                 <div>
-                  <p className="text-sm text-slate-500">Resident record</p>
-                  <h3 id="edit-resident-title" className="text-2xl font-semibold">
-                    Edit resident profile
+                  <p className="text-xs font-semibold text-indigo-600">
+                    {lang === 'bn' ? 'ভাড়াটিয়ার তথ্য' : 'Resident record'}
+                  </p>
+                  <h3 id="edit-resident-title" className="text-lg sm:text-2xl font-bold">
+                    {lang === 'bn' ? 'ভাড়াটিয়ার প্রোফাইল এডিট করুন' : 'Edit resident profile'}
                   </h3>
                 </div>
                 <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setEditOpen(false)}>
@@ -1420,9 +1513,9 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               </div>
 
               <form onSubmit={saveEdit} className="mt-4 grid grid-cols-2 gap-2 sm:gap-4">
-                {editFields.map(([key, label]) => (
+                {editFields.map(([key, bnLabel, enLabel]) => (
                   <label key={key} className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                    {label}
+                    {lang === 'bn' ? bnLabel : enLabel}
                     <input
                       required={key === 'fullName' || key === 'phone' || key === 'moveInDate'}
                       type={key === 'moveInDate' || key === 'dateOfBirth' ? 'date' : 'text'}

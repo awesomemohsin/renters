@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { CreditCard, Search, UserPlus, UserRound, X } from 'lucide-react'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
 import { useLanguage } from '@/components/language-provider'
+import { PhotoUploadField } from '@/components/photo-upload-field'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -48,6 +49,8 @@ type Resident = {
   moveInDate: string
   moveOutDate?: string | null
   securityDeposit?: number | null
+  profilePhoto?: { url?: string | null } | null
+  spousePhoto?: { url?: string | null } | null
   billingSummary?: ResidentBillingSummary | null
 }
 
@@ -69,25 +72,29 @@ const empty = {
   monthlyRent: '',
   rentPaymentType: 'running',
   wifiCharge: '',
-  moveInDate: '',
+  moveInDate: new Date().toISOString().slice(0, 10),
   securityDeposit: '',
+  photoUrl: '',
+  spousePhotoUrl: '',
+  nidFrontUrl: '',
+  nidBackUrl: '',
 }
 
-const formFields: [keyof typeof empty, string][] = [
-  ['fullName', 'Full name *'],
-  ['nickname', 'Nickname'],
-  ['spouseName', 'Spouse name'],
-  ['fatherName', "Father's name"],
-  ['motherName', "Mother's name"],
-  ['phone', 'Phone number *'],
-  ['alternativePhone', 'Alternative phone'],
-  ['nidNumber', 'NID number'],
-  ['dateOfBirth', 'Date of birth'],
-  ['occupation', 'Occupation'],
-  ['permanentAddress', 'Permanent address'],
-  ['presentAddress', 'Present address'],
-  ['emergencyContact', 'Emergency contact'],
-  ['moveInDate', 'Move-in date *'],
+const formFields: [keyof typeof empty, string, string][] = [
+  ['fullName', 'পূর্ণ নাম *', 'Full name *'],
+  ['nickname', 'ডাকনাম', 'Nickname'],
+  ['spouseName', 'স্বামী/স্ত্রীর নাম', 'Spouse name'],
+  ['fatherName', 'পিতার নাম', "Father's name"],
+  ['motherName', 'মাতার নাম', "Mother's name"],
+  ['phone', 'মোবাইল নাম্বার *', 'Phone number *'],
+  ['alternativePhone', 'বিকল্প মোবাইল', 'Alternative phone'],
+  ['nidNumber', 'জাতীয় পরিচয়পত্র (NID) *', 'NID number *'],
+  ['dateOfBirth', 'জন্ম তারিখ', 'Date of birth'],
+  ['occupation', 'পেশা', 'Occupation'],
+  ['permanentAddress', 'স্থায়ী ঠিকানা', 'Permanent address'],
+  ['presentAddress', 'বর্তমান ঠিকানা', 'Present address'],
+  ['emergencyContact', 'জরুরি যোগাযোগ', 'Emergency contact'],
+  ['moveInDate', 'ওঠার তারিখ *', 'Move-in date *'],
 ]
 
 export function ResidentsPage() {
@@ -136,6 +143,20 @@ export function ResidentsPage() {
       roomId,
       monthlyRent: chosenRoom?.monthlyRent != null ? String(chosenRoom.monthlyRent) : '',
     }))
+  }
+
+  const closeAddModal = () => {
+    const unsavedUrls = [form.photoUrl, form.spousePhotoUrl, form.nidFrontUrl, form.nidBackUrl].filter(Boolean)
+    for (const url of unsavedUrls) {
+      fetch('/api/upload', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      }).catch(() => {})
+    }
+    setOpen(false)
+    setForm(empty)
+    setError('')
   }
 
   const submit = async (event: React.FormEvent) => {
@@ -497,21 +518,56 @@ export function ResidentsPage() {
           >
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-[11px] font-semibold text-indigo-600">Resident record</p>
+                <p className="text-[11px] font-semibold text-indigo-600">
+                  {isBn ? 'ভাড়াটিয়ার তথ্য' : 'Resident record'}
+                </p>
                 <h3 id="add-resident-title" className="text-base sm:text-2xl font-bold tracking-tight text-slate-950">
-                  Add new resident
+                  {isBn ? 'নতুন ভাড়াটিয়া যোগ করুন' : 'Add new resident'}
                 </h3>
               </div>
-              <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setOpen(false)}>
+              <Button variant="ghost" size="icon" aria-label="Close" onClick={closeAddModal}>
                 <X />
               </Button>
             </div>
             <form onSubmit={submit} className="mt-3 sm:mt-5 grid grid-cols-2 gap-2 sm:gap-3.5">
-              {formFields.map(([key, label]) => (
+              {/* Photos & Documents (Camera + Gallery + Vercel Blob) */}
+              <div className="col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-2 pb-2 border-b border-slate-100">
+                <PhotoUploadField
+                  label={isBn ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
+                  required
+                  roomNumber={selectedRoom?.roomNumber ?? null}
+                  value={form.photoUrl || null}
+                  deleteBlobImmediatelyOnRemove
+                  onChange={(url) => update('photoUrl', url ?? '')}
+                />
+                <PhotoUploadField
+                  label={isBn ? 'স্ত্রী/স্বামীর ছবি' : 'Spouse Photo'}
+                  roomNumber={selectedRoom?.roomNumber ?? null}
+                  value={form.spousePhotoUrl || null}
+                  deleteBlobImmediatelyOnRemove
+                  onChange={(url) => update('spousePhotoUrl', url ?? '')}
+                />
+                <PhotoUploadField
+                  label={isBn ? 'NID (সামনে)' : 'NID Front'}
+                  roomNumber={selectedRoom?.roomNumber ?? null}
+                  value={form.nidFrontUrl || null}
+                  deleteBlobImmediatelyOnRemove
+                  onChange={(url) => update('nidFrontUrl', url ?? '')}
+                />
+                <PhotoUploadField
+                  label={isBn ? 'NID (পেছনে)' : 'NID Back'}
+                  roomNumber={selectedRoom?.roomNumber ?? null}
+                  value={form.nidBackUrl || null}
+                  deleteBlobImmediatelyOnRemove
+                  onChange={(url) => update('nidBackUrl', url ?? '')}
+                />
+              </div>
+
+              {formFields.map(([key, bnLabel, enLabel]) => (
                 <label key={key} className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                  {label}
+                  {isBn ? bnLabel : enLabel}
                   <input
-                    required={key === 'fullName' || key === 'phone' || key === 'moveInDate'}
+                    required={key === 'fullName' || key === 'phone' || key === 'moveInDate' || key === 'nidNumber'}
                     type={key === 'moveInDate' || key === 'dateOfBirth' ? 'date' : 'text'}
                     value={form[key]}
                     onChange={(e) => update(key, e.target.value)}
@@ -520,24 +576,24 @@ export function ResidentsPage() {
                 </label>
               ))}
               <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                Room *
+                {isBn ? 'রুম *' : 'Room *'}
                 <select
                   required
                   value={form.roomId}
                   onChange={(e) => selectRoom(e.target.value)}
                   className="h-8.5 sm:h-9 rounded-xl border border-slate-200 bg-white px-2 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                 >
-                  <option value="">Select room</option>
+                  <option value="">{isBn ? 'রুম নির্বাচন করুন' : 'Select room'}</option>
                   {available.map((room) => (
                     <option key={room._id} value={room._id}>
-                      R{formatRoomNumber(room.roomNumber)} · F{room.floor}
+                      {isBn ? `রুম ${formatRoomNumber(room.roomNumber)} · ${room.floor} তলা` : `R${formatRoomNumber(room.roomNumber)} · F${room.floor}`}
                       {room.monthlyRent != null ? ` (${formatCurrency(room.monthlyRent)})` : ''}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                Monthly rent *
+                {isBn ? 'মাসিক ভাড়া (৳) *' : 'Monthly rent *'}
                 <input
                   required
                   min="0"
@@ -548,18 +604,18 @@ export function ResidentsPage() {
                 />
               </label>
               <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                Rent cycle *
+                {isBn ? 'ভাড়ার ধরন *' : 'Rent cycle *'}
                 <select
                   value={form.rentPaymentType}
                   onChange={(e) => update('rentPaymentType', e.target.value)}
                   className="h-8.5 sm:h-9 rounded-xl border border-slate-200 bg-white px-2 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                 >
-                  <option value="running">Running (চলতি মাস)</option>
-                  <option value="postpaid">Postpaid (মাস শেষে)</option>
+                  <option value="running">{isBn ? 'চলতি মাস (অগ্রিম)' : 'Running (current month)'}</option>
+                  <option value="postpaid">{isBn ? 'মাস শেষে (থাকার পর)' : 'Postpaid (after stay)'}</option>
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                Security deposit
+                {isBn ? 'জামানত / অ্যাডভান্স (৳)' : 'Security deposit'}
                 <input
                   min="0"
                   type="number"
@@ -572,13 +628,19 @@ export function ResidentsPage() {
               <div className="col-span-2 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-100 pt-3">
                 <span className="text-[11px] sm:text-xs text-slate-400 text-center sm:text-left">
                   {selectedRoom
-                    ? `Floor ${selectedRoom.floor} · Room ${formatRoomNumber(selectedRoom.roomNumber)} available${
-                        selectedRoom.monthlyRent != null ? ` · Default rent ${formatCurrency(selectedRoom.monthlyRent)}` : ''
-                      }`
-                    : 'Room floor appears after selection.'}
+                    ? isBn
+                      ? `${selectedRoom.floor} তলা · রুম ${formatRoomNumber(selectedRoom.roomNumber)} খালি আছে${
+                          selectedRoom.monthlyRent != null ? ` · নির্ধারিত ভাড়া ${formatCurrency(selectedRoom.monthlyRent)}` : ''
+                        }`
+                      : `Floor ${selectedRoom.floor} · Room ${formatRoomNumber(selectedRoom.roomNumber)} available${
+                          selectedRoom.monthlyRent != null ? ` · Default rent ${formatCurrency(selectedRoom.monthlyRent)}` : ''
+                        }`
+                    : isBn
+                      ? 'রুম নির্বাচন করলে ফ্লোর ও ভাড়া দেখাবে।'
+                      : 'Room floor appears after selection.'}
                 </span>
                 <Button type="submit" disabled={saving} className="w-full sm:w-auto">
-                  {saving ? 'Saving...' : 'Save resident'}
+                  {saving ? (isBn ? 'সেভ হচ্ছে...' : 'Saving...') : isBn ? 'ভাড়াটিয়া সেভ করুন' : 'Save resident'}
                 </Button>
               </div>
             </form>
