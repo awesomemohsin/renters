@@ -5,11 +5,10 @@ import { Resident } from '@/models/resident'
 import { ensureSubMetersExist, SubMeter } from '@/models/sub-meter'
 import { MonthlySubMeterReading } from '@/models/monthly-sub-meter-reading'
 import { MonthlyElectricityAllocation } from '@/models/monthly-electricity-allocation'
-import { WiFiConfiguration } from '@/models/wifi-configuration'
-import { WiFiDevice } from '@/models/wifi-device'
+import { WiFiSubscriber } from '@/models/wifi-subscriber'
 import { MonthlyBill } from '@/models/monthly-bill'
 import { Payment } from '@/models/payment'
-import { isValidBillingMonth } from '@/lib/electricity-calculations'
+import { getPreviousBillingMonth, isValidBillingMonth } from '@/lib/electricity-calculations'
 
 export async function GET(request: Request) {
   try {
@@ -29,8 +28,7 @@ export async function GET(request: Request) {
       readings,
       priorReadings,
       allocations,
-      wifiConfigs,
-      wifiDevices,
+      wifiSubscribers,
       bills,
       readingMonths,
       billMonths,
@@ -43,17 +41,18 @@ export async function GET(request: Request) {
         .sort({ billingMonth: -1 })
         .lean(),
       MonthlyElectricityAllocation.find({ billingMonth }).lean(),
-      WiFiConfiguration.find().lean(),
-      WiFiDevice.find().lean(),
+      WiFiSubscriber.find({ status: 'active' }).lean(),
       MonthlyBill.find({ billingMonth }).lean(),
       MonthlySubMeterReading.distinct('billingMonth'),
       MonthlyBill.distinct('billingMonth'),
     ])
 
-    // Distinct billing months available for dropdown
+    // Distinct billing months available for dropdown (always include previous & current month)
+    const previousMonth = getPreviousBillingMonth()
     const allMonthsSet = new Set<string>([
       billingMonth,
       currentMonth,
+      previousMonth,
       ...(readingMonths as string[]),
       ...(billMonths as string[]),
     ])
@@ -77,15 +76,13 @@ export async function GET(request: Request) {
     const subMeterByRoomId = new Map(subMeters.map((s) => [String(s.roomId), s]))
     const readingByRoomId = new Map(readings.map((r) => [String(r.roomId), r]))
     const allocByRoomId = new Map(allocations.map((a) => [String(a.roomId), a]))
-    const wifiConfigByResidentId = new Map(
-      wifiConfigs.map((w) => [String(w.residentId), w]),
-    )
-    const activeDevicesByResidentId = new Map<string, number>()
-    for (const d of wifiDevices) {
-      if (d.status === 'active' && d.residentId) {
-        const key = String(d.residentId)
-        activeDevicesByResidentId.set(key, (activeDevicesByResidentId.get(key) || 0) + 1)
-      }
+    const wifiByRoomNumber = new Map<number, { monthlyCharge: number; deviceCount: number; count: number }>()
+    for (const sub of wifiSubscribers) {
+      const cur = wifiByRoomNumber.get(sub.roomNumber) ?? { monthlyCharge: 0, deviceCount: 0, count: 0 }
+      cur.monthlyCharge += Number(sub.monthlyCharge ?? 0)
+      cur.deviceCount += Number(sub.deviceCount ?? 1)
+      cur.count += 1
+      wifiByRoomNumber.set(sub.roomNumber, cur)
     }
     const billByRoomId = new Map(bills.map((b) => [String(b.roomId), b]))
 
@@ -112,17 +109,15 @@ export async function GET(request: Request) {
       const allocation = allocByRoomId.get(roomIdStr) || null
       const bill = billByRoomId.get(roomIdStr) || null
 
-      let wifiInfo = null
-      if (resident) {
-        const config = wifiConfigByResidentId.get(String(resident._id))
-        const deviceCount = activeDevicesByResidentId.get(String(resident._id)) || 0
-        wifiInfo = {
-          hasConfig: Boolean(config),
-          status: config?.status || 'inactive',
-          monthlyCharge: config?.monthlyCharge || 0,
-          deviceCount,
-        }
-      }
+      const roomWifi = wifiByRoomNumber.get(room.roomNumber)
+      const wifiInfo = roomWifi
+        ? {
+            hasConfig: true,
+            status: 'active',
+            monthlyCharge: roomWifi.monthlyCharge,
+            deviceCount: roomWifi.deviceCount,
+          }
+        : null
 
       // Estimate or actual previous reading
       const initialReading = subMeter?.initialReading ?? 0

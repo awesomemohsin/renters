@@ -10,8 +10,8 @@ import { SubMeter } from '@/models/sub-meter'
 import { MonthlyElectricityAllocation, MonthlyElectricityCycle } from '@/models/monthly-electricity-allocation'
 import { MonthlySubMeterReading } from '@/models/monthly-sub-meter-reading'
 import { MonthlyMainMeterBill } from '@/models/monthly-main-meter-bill'
-import { WiFiConfiguration } from '@/models/wifi-configuration'
-import { WiFiDevice } from '@/models/wifi-device'
+import { WiFiSubscriber } from '@/models/wifi-subscriber'
+import { computeWiFiSubscriberLedger } from '@/lib/wifi-billing'
 
 export type ReportsFilterParams = {
   month?: string
@@ -48,8 +48,7 @@ export async function getFinancialReportsData(filters: ReportsFilterParams) {
     allResidents,
     allMainMeters,
     allSubMeters,
-    wifiConfigs,
-    wifiDevices,
+    wifiSubscribers,
     elecCycles,
     elecAllocations,
     subMeterReadings,
@@ -61,8 +60,7 @@ export async function getFinancialReportsData(filters: ReportsFilterParams) {
     Resident.find().sort({ fullName: 1 }).lean(),
     MainMeter.find().sort({ slotNumber: 1 }).lean(),
     SubMeter.find().sort({ roomNumber: 1 }).lean(),
-    WiFiConfiguration.find().lean(),
-    WiFiDevice.find().lean(),
+    WiFiSubscriber.find().sort({ status: 1, roomNumber: 1, personName: 1 }).lean(),
     MonthlyElectricityCycle.find(selectedMonth ? { billingMonth: selectedMonth } : {}).lean(),
     MonthlyElectricityAllocation.find(selectedMonth ? { billingMonth: selectedMonth } : {}).lean(),
     MonthlySubMeterReading.find(selectedMonth ? { billingMonth: selectedMonth } : {}).lean(),
@@ -97,6 +95,21 @@ export async function getFinancialReportsData(filters: ReportsFilterParams) {
     rentCollectedPaisa += toPaisa(bill.rentPaid ?? 0)
     electricityCollectedPaisa += toPaisa(bill.electricityPaid ?? 0)
     wifiCollectedPaisa += toPaisa(bill.wifiPaid ?? 0)
+  }
+
+  // Include standalone WiFiSubscriber collections for the selected month (or all months)
+  const filteredWifiSubs = wifiSubscribers.filter((sub) => {
+    if (filters.floor && sub.floor !== Number(filters.floor)) return false
+    if (filters.roomNumber && sub.roomNumber !== Number(filters.roomNumber)) return false
+    return true
+  })
+  for (const sub of filteredWifiSubs) {
+    const payments = (sub.payments ?? []) as Array<{ billingMonth: string; amount: number }>
+    for (const p of payments) {
+      if (!selectedMonth || p.billingMonth === selectedMonth) {
+        wifiCollectedPaisa += toPaisa(p.amount ?? 0)
+      }
+    }
   }
 
   // Also include payment allocations if filtering by specific payments
@@ -231,7 +244,9 @@ export async function getFinancialReportsData(filters: ReportsFilterParams) {
 
   // 4. Electricity Consumption & Distribution Summary
   const electricityConsumptionSummary = subMeterReadings.map(reading => {
-    const alloc = elecAllocations.find(a => String(a.roomId) === String(reading.roomId))
+    const alloc = elecAllocations.find(
+      a => String(a.roomId) === String(reading.roomId) && a.billingMonth === reading.billingMonth
+    )
     const room = allRooms.find(r => String(r._id) === String(reading.roomId))
     return {
       readingId: String(reading._id),
@@ -244,7 +259,7 @@ export async function getFinancialReportsData(filters: ReportsFilterParams) {
       currentReading: reading.currentReading,
       consumption: reading.consumption,
       readingDate: reading.readingDate,
-      mainMeterShare: alloc?.allocatedAmount ?? 0,
+      mainMeterShare: alloc?.mainMeterShare ?? 0,
       additionalCharge: alloc?.additionalCharge ?? 0,
       finalElectricityAmount: alloc?.finalElectricityAmount ?? 0,
       status: reading.status,
@@ -257,7 +272,11 @@ export async function getFinancialReportsData(filters: ReportsFilterParams) {
 
   // 5. Main Meter Bill Distribution Report
   const mainMeterBillDistribution = allMainMeters.map(meter => {
-    const bill = mainMeterBills.find(b => String(b.mainMeterId) === String(meter._id))
+    const matchingBills = mainMeterBills.filter(b => String(b.mainMeterId) === String(meter._id))
+    const bill = matchingBills[0]
+    const totalBillAmount = matchingBills.reduce((s, b) => s + Number(b.billAmount ?? 0), 0)
+    const totalUnits = matchingBills.reduce((s, b) => s + Number(b.totalConsumption ?? 0), 0)
+    const unitRate = totalUnits > 0 ? roundMoney(totalBillAmount / totalUnits) : 0
     const assignedRoomNums = allRooms
       .filter(r => meter.assignedRooms?.some((ar: unknown) => String(ar) === String(r._id)))
       .map(r => r.roomNumber)
@@ -273,47 +292,58 @@ export async function getFinancialReportsData(filters: ReportsFilterParams) {
       assignedRooms: assignedRoomNums,
       assignedRoomsCount: assignedRoomNums.length,
       billingMonth: selectedMonth || 'All Months',
-      billAmount: bill?.billAmount ?? 0,
-      totalUnits: bill?.totalUnitsConsumed ?? 0,
-      unitRate: bill?.unitRate ?? 0,
+      billAmount: roundMoney(totalBillAmount),
+      totalUnits: roundUnits(totalUnits),
+      unitRate,
       billReference: bill?.billReference || '—',
     }
   })
 
-  // 6. WiFi Billing & Device Summary
-  const activeWiFiConfigs = wifiConfigs.filter(w => w.status === 'active')
-  const wifiBillingSummary = activeWiFiConfigs.map(config => {
-    const res = residentMap.get(String(config.residentId))
-    const room = allRooms.find(r => String(r._id) === String(config.roomId))
-    const devices = wifiDevices.filter(d => String(d.wifiConfigurationId) === String(config._id))
-    const activeDevices = devices.filter(d => d.status === 'active')
-
-    // Find bills for this resident to calculate total wifi paid vs due
-    const resBills = allBills.filter(b => String(b.residentId) === String(config.residentId))
-    const totalWifiBilled = resBills.reduce((s, b) => s + (b.wifiCharge ?? 0), 0)
-    const totalWifiPaid = resBills.reduce((s, b) => s + (b.wifiPaid ?? 0), 0)
-    const unpaidWifi = Math.max(0, totalWifiBilled - totalWifiPaid)
+  // 6. WiFi Billing & Device Summary (powered by standalone WiFiSubscriber ledger)
+  const wifiReportMonth = selectedMonth || new Date().toISOString().slice(0, 7)
+  const wifiBillingSummary = filteredWifiSubs.map(sub => {
+    const ledger = computeWiFiSubscriberLedger(
+      {
+        monthlyCharge: Number(sub.monthlyCharge ?? 0),
+        status: sub.status as 'active' | 'inactive',
+        startMonth: (sub as { startMonth?: string | null }).startMonth ?? null,
+        endMonth: (sub as { endMonth?: string | null }).endMonth ?? null,
+        createdAt: sub.createdAt as Date | string | undefined,
+        chargeHistory: (sub as { chargeHistory?: { fromMonth: string; monthlyCharge: number }[] }).chargeHistory ?? [],
+        payments: (sub.payments ?? []) as { billingMonth: string; amount: number; paidDate: string; method: string }[],
+        adjustments: (sub as { adjustments?: { billingMonth: string; amount: number; date: string; notes?: string }[] }).adjustments ?? [],
+      },
+      wifiReportMonth,
+    )
+    const totalDevicesCount = Number(sub.deviceCount ?? (sub.devices?.length || 1))
+    const totalWifiBilled = selectedMonth
+      ? ledger.totalPayable
+      : roundMoney(
+          (sub.payments ?? []).reduce((s: number, p: { amount?: number }) => s + Number(p.amount ?? 0), 0) +
+            ledger.dueForMonth,
+        )
+    const totalWifiPaid = selectedMonth
+      ? ledger.paidForMonth
+      : roundMoney(
+          (sub.payments ?? []).reduce((s: number, p: { amount?: number }) => s + Number(p.amount ?? 0), 0),
+        )
 
     return {
-      configId: String(config._id),
-      residentId: String(config.residentId),
-      residentName: res?.fullName || '—',
-      roomNumber: room?.roomNumber ?? null,
-      floor: room?.floor ?? null,
-      wifiName: config.wifiName,
-      monthlyCharge: config.monthlyCharge,
-      status: config.status,
-      totalDevicesCount: devices.length,
-      activeDevicesCount: activeDevices.length,
+      configId: String(sub._id),
+      residentId: String(sub._id),
+      residentName: sub.personName || '—',
+      roomNumber: sub.roomNumber ?? null,
+      floor: sub.floor ?? null,
+      wifiName: (sub.devices ?? []).map((d: { label?: string }) => d.label).filter(Boolean).join(', ') || `${totalDevicesCount} device(s)`,
+      monthlyCharge: ledger.monthCharge || Number(sub.monthlyCharge ?? 0),
+      status: sub.status,
+      totalDevicesCount,
+      activeDevicesCount: sub.status === 'active' ? totalDevicesCount : 0,
       totalWifiBilled: roundMoney(totalWifiBilled),
       totalWifiPaid: roundMoney(totalWifiPaid),
-      unpaidWifi: roundMoney(unpaidWifi),
-      startDate: config.startDate ? new Date(config.startDate).toISOString().slice(0, 10) : '—',
+      unpaidWifi: roundMoney(ledger.dueForMonth),
+      startDate: (sub as { startMonth?: string | null }).startMonth || '—',
     }
-  }).filter(w => {
-    if (filters.floor && w.floor !== Number(filters.floor)) return false
-    if (filters.roomNumber && w.roomNumber !== Number(filters.roomNumber)) return false
-    return true
   })
 
   // 7. Payment History (Audit Trail)
