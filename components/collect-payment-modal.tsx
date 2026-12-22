@@ -201,6 +201,7 @@ export function CollectPaymentModal({
 
   return (
     <div
+      data-custom-unsaved-guard="true"
       onClick={requestClose}
       className="fixed inset-0 z-[60] flex items-end justify-center overflow-y-auto bg-slate-950/45 backdrop-blur-xs p-2 sm:p-4 sm:items-center"
     >

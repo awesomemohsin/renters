@@ -29,8 +29,8 @@ export function UnsavedChangesDialog({
   return (
     <div
       role="presentation"
-      onClick={onCancel}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      data-unsaved-dialog="true"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4"
     >
       <div
         role="alertdialog"
@@ -48,9 +48,13 @@ export function UnsavedChangesDialog({
               {isBn ? 'অসংরক্ষিত তথ্য' : 'Unsaved Changes'}
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              {isBn
-                ? `আপনি${amountLabel ? ` ৳${amountLabel}` : ''} টাকার পরিমাণ লিখেছেন কিন্তু এখনো সেভ করেননি। কী করতে চান?`
-                : `You have entered a collection amount${amountLabel ? ` (৳${amountLabel})` : ''} that has not been saved. What would you like to do?`}
+              {amountLabel
+                ? isBn
+                  ? `আপনি ৳${amountLabel} টাকার পরিমাণ লিখেছেন কিন্তু এখনো সেভ করেননি। নিচের যেকোনো একটি অপশন বেছে নিন।`
+                  : `You have entered ৳${amountLabel} that has not been saved yet. Choose an option below.`
+                : isBn
+                  ? 'আপনি তথ্য লিখেছেন কিন্তু এখনো সেভ করেননি। বের হওয়ার আগে নিচের যেকোনো একটি অপশন বেছে নিন।'
+                  : 'You have unsaved changes in this form. Choose an option below before leaving.'}
             </p>
           </div>
         </div>
@@ -67,7 +71,7 @@ export function UnsavedChangesDialog({
                 ? 'সেভ হচ্ছে...'
                 : 'Saving...'
               : isBn
-                ? 'সেভ করুন (Save Changes)'
+                ? 'সেভ করুন'
                 : 'Save Changes'}
           </Button>
           <div className="grid grid-cols-2 gap-2">
@@ -75,19 +79,19 @@ export function UnsavedChangesDialog({
               type="button"
               variant="outline"
               disabled={saving}
-              onClick={onDiscard}
-              className="w-full border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800 text-xs font-bold"
+              onClick={onCancel}
+              className="w-full border-indigo-200 text-indigo-700 hover:bg-indigo-50 hover:text-indigo-800 text-xs font-bold"
             >
-              {isBn ? 'বাদ দিন (Discard)' : 'Discard Changes'}
+              {isBn ? 'আরও এডিট করুন' : 'Edit More'}
             </Button>
             <Button
               type="button"
               variant="outline"
               disabled={saving}
-              onClick={onCancel}
-              className="w-full text-xs font-bold"
+              onClick={onDiscard}
+              className="w-full border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800 text-xs font-bold"
             >
-              {isBn ? 'ফিরে যান (Cancel)' : 'Cancel'}
+              {isBn ? 'বাতিল করুন' : 'Discard'}
             </Button>
           </div>
         </div>

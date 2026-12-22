@@ -2,6 +2,7 @@ import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Hind_Siliguri, Plus_Jakarta_Sans } from 'next/font/google'
 import { cookies } from 'next/headers'
+import { GlobalUnsavedGuard } from '@/components/global-unsaved-guard'
 import { LanguageProvider } from '@/components/language-provider'
 import type { Language } from '@/lib/i18n'
 import './globals.css'
@@ -64,7 +65,10 @@ export default async function RootLayout({
       style={{ colorScheme: 'light' }}
     >
       <body className="font-sans antialiased">
-        <LanguageProvider initialLang={initialLang}>{children}</LanguageProvider>
+        <LanguageProvider initialLang={initialLang}>
+          {children}
+          <GlobalUnsavedGuard />
+        </LanguageProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>
