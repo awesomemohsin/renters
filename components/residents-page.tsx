@@ -555,6 +555,7 @@ export function ResidentsPage() {
               <div className="col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-2 pb-2 border-b border-slate-100">
                 <PhotoUploadField
                   label={isBn ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
+                  photoType="renter-photo"
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.photoUrl || null}
                   deleteBlobImmediatelyOnRemove
@@ -562,6 +563,7 @@ export function ResidentsPage() {
                 />
                 <PhotoUploadField
                   label={isBn ? 'স্ত্রী/স্বামীর ছবি' : 'Spouse Photo'}
+                  photoType="spouse-photo"
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.spousePhotoUrl || null}
                   deleteBlobImmediatelyOnRemove
@@ -569,6 +571,7 @@ export function ResidentsPage() {
                 />
                 <PhotoUploadField
                   label={isBn ? 'NID (সামনে)' : 'NID Front'}
+                  photoType="nid-front"
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.nidFrontUrl || null}
                   deleteBlobImmediatelyOnRemove
@@ -576,6 +579,7 @@ export function ResidentsPage() {
                 />
                 <PhotoUploadField
                   label={isBn ? 'NID (পেছনে)' : 'NID Back'}
+                  photoType="nid-back"
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.nidBackUrl || null}
                   deleteBlobImmediatelyOnRemove

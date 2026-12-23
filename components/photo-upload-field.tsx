@@ -6,6 +6,7 @@ import { useLanguage } from '@/components/language-provider'
 
 type PhotoUploadFieldProps = {
   label: string
+  photoType?: 'renter-photo' | 'spouse-photo' | 'nid-front' | 'nid-back'
   required?: boolean
   value: string | null
   roomNumber?: number | string | null
@@ -16,6 +17,7 @@ type PhotoUploadFieldProps = {
 
 export function PhotoUploadField({
   label,
+  photoType,
   required = false,
   value,
   roomNumber = null,
@@ -67,6 +69,9 @@ export function PhotoUploadField({
       formData.append('file', optimizedFile)
       if (roomNumber !== null && roomNumber !== undefined && String(roomNumber).trim() !== '') {
         formData.append('roomNumber', String(roomNumber))
+      }
+      if (photoType) {
+        formData.append('photoType', photoType)
       }
       const res = await fetch('/api/upload', {
         method: 'POST',

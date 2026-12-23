@@ -1692,7 +1692,7 @@ export function DashboardPage() {
                       <div className="grid grid-cols-2 gap-2">
                         <PhotoUploadField
                           label={lang === 'bn' ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
-                          required
+                          photoType="renter-photo"
                           roomNumber={activeRoom.roomNumber}
                           value={renterPhotoUrl || null}
                           deleteBlobImmediatelyOnRemove
@@ -1700,6 +1700,7 @@ export function DashboardPage() {
                         />
                         <PhotoUploadField
                           label={lang === 'bn' ? 'স্ত্রী/স্বামীর ছবি' : 'Spouse Photo'}
+                          photoType="spouse-photo"
                           roomNumber={activeRoom.roomNumber}
                           value={spousePhotoUrl || null}
                           deleteBlobImmediatelyOnRemove

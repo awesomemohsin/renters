@@ -428,24 +428,28 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
             <PhotoUploadField
               label={lang === 'bn' ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
+              photoType="renter-photo"
               roomNumber={resident.roomId?.roomNumber ?? null}
               value={resident.profilePhoto?.url ?? null}
               onChange={(url) => updateResidentPhoto('profilePhoto', url)}
             />
             <PhotoUploadField
               label={lang === 'bn' ? 'স্ত্রী/স্বামীর ছবি' : 'Spouse Photo'}
+              photoType="spouse-photo"
               roomNumber={resident.roomId?.roomNumber ?? null}
               value={resident.spousePhoto?.url ?? null}
               onChange={(url) => updateResidentPhoto('spousePhoto', url)}
             />
             <PhotoUploadField
               label={lang === 'bn' ? 'NID (সামনে)' : 'NID Front'}
+              photoType="nid-front"
               roomNumber={resident.roomId?.roomNumber ?? null}
               value={resident.nidFront?.url ?? null}
               onChange={(url) => updateResidentPhoto('nidFront', url)}
             />
             <PhotoUploadField
               label={lang === 'bn' ? 'NID (পেছনে)' : 'NID Back'}
+              photoType="nid-back"
               roomNumber={resident.roomId?.roomNumber ?? null}
               value={resident.nidBack?.url ?? null}
               onChange={(url) => updateResidentPhoto('nidBack', url)}
