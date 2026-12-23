@@ -165,7 +165,12 @@ export function GlobalUnsavedGuard() {
         e.stopPropagation()
         e.stopImmediatePropagation()
         pendingDiscardRef.current = () => {
-          triggerCloseWithBypass(() => dirtyModal.click())
+          const closeBtn = findCloseTrigger(dirtyModal)
+          if (closeBtn) {
+            triggerCloseWithBypass(() => closeBtn.click())
+          } else {
+            triggerCloseWithBypass(() => dirtyModal.click())
+          }
         }
         setDialogOpen(true)
         return

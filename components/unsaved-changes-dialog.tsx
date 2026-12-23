@@ -91,7 +91,7 @@ export function UnsavedChangesDialog({
               onClick={onDiscard}
               className="w-full border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800 text-xs font-bold"
             >
-              {isBn ? 'বাতিল করুন' : 'Discard'}
+              {isBn ? 'সেভ করবো না' : "Don't Save"}
             </Button>
           </div>
         </div>

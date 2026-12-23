@@ -82,12 +82,12 @@ const empty = {
 const formFields: [keyof typeof empty, string, string][] = [
   ['fullName', 'পূর্ণ নাম *', 'Full name *'],
   ['nickname', 'ডাকনাম', 'Nickname'],
+  ['phone', 'মোবাইল নাম্বার *', 'Phone number *'],
+  ['phoneImei', 'ফোন IMEI', 'Phone IMEI'],
   ['fatherName', 'পিতার নাম', "Father's name"],
   ['motherName', 'মাতার নাম', "Mother's name"],
-  ['phone', 'মোবাইল নাম্বার *', 'Phone number *'],
   ['spouseName', 'স্বামী/স্ত্রীর নাম', 'Spouse name'],
   ['alternativePhone', 'বিকল্প মোবাইল', 'Alternative phone'],
-  ['phoneImei', 'ফোন IMEI', 'Phone IMEI'],
   ['nidNumber', 'জাতীয় পরিচয়পত্র (NID)', 'NID number'],
   ['dateOfBirth', 'জন্ম তারিখ', 'Date of birth'],
   ['permanentAddress', 'স্থায়ী ঠিকানা', 'Permanent address'],
@@ -543,7 +543,6 @@ export function ResidentsPage() {
               <div className="col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-2 pb-2 border-b border-slate-100">
                 <PhotoUploadField
                   label={isBn ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
-                  required
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.photoUrl || null}
                   deleteBlobImmediatelyOnRemove

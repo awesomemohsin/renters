@@ -138,9 +138,6 @@ export async function POST(request: Request) {
     if (!fullName || !phone || !roomId || !hasMonthlyRent) {
       return NextResponse.json({ error: 'Please complete all required fields.' }, { status: 400 })
     }
-    if (!photoUrl) {
-      return NextResponse.json({ error: "Renter's photograph is mandatory. Please upload an image." }, { status: 400 })
-    }
     if (fullName.length < 2) {
       return NextResponse.json({ error: 'Full name must be at least 2 characters.' }, { status: 400 })
     }
