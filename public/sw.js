@@ -1,9 +1,12 @@
-const CACHE_NAME = 'renters-v1'
+const CACHE_NAME = 'renters-v2'
 const API_CACHE = 'renters-api-v1'
 
 const PRECACHE_URLS = [
   '/',
   '/logo.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
   '/favicon.ico',
   '/manifest.webmanifest',
 ]
