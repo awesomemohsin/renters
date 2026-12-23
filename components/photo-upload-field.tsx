@@ -13,6 +13,7 @@ type PhotoUploadFieldProps = {
   onChange: (nextUrl: string | null) => void | Promise<void>
   deferUpload?: boolean
   onPendingFileChange?: (file: File | null) => void
+  onFileProcessed?: (file: File) => void
   deleteBlobImmediatelyOnRemove?: boolean
   disabled?: boolean
 }
@@ -26,6 +27,7 @@ export function PhotoUploadField({
   onChange,
   deferUpload = false,
   onPendingFileChange,
+  onFileProcessed,
   deleteBlobImmediatelyOnRemove = false,
   disabled = false,
 }: PhotoUploadFieldProps) {
@@ -76,6 +78,7 @@ export function PhotoUploadField({
         const previewUrl = URL.createObjectURL(optimizedFile)
         onPendingFileChange?.(optimizedFile)
         await onChange(previewUrl)
+        onFileProcessed?.(optimizedFile)
         return
       }
       const formData = new FormData()
@@ -104,6 +107,7 @@ export function PhotoUploadField({
         }).catch(() => {})
       }
       await onChange(data.url)
+      onFileProcessed?.(optimizedFile)
     } catch {
       setError(isBn ? 'আপলোড করতে সমস্যা হয়েছে।' : 'Upload failed.')
     } finally {

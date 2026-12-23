@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { CreditCard, Search, UserPlus, UserRound, X } from 'lucide-react'
+import { CreditCard, Loader2, Search, Sparkles, UserPlus, UserRound, X } from 'lucide-react'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
 import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
@@ -116,6 +116,10 @@ export function ResidentsPage() {
     nidBackUrl: null,
   })
   const [open, setOpen] = useState(false)
+  const [ocrStatus, setOcrStatus] = useState<{ scanning: boolean; message: string; isError?: boolean }>({
+    scanning: false,
+    message: '',
+  })
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -189,7 +193,157 @@ export function ResidentsPage() {
     setOpen(false)
     setForm(empty)
     setPendingFiles({ photoUrl: null, spousePhotoUrl: null, nidFrontUrl: null, nidBackUrl: null })
+    setOcrStatus({ scanning: false, message: '' })
     setError('')
+  }
+
+  const cropFaceFromImage = async (
+    file: File,
+    faceBox: [number, number, number, number],
+  ): Promise<File | null> => {
+    try {
+      const bitmap = await createImageBitmap(file)
+      const [ymin, xmin, ymax, xmax] = faceBox
+      const rawX = (xmin / 1000) * bitmap.width
+      const rawY = (ymin / 1000) * bitmap.height
+      const rawW = ((xmax - xmin) / 1000) * bitmap.width
+      const rawH = ((ymax - ymin) / 1000) * bitmap.height
+      const padX = rawW * 0.06
+      const padY = rawH * 0.06
+      const sx = Math.max(0, Math.round(rawX - padX))
+      const sy = Math.max(0, Math.round(rawY - padY))
+      const sw = Math.min(bitmap.width - sx, Math.round(rawW + padX * 2))
+      const sh = Math.min(bitmap.height - sy, Math.round(rawH + padY * 2))
+      if (sw < 24 || sh < 24) {
+        bitmap.close?.()
+        return null
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = sw
+      canvas.height = sh
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        bitmap.close?.()
+        return null
+      }
+      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh)
+      bitmap.close?.()
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/jpeg', 0.85),
+      )
+      if (!blob) return null
+      return new File([blob], 'renter-photo.jpg', { type: 'image/jpeg' })
+    } catch {
+      return null
+    }
+  }
+
+  const scanNidImage = async (file: File, side: 'front' | 'back') => {
+    setOcrStatus({
+      scanning: true,
+      message: isBn
+        ? side === 'front'
+          ? 'NID (সামনে) থেকে তথ্য পড়া হচ্ছে...'
+          : 'NID (পেছনে) থেকে ঠিকানা পড়া হচ্ছে...'
+        : side === 'front'
+          ? 'Reading NID Front details...'
+          : 'Reading NID Back address...',
+    })
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('side', side)
+      const res = await fetch('/api/nid-ocr', { method: 'POST', body: fd })
+      const json = await res.json().catch(() => ({}))
+      if (res.status === 503 && json.configured === false) {
+        setOcrStatus({ scanning: false, message: '' })
+        return
+      }
+      if (!res.ok || !json.data) {
+        setOcrStatus({
+          scanning: false,
+          message: isBn ? 'NID পড়া যায়নি — নিজে লিখে নিন।' : 'Could not auto-read NID — please enter manually.',
+          isError: true,
+        })
+        return
+      }
+
+      const d = json.data as {
+        fullName?: string
+        fatherName?: string
+        motherName?: string
+        nidNumber?: string
+        dateOfBirth?: string
+        permanentAddress?: string
+        faceBox?: [number, number, number, number] | null
+      }
+
+      let filledCount = 0
+      setForm((current) => {
+        const next = { ...current }
+        if (side === 'front') {
+          if (!next.fullName.trim() && d.fullName) {
+            next.fullName = d.fullName
+            filledCount++
+          }
+          if (!next.fatherName.trim() && d.fatherName) {
+            next.fatherName = d.fatherName
+            filledCount++
+          }
+          if (!next.motherName.trim() && d.motherName) {
+            next.motherName = d.motherName
+            filledCount++
+          }
+          if (!next.nidNumber.trim() && d.nidNumber) {
+            next.nidNumber = d.nidNumber
+            filledCount++
+          }
+          if (!next.dateOfBirth.trim() && d.dateOfBirth) {
+            next.dateOfBirth = d.dateOfBirth
+            filledCount++
+          }
+        } else if (!next.permanentAddress.trim() && d.permanentAddress) {
+          next.permanentAddress = d.permanentAddress
+          filledCount++
+        }
+        return next
+      })
+
+      if (side === 'front' && d.faceBox) {
+        let needsPhoto = false
+        setForm((current) => {
+          needsPhoto = !current.photoUrl
+          return current
+        })
+        if (needsPhoto) {
+          const cropped = await cropFaceFromImage(file, d.faceBox)
+          if (cropped) {
+            const previewUrl = URL.createObjectURL(cropped)
+            setPendingFiles((prev) => (prev.photoUrl ? prev : { ...prev, photoUrl: cropped }))
+            setForm((current) => (current.photoUrl ? current : { ...current, photoUrl: previewUrl }))
+            filledCount++
+          }
+        }
+      }
+
+      setOcrStatus({
+        scanning: false,
+        message:
+          filledCount > 0
+            ? isBn
+              ? 'NID থেকে তথ্য অটো-পূরণ হয়েছে — প্রয়োজনে যাচাই করে নিন।'
+              : 'Auto-filled from NID — please review before saving.'
+            : isBn
+              ? 'NID পড়া হয়েছে (ফাঁকা ঘর ছিল না)।'
+              : 'NID scanned (no empty fields to fill).',
+      })
+    } catch {
+      setOcrStatus({
+        scanning: false,
+        message: isBn ? 'NID স্ক্যান ব্যর্থ হয়েছে।' : 'NID scan failed.',
+        isError: true,
+      })
+    }
   }
 
   const submit = async (event: React.FormEvent) => {
@@ -255,6 +409,7 @@ export function ResidentsPage() {
         setOpen(false)
         setForm(empty)
         setPendingFiles({ photoUrl: null, spousePhotoUrl: null, nidFrontUrl: null, nidBackUrl: null })
+        setOcrStatus({ scanning: false, message: '' })
         load()
       }
     } catch (err) {
@@ -641,6 +796,9 @@ export function ResidentsPage() {
                   value={form.nidFrontUrl || null}
                   deferUpload
                   onPendingFileChange={(file) => setPendingFiles((prev) => ({ ...prev, nidFrontUrl: file }))}
+                  onFileProcessed={(file) => {
+                    void scanNidImage(file, 'front')
+                  }}
                   onChange={(url) => update('nidFrontUrl', url ?? '')}
                 />
                 <PhotoUploadField
@@ -650,8 +808,27 @@ export function ResidentsPage() {
                   value={form.nidBackUrl || null}
                   deferUpload
                   onPendingFileChange={(file) => setPendingFiles((prev) => ({ ...prev, nidBackUrl: file }))}
+                  onFileProcessed={(file) => {
+                    void scanNidImage(file, 'back')
+                  }}
                   onChange={(url) => update('nidBackUrl', url ?? '')}
                 />
+                {(ocrStatus.scanning || ocrStatus.message) && (
+                  <div
+                    className={`col-span-2 sm:col-span-4 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium ${
+                      ocrStatus.isError
+                        ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                        : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                    }`}
+                  >
+                    {ocrStatus.scanning ? (
+                      <Loader2 className="size-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <Sparkles className="size-3.5 shrink-0" />
+                    )}
+                    <span>{ocrStatus.message}</span>
+                  </div>
+                )}
               </div>
 
               {formFields.map(([key, bnLabel, enLabel]) => (
