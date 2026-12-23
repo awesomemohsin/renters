@@ -39,6 +39,8 @@ type MainMeter = {
   _id: string
   slotNumber: number
   meterCategory?: 'tenant' | 'own_use'
+  billingMode?: 'sub_meter' | 'percentage'
+  roomSplitPercentages?: { roomId: string; percentage: number }[]
   name: string
   serialNumber?: string | null
   meterNumber: string | null
@@ -77,6 +79,8 @@ type MainMeterForm = {
   serialNumber: string
   meterNumber: string
   meterCategory: 'tenant' | 'own_use'
+  billingMode: 'sub_meter' | 'percentage'
+  roomSplits: Record<string, string>
   location: string
   description: string
   status: 'active' | 'inactive'
@@ -187,6 +191,8 @@ type MonthlyMainMeterRow = {
   }[]
   missingReadingRooms: number[]
   allReadingsComplete: boolean
+  billingMode?: 'sub_meter' | 'percentage'
+  roomSplitPercentages?: { roomId: string; percentage: number }[]
   totalConsumption: number
   bill: SavedBill | null
   distributionStatus:
@@ -343,6 +349,9 @@ export function UtilitiesPage() {
   const [qrDate, setQrDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [qrSaving, setQrSaving] = useState(false)
   const [qrError, setQrError] = useState('')
+  const [qrDrafts, setQrDrafts] = useState<
+    Record<string, { previousReading: string; currentReading: string; readingDate: string }>
+  >({})
   const qrCurrInputRef = useRef<HTMLInputElement>(null)
 
   // Quick Main Meter Bill Modal state
@@ -354,14 +363,31 @@ export function UtilitiesPage() {
   const [qbRef, setQbRef] = useState('')
   const [qbSaving, setQbSaving] = useState(false)
   const [qbError, setQbError] = useState('')
+  const [qbDrafts, setQbDrafts] = useState<
+    Record<string, { billAmount: string; billDate: string; billReference: string }>
+  >({})
   const qbAmountInputRef = useRef<HTMLInputElement>(null)
 
-  const selectQuickReadingRoom = (row: MonthlyRoomRow, shouldFocus = true) => {
-    setQrRoomId(row.roomId)
+  const selectQuickReadingRoom = (
+    row: MonthlyRoomRow,
+    shouldFocus = true,
+    draftsOverride?: Record<string, { previousReading: string; currentReading: string; readingDate: string }>,
+  ) => {
+    const drafts = draftsOverride ?? qrDrafts
+    const draft = drafts[row.roomId]
     const existing = readingInputs[row.roomId]
-    setQrPrev(existing?.previousReading ?? (row.autoPreviousReading != null ? String(row.autoPreviousReading) : '0'))
-    setQrCurr(existing?.currentReading ?? (row.reading ? String(row.reading.currentReading) : ''))
-    setQrDate(existing?.readingDate || new Date().toISOString().slice(0, 10))
+    setQrRoomId(row.roomId)
+    setQrPrev(
+      draft?.previousReading ??
+        existing?.previousReading ??
+        (row.autoPreviousReading != null ? String(row.autoPreviousReading) : '0'),
+    )
+    setQrCurr(
+      draft?.currentReading ??
+        existing?.currentReading ??
+        (row.reading ? String(row.reading.currentReading) : ''),
+    )
+    setQrDate(draft?.readingDate ?? existing?.readingDate ?? new Date().toISOString().slice(0, 10))
     setQrError('')
     if (shouldFocus) {
       setTimeout(() => {
@@ -375,27 +401,74 @@ export function UtilitiesPage() {
     }
   }
 
+  const updateQrField = (field: 'previousReading' | 'currentReading' | 'readingDate', value: string) => {
+    if (field === 'previousReading') setQrPrev(value)
+    if (field === 'currentReading') setQrCurr(value)
+    if (field === 'readingDate') setQrDate(value)
+    if (!qrRoomId) return
+    setQrDrafts((prev) => ({
+      ...prev,
+      [qrRoomId]: {
+        previousReading: field === 'previousReading' ? value : qrPrev,
+        currentReading: field === 'currentReading' ? value : qrCurr,
+        readingDate: field === 'readingDate' ? value : qrDate,
+      },
+    }))
+  }
+
   const openQuickReadingModal = () => {
     setQrFloor(0)
     setQrSearch('')
     setQrError('')
+    setQrDrafts({})
     const rows = monthlyData?.roomRows ?? []
     const firstMissing = rows.find((r) => !r.reading) ?? rows[0]
     if (firstMissing) {
-      selectQuickReadingRoom(firstMissing, true)
+      selectQuickReadingRoom(firstMissing, true, {})
     }
     setQuickReadingOpen(true)
   }
 
+  const goNextQuickReadingRoom = () => {
+    if (!monthlyData) return
+    const rows = monthlyData.roomRows
+    const curIdx = rows.findIndex((r) => r.roomId === qrRoomId)
+    const nextRoom =
+      rows.slice(curIdx + 1).find((r) => !r.reading && !qrDrafts[r.roomId]?.currentReading) ??
+      rows[(curIdx + 1) % rows.length]
+    if (nextRoom) selectQuickReadingRoom(nextRoom, true)
+  }
+
   const handleQuickReadingSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!monthlyData || !qrRoomId) return
-    const row = monthlyData.roomRows.find((r) => r.roomId === qrRoomId)
-    if (!row) return
-    if (qrCurr === '' || Number.isNaN(Number(qrCurr))) {
-      setQrError(isBn ? 'বর্তমান রিডিং লিখুন।' : 'Enter current reading.')
+    if (!monthlyData) return
+
+    const mergedDrafts = { ...qrDrafts }
+    if (qrRoomId && qrCurr !== '') {
+      mergedDrafts[qrRoomId] = {
+        previousReading: qrPrev,
+        currentReading: qrCurr,
+        readingDate: qrDate,
+      }
+    }
+
+    const entries = Object.entries(mergedDrafts)
+      .filter(([, d]) => d.currentReading !== '' && !Number.isNaN(Number(d.currentReading)))
+      .map(([roomId, d]) => {
+        const row = monthlyData.roomRows.find((r) => r.roomId === roomId)
+        return {
+          roomId,
+          previousReading: row?.hasPriorReading ? undefined : d.previousReading,
+          currentReading: d.currentReading,
+          readingDate: d.readingDate || new Date().toISOString().slice(0, 10),
+        }
+      })
+
+    if (entries.length === 0) {
+      setQrError(isBn ? 'কমপক্ষে ১টি রুমের বর্তমান রিডিং লিখুন।' : 'Enter at least one room reading.')
       return
     }
+
     setQrSaving(true)
     setQrError('')
     try {
@@ -404,49 +477,44 @@ export function UtilitiesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           billingMonth: selectedMonth,
-          roomId: row.roomId,
-          previousReading: row.hasPriorReading ? undefined : qrPrev,
-          currentReading: qrCurr,
-          readingDate: qrDate,
+          entries,
         }),
       })
       const data = await response.json()
       if (!response.ok) {
-        setQrError(data.error ?? (isBn ? 'রিডিং সেভ করা যায়নি।' : 'Unable to save reading.'))
+        setQrError(data.error ?? (isBn ? 'রিডিং সেভ করা যায়নি।' : 'Unable to save readings.'))
       } else {
         setMonthlyData(data)
         syncMonthlyInputs(data)
+        setQrDrafts({})
         setMonthlyNotice(
           isBn
-            ? `রুম ${formatRoomNumber(row.roomNumber)}-এর মিটার রিডিং সেভ হয়েছে!`
-            : `Saved reading for Room ${formatRoomNumber(row.roomNumber)}.`,
+            ? `${entries.length}টি রুমের মিটার রিডিং একসাথে সেভ হয়েছে!`
+            : `Saved ${entries.length} room reading(s) at once.`,
         )
-        // Auto-advance to next missing room for lightning-fast logging!
-        const updatedRows: MonthlyRoomRow[] = data.roomRows ?? []
-        const currentIdx = updatedRows.findIndex((r) => r.roomId === row.roomId)
-        const nextMissing =
-          updatedRows.slice(currentIdx + 1).find((r) => !r.reading) ??
-          updatedRows.find((r) => !r.reading)
-        if (nextMissing && nextMissing.roomId !== row.roomId) {
-          setQrRoomId(nextMissing.roomId)
-          setQrPrev(nextMissing.autoPreviousReading != null ? String(nextMissing.autoPreviousReading) : '0')
-          setQrCurr('')
-          setTimeout(() => qrCurrInputRef.current?.focus(), 60)
-        } else {
-          setQuickReadingOpen(false)
-        }
+        setQuickReadingOpen(false)
       }
     } finally {
       setQrSaving(false)
     }
   }
 
-  const selectQuickBillMeter = (mRow: MonthlyMainMeterRow, shouldFocus = true) => {
-    setQbMeterId(mRow.mainMeterId)
+  const selectQuickBillMeter = (
+    mRow: MonthlyMainMeterRow,
+    shouldFocus = true,
+    draftsOverride?: Record<string, { billAmount: string; billDate: string; billReference: string }>,
+  ) => {
+    const drafts = draftsOverride ?? qbDrafts
+    const draft = drafts[mRow.mainMeterId]
     const existing = billInputs[mRow.mainMeterId]
-    setQbAmount(existing?.billAmount ?? (mRow.bill ? String(mRow.bill.billAmount) : ''))
-    setQbDate(existing?.billDate || new Date().toISOString().slice(0, 10))
-    setQbRef(existing?.billReference ?? (mRow.bill?.billReference || ''))
+    setQbMeterId(mRow.mainMeterId)
+    setQbAmount(
+      draft?.billAmount ??
+        existing?.billAmount ??
+        (mRow.bill ? String(mRow.bill.billAmount) : ''),
+    )
+    setQbDate(draft?.billDate ?? existing?.billDate ?? new Date().toISOString().slice(0, 10))
+    setQbRef(draft?.billReference ?? existing?.billReference ?? (mRow.bill?.billReference || ''))
     setQbError('')
     if (shouldFocus) {
       setTimeout(() => {
@@ -460,31 +528,79 @@ export function UtilitiesPage() {
     }
   }
 
+  const updateQbField = (field: 'billAmount' | 'billDate' | 'billReference', value: string) => {
+    if (field === 'billAmount') setQbAmount(value)
+    if (field === 'billDate') setQbDate(value)
+    if (field === 'billReference') setQbRef(value)
+    if (!qbMeterId) return
+    setQbDrafts((prev) => ({
+      ...prev,
+      [qbMeterId]: {
+        billAmount: field === 'billAmount' ? value : qbAmount,
+        billDate: field === 'billDate' ? value : qbDate,
+        billReference: field === 'billReference' ? value : qbRef,
+      },
+    }))
+  }
+
+  const sortBySerial = <T extends { serialNumber?: string | null; slotNumber: number }>(list: T[]) =>
+    [...list].sort((a, b) =>
+      (a.serialNumber || String(a.slotNumber)).localeCompare(
+        b.serialNumber || String(b.slotNumber),
+        undefined,
+        { numeric: true },
+      ),
+    )
+
   const openQuickBillModal = () => {
     setQbSearch('')
     setQbError('')
-    const rows = monthlyData?.mainMeterRows ?? []
-    const firstPending =
-      rows.find(
-        (m) =>
-          (m.meterCategory === 'own_use' || m.slotNumber > 10 || m.assignedRooms.length > 0) &&
-          !m.bill,
-      ) ?? rows[0]
+    setQbDrafts({})
+    const rows = sortBySerial(monthlyData?.mainMeterRows ?? [])
+    const firstPending = rows.find((m) => !m.bill) ?? rows[0]
     if (firstPending) {
-      selectQuickBillMeter(firstPending, true)
+      selectQuickBillMeter(firstPending, true, {})
     }
     setQuickBillOpen(true)
   }
 
+  const goNextQuickBillMeter = () => {
+    if (!monthlyData) return
+    const rows = sortBySerial(monthlyData.mainMeterRows)
+    const curIdx = rows.findIndex((m) => m.mainMeterId === qbMeterId)
+    const nextMeter =
+      rows.slice(curIdx + 1).find((m) => !m.bill && !qbDrafts[m.mainMeterId]?.billAmount) ??
+      rows[(curIdx + 1) % rows.length]
+    if (nextMeter) selectQuickBillMeter(nextMeter, true)
+  }
+
   const handleQuickBillSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!monthlyData || !qbMeterId) return
-    const mRow = monthlyData.mainMeterRows.find((m) => m.mainMeterId === qbMeterId)
-    if (!mRow) return
-    if (qbAmount === '' || Number.isNaN(Number(qbAmount)) || Number(qbAmount) < 0) {
-      setQbError(isBn ? 'সঠিক বিলের টাকা লিখুন।' : 'Enter a valid bill amount.')
+    if (!monthlyData) return
+
+    const mergedDrafts = { ...qbDrafts }
+    if (qbMeterId && qbAmount !== '') {
+      mergedDrafts[qbMeterId] = {
+        billAmount: qbAmount,
+        billDate: qbDate,
+        billReference: qbRef,
+      }
+    }
+
+    const entries = Object.entries(mergedDrafts)
+      .filter(([, d]) => d.billAmount !== '' && !Number.isNaN(Number(d.billAmount)) && Number(d.billAmount) >= 0)
+      .map(([mainMeterId, d]) => ({
+        mainMeterId,
+        billAmount: d.billAmount,
+        billDate: d.billDate || new Date().toISOString().slice(0, 10),
+        billReference: (d.billReference || '').trim(),
+      }))
+
+    if (entries.length === 0) {
+      setQbError(isBn ? 'কমপক্ষে ১টি মেইন মিটারের বিলের টাকা লিখুন।' : 'Enter at least one meter bill amount.')
       return
     }
+
     setQbSaving(true)
     setQbError('')
     try {
@@ -493,46 +609,22 @@ export function UtilitiesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           billingMonth: selectedMonth,
-          mainMeterId: mRow.mainMeterId,
-          billAmount: qbAmount,
-          billDate: qbDate,
-          billReference: qbRef.trim(),
+          entries,
         }),
       })
       const data = await response.json()
       if (!response.ok) {
-        setQbError(data.error ?? (isBn ? 'মেইন বিল সেভ করা যায়নি।' : 'Unable to save main meter bill.'))
+        setQbError(data.error ?? (isBn ? 'মেইন বিল সেভ করা যায়নি।' : 'Unable to save main meter bills.'))
       } else {
         setMonthlyData(data)
         syncMonthlyInputs(data)
+        setQbDrafts({})
         setMonthlyNotice(
           isBn
-            ? `${mRow.name}-এর মেইন বিল সেভ ও বণ্টন হয়েছে!`
-            : `Saved bill and distributed shares for ${mRow.name}.`,
+            ? `${entries.length}টি মেইন মিটারের বিল একসাথে সেভ ও বণ্টন হয়েছে!`
+            : `Saved & distributed ${entries.length} main meter bill(s) at once.`,
         )
-        const updatedMeters: MonthlyMainMeterRow[] = data.mainMeterRows ?? []
-        const curIdx = updatedMeters.findIndex((m) => m.mainMeterId === mRow.mainMeterId)
-        const nextPending =
-          updatedMeters
-            .slice(curIdx + 1)
-            .find(
-              (m) =>
-                (m.meterCategory === 'own_use' || m.slotNumber > 10 || m.assignedRooms.length > 0) &&
-                !m.bill,
-            ) ??
-          updatedMeters.find(
-            (m) =>
-              (m.meterCategory === 'own_use' || m.slotNumber > 10 || m.assignedRooms.length > 0) &&
-              !m.bill,
-          )
-        if (nextPending && nextPending.mainMeterId !== mRow.mainMeterId) {
-          setQbMeterId(nextPending.mainMeterId)
-          setQbAmount('')
-          setQbRef('')
-          setTimeout(() => qbAmountInputRef.current?.focus(), 60)
-        } else {
-          setQuickBillOpen(false)
-        }
+        setQuickBillOpen(false)
       }
     } finally {
       setQbSaving(false)
@@ -687,11 +779,17 @@ export function UtilitiesPage() {
 
   const openMainMeterModal = (meter: MainMeter) => {
     setEditingMainMeter(meter)
+    const splits: Record<string, string> = {}
+    for (const s of meter.roomSplitPercentages ?? []) {
+      splits[String(s.roomId)] = String(s.percentage)
+    }
     setMainMeterForm({
       name: meter.name,
       serialNumber: meter.serialNumber ?? '',
       meterNumber: meter.meterNumber ?? '',
       meterCategory: meter.meterCategory === 'own_use' ? 'own_use' : 'tenant',
+      billingMode: meter.billingMode === 'percentage' ? 'percentage' : 'sub_meter',
+      roomSplits: splits,
       location: meter.location ?? '',
       description: meter.description ?? '',
       status: meter.status,
@@ -728,6 +826,15 @@ export function UtilitiesPage() {
         serialNumber: mainMeterForm.serialNumber,
         meterNumber: mainMeterForm.meterNumber,
         meterCategory: mainMeterForm.meterCategory,
+        billingMode:
+          mainMeterForm.meterCategory === 'own_use' ? 'sub_meter' : mainMeterForm.billingMode,
+        roomSplitPercentages:
+          mainMeterForm.meterCategory === 'tenant' && mainMeterForm.billingMode === 'percentage'
+            ? mainMeterForm.assignedRooms.map((rId) => ({
+                roomId: rId,
+                percentage: Number(mainMeterForm.roomSplits[rId] ?? 0),
+              }))
+            : [],
         location: mainMeterForm.location,
         description: mainMeterForm.description,
         status: mainMeterForm.status,
@@ -944,10 +1051,12 @@ export function UtilitiesPage() {
     const entries = monthlyData.mainMeterRows
       .filter((mRow) => {
         const input = billInputs[mRow.mainMeterId]
-        const isOwnUse = mRow.meterCategory === 'own_use' || mRow.slotNumber > 10
+        const isOwnUse = mRow.meterCategory === 'own_use'
+        const isPctSplit = mRow.billingMode === 'percentage'
         return (
           mRow.status === 'active' &&
           (isOwnUse ||
+            (isPctSplit && mRow.assignedRooms.length > 0) ||
             (mRow.assignedRooms.length > 0 &&
               mRow.allReadingsComplete &&
               mRow.totalConsumption > 0)) &&
@@ -1785,8 +1894,8 @@ export function UtilitiesPage() {
             </div>
           </div>
 
-          {/* Mobile Zero-Scroll Readings Cards */}
-          <div className="mt-3 space-y-2 lg:hidden">
+          {/* Mobile Compact 2-Column Readings Cards */}
+          <div className="mt-2.5 grid grid-cols-2 gap-1.5 lg:hidden">
             {filteredReadingRows.map((row) => {
               const input = readingInputs[row.roomId] ?? {
                 previousReading: '',
@@ -1809,54 +1918,49 @@ export function UtilitiesPage() {
               return (
                 <div
                   key={row.roomId}
-                  className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs space-y-2"
+                  className="rounded-xl border border-slate-200 bg-white p-2 shadow-2xs space-y-1.5"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-1">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-slate-950">
-                          Room {formatRoomNumber(row.roomNumber)}
+                      <div className="flex items-center gap-1">
+                        <span className="text-[11px] font-extrabold text-slate-950">
+                          R{formatRoomNumber(row.roomNumber)}
                         </span>
-                        <span className="text-[10px] font-semibold text-slate-400">F{row.floor}</span>
-                        <span className="text-[10px] text-slate-400 truncate">
-                          · {row.residentName || 'Vacant'}
-                        </span>
+                        {previewConsumption !== null ? (
+                          <span className="rounded-full bg-amber-50 border border-amber-200 px-1.5 py-0.2 text-[9.5px] font-bold text-amber-800">
+                            {previewConsumption}u
+                          </span>
+                        ) : row.reading ? (
+                          <span className="rounded-full bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 text-[9.5px] font-bold text-emerald-700">
+                            {row.reading.consumption}u
+                          </span>
+                        ) : null}
                       </div>
-                      <p className="text-[10px] text-slate-400">{row.mainMeterName || 'Unassigned meter'}</p>
+                      <p className="text-[9.5px] text-slate-400 truncate">
+                        {row.residentName || (isBn ? 'খালি' : 'Vacant')}
+                      </p>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {previewConsumption !== null ? (
-                        <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
-                          {previewConsumption}u
-                        </span>
-                      ) : row.reading ? (
-                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700">
-                          {row.reading.consumption}u
-                        </span>
-                      ) : null}
-
-                      {!isFinalized && (
-                        <Button
-                          size="xs"
-                          variant={row.reading ? 'outline' : 'default'}
-                          disabled={savingReadingRoomId === row.roomId || isLowerInvalid}
-                          onClick={() => saveSingleReading(row)}
-                          className="h-7 px-2 text-[11px]"
-                        >
-                          {savingReadingRoomId === row.roomId ? '...' : row.reading ? 'Update' : 'Save'}
-                        </Button>
-                      )}
-                    </div>
+                    {!isFinalized && (
+                      <Button
+                        size="xs"
+                        variant={row.reading ? 'outline' : 'default'}
+                        disabled={savingReadingRoomId === row.roomId || isLowerInvalid}
+                        onClick={() => saveSingleReading(row)}
+                        className="h-6 px-1.5 text-[10px] shrink-0"
+                      >
+                        {savingReadingRoomId === row.roomId ? '...' : row.reading ? (isBn ? 'আপডেট' : 'Upd') : (isBn ? 'সেভ' : 'Save')}
+                      </Button>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1">
                     <div>
-                      <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                        Previous {row.hasPriorReading ? `(${row.priorReadingMonth})` : '(Opening)'}
+                      <label className="block text-[9px] font-semibold text-slate-400 mb-0.5 truncate">
+                        {isBn ? 'আগের' : 'Prev'}
                       </label>
                       {row.hasPriorReading ? (
-                        <div className="h-8 flex items-center rounded-lg bg-slate-50 border border-slate-200 px-2.5 text-xs font-bold text-slate-700 font-mono">
+                        <div className="h-7 flex items-center rounded-lg bg-slate-50 border border-slate-200 px-1.5 text-[11px] font-bold text-slate-700 font-mono truncate">
                           {row.autoPreviousReading}
                         </div>
                       ) : (
@@ -1865,26 +1969,26 @@ export function UtilitiesPage() {
                           min="0"
                           step="any"
                           disabled={isFinalized}
-                          placeholder="Opening"
+                          placeholder="0"
                           value={input.previousReading}
                           onChange={(e) => updateReadingInput(row.roomId, 'previousReading', e.target.value)}
-                          className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs font-semibold font-mono focus:border-indigo-500 focus:outline-none disabled:bg-slate-50"
+                          className="h-7 w-full rounded-lg border border-slate-200 px-1.5 text-[11px] font-semibold font-mono focus:border-indigo-500 focus:outline-none disabled:bg-slate-50"
                         />
                       )}
                     </div>
                     <div>
-                      <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                        Current Reading
+                      <label className="block text-[9px] font-semibold text-slate-400 mb-0.5 truncate">
+                        {isBn ? 'বর্তমান' : 'Curr'}
                       </label>
                       <input
                         type="number"
                         min="0"
                         step="any"
                         disabled={isFinalized}
-                        placeholder="Current"
+                        placeholder="Curr"
                         value={input.currentReading}
                         onChange={(e) => updateReadingInput(row.roomId, 'currentReading', e.target.value)}
-                        className={`h-8 w-full rounded-lg border px-2.5 text-xs font-bold font-mono focus:border-indigo-500 focus:outline-none disabled:bg-slate-50 ${isLowerInvalid ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                        className={`h-7 w-full rounded-lg border px-1.5 text-[11px] font-bold font-mono focus:border-indigo-500 focus:outline-none disabled:bg-slate-50 ${isLowerInvalid ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
                           }`}
                       />
                     </div>
@@ -2087,8 +2191,8 @@ export function UtilitiesPage() {
             )}
           </div>
 
-          {/* Mobile Zero-Scroll Main Meter Bills Cards (sorted by serial) */}
-          <div className="mt-3 space-y-2 lg:hidden">
+          {/* Mobile Compact 2-Column Main Meter Bills Cards (sorted by serial) */}
+          <div className="mt-2.5 grid grid-cols-2 gap-1.5 lg:hidden">
             {[...(monthlyData?.mainMeterRows ?? [])]
               .sort((a, b) =>
                 (a.serialNumber || String(a.slotNumber)).localeCompare(
@@ -2103,11 +2207,13 @@ export function UtilitiesPage() {
                   billDate: '',
                   billReference: '',
                 }
-                const isOwnUse = mRow.meterCategory === 'own_use' || mRow.slotNumber > 10
+                const isOwnUse = mRow.meterCategory === 'own_use'
+                const isPctSplit = mRow.billingMode === 'percentage'
                 const canEnterBill =
                   !isFinalized &&
                   mRow.status === 'active' &&
                   (isOwnUse ||
+                    (isPctSplit && mRow.assignedRooms.length > 0) ||
                     (mRow.assignedRooms.length > 0 &&
                       mRow.allReadingsComplete &&
                       mRow.totalConsumption > 0))
@@ -2115,31 +2221,22 @@ export function UtilitiesPage() {
                 return (
                   <div
                     key={mRow.mainMeterId}
-                    className={`rounded-xl border p-2.5 shadow-2xs space-y-2 ${isOwnUse ? 'border-violet-200 bg-violet-50/30' : 'border-slate-200 bg-white'
+                    className={`rounded-xl border p-2 shadow-2xs space-y-1.5 ${isOwnUse ? 'border-violet-200 bg-violet-50/30' : 'border-slate-200 bg-white'
                       }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-bold text-slate-950">
-                            {mRow.serialNumber ? `#${mRow.serialNumber} · ` : ''}
-                            {mRow.name}
-                          </p>
-                          {isOwnUse && (
-                            <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[9.5px] font-bold text-violet-800">
-                              {isBn ? 'নিজস্ব' : 'Own Use'}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-slate-400">
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-extrabold text-slate-950 truncate">
+                          {mRow.serialNumber ? `#${mRow.serialNumber}` : mRow.name}
+                        </p>
+                        <p className="text-[9.5px] text-slate-400 truncate">
                           {isOwnUse
-                            ? isBn
-                              ? 'নিজস্ব ব্যবহারের মিটার'
-                              : 'Owner-use meter'
-                            : `${mRow.totalConsumption} units · ${mRow.assignedRooms.length} rooms${mRow.bill && mRow.totalConsumption > 0
-                              ? ` · ৳${(mRow.bill.billAmount / mRow.totalConsumption).toFixed(2)}/u`
-                              : ''
-                            }`}
+                            ? mRow.name
+                            : isPctSplit
+                              ? isBn
+                                ? 'শতাংশ ভাগ'
+                                : '% Split'
+                              : `${mRow.totalConsumption}u${mRow.bill && mRow.totalConsumption > 0 ? ` · ৳${(mRow.bill.billAmount / mRow.totalConsumption).toFixed(1)}/u` : ''}`}
                         </p>
                       </div>
                       {!isFinalized && (
@@ -2148,47 +2245,39 @@ export function UtilitiesPage() {
                           variant={mRow.bill ? 'outline' : 'default'}
                           disabled={!canEnterBill || savingBillMeterId === mRow.mainMeterId}
                           onClick={() => saveSingleBill(mRow)}
-                          className="h-7 px-2.5 text-[11px]"
+                          className="h-6 px-1.5 text-[10px] shrink-0"
                         >
-                          {savingBillMeterId === mRow.mainMeterId ? '...' : mRow.bill ? 'Update' : 'Save'}
+                          {savingBillMeterId === mRow.mainMeterId ? '...' : mRow.bill ? (isBn ? 'আপডেট' : 'Upd') : (isBn ? 'সেভ' : 'Save')}
                         </Button>
                       )}
                     </div>
 
                     {mRow.assignedRooms.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex flex-wrap gap-0.5">
                         {mRow.assignedRooms.map((r) => (
                           <span
                             key={r.roomId}
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${r.hasReading
+                            className={`rounded px-1 py-0.2 text-[9px] font-semibold ${r.hasReading || isPctSplit
                                 ? 'bg-emerald-50 text-emerald-700'
                                 : 'bg-amber-50 text-amber-800'
                               }`}
                           >
                             R{formatRoomNumber(r.roomNumber)}
-                            {r.hasReading ? ` (${r.consumption}u)` : ''}
                           </span>
                         ))}
                       </div>
                     )}
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div>
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         disabled={!canEnterBill}
-                        placeholder="৳ Bill amount"
+                        placeholder={isBn ? '৳ বিল লিখুন' : '৳ Amount'}
                         value={input.billAmount}
                         onChange={(e) => updateBillInput(mRow.mainMeterId, 'billAmount', e.target.value)}
-                        className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs font-bold focus:border-indigo-500 focus:outline-none disabled:bg-slate-50"
-                      />
-                      <input
-                        type="date"
-                        disabled={!canEnterBill}
-                        value={input.billDate}
-                        onChange={(e) => updateBillInput(mRow.mainMeterId, 'billDate', e.target.value)}
-                        className="h-8 w-full rounded-lg border border-slate-200 px-2 text-xs focus:border-indigo-500 focus:outline-none disabled:bg-slate-50"
+                        className="h-7 w-full rounded-lg border border-slate-200 px-2 text-xs font-bold font-mono focus:border-indigo-500 focus:outline-none disabled:bg-slate-50"
                       />
                     </div>
                   </div>
@@ -2226,11 +2315,13 @@ export function UtilitiesPage() {
                         billDate: '',
                         billReference: '',
                       }
-                      const isOwnUse = mRow.meterCategory === 'own_use' || mRow.slotNumber > 10
+                      const isOwnUse = mRow.meterCategory === 'own_use'
+                      const isPctSplit = mRow.billingMode === 'percentage'
                       const canEnterBill =
                         !isFinalized &&
                         mRow.status === 'active' &&
                         (isOwnUse ||
+                          (isPctSplit && mRow.assignedRooms.length > 0) ||
                           (mRow.assignedRooms.length > 0 &&
                             mRow.allReadingsComplete &&
                             mRow.totalConsumption > 0))
@@ -2393,52 +2484,8 @@ export function UtilitiesPage() {
               )}
             </div>
 
-            {/* 1-Click Quick Presets for All Rooms */}
-            {!isFinalized && monthlyData && monthlyData.allocations.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-2">
-                <span className="text-[11px] font-bold text-indigo-800 mr-1">
-                  {isBn ? 'সব রুমে প্রয়োগ:' : 'Apply all:'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'per_unit', adjustmentValue: '', roundToTen: false })}
-                  className="rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 transition"
-                >
-                  {isBn ? `ইউনিট (৳${appliedRate})` : `Per Unit (৳${appliedRate})`}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'none', adjustmentValue: '', roundToTen: false })}
-                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition"
-                >
-                  {isBn ? 'সমন্বয় নেই (৳০)' : 'No Adjust (৳0)'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'fixed', adjustmentValue: '10', roundToTen: false })}
-                  className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 transition"
-                >
-                  +৳10
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'fixed', adjustmentValue: '20', roundToTen: false })}
-                  className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 transition"
-                >
-                  +৳20
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyAdjustmentPresetToAll({ adjustmentType: 'round_10', adjustmentValue: '', roundToTen: false })}
-                  className="rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50 transition"
-                >
-                  {isBn ? 'রাউন্ড ৳১০' : 'Round ৳10'}
-                </button>
-              </div>
-            )}
-
-            {/* Mobile Card View (Zero Side-Scrolling) */}
-            <div className="mt-3 space-y-2.5 lg:hidden">
+            {/* Mobile Compact 2-Column Breakdown Cards */}
+            <div className="mt-2.5 grid grid-cols-2 gap-1.5 lg:hidden">
               {(monthlyData?.roomRows ?? []).map((row) => {
                 const alloc = row.allocation
                 const inp = roomAdjustments[row.roomId] ?? {
@@ -2451,104 +2498,72 @@ export function UtilitiesPage() {
                 return (
                   <div
                     key={row.roomId}
-                    className="rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs space-y-2"
+                    className="rounded-xl border border-slate-200 bg-white p-2 shadow-2xs space-y-1.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <span className="text-sm font-bold text-slate-950">
-                          Room {formatRoomNumber(row.roomNumber)}
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-extrabold text-slate-950">
+                          R{formatRoomNumber(row.roomNumber)}
                         </span>
-                        <span className="ml-1.5 text-xs text-slate-400">F{row.floor}</span>
-                        <p className="text-xs text-slate-600">
-                          {alloc ? (alloc.isVacant ? 'Vacant room' : alloc.residentName || row.residentName) : row.isVacant ? 'Vacant' : row.residentName}
+                        <p className="text-[9.5px] text-slate-500 truncate">
+                          {alloc ? (alloc.isVacant ? (isBn ? 'খালি' : 'Vacant') : alloc.residentName || row.residentName) : row.isVacant ? (isBn ? 'খালি' : 'Vacant') : row.residentName}
                         </p>
                       </div>
-                      <div className="text-right">
-                        <p className="text-[10px] font-semibold uppercase text-slate-400">Final Bill</p>
-                        <p className="text-base font-extrabold text-indigo-700">
-                          {preview ? formatCurrency(preview.finalAmount) : 'Pending'}
-                        </p>
-                      </div>
+                      <p className="text-xs font-extrabold text-indigo-700 shrink-0">
+                        {preview ? formatCurrency(preview.finalAmount) : '—'}
+                      </p>
                     </div>
 
                     {alloc && preview && (
                       <>
-                        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-50 p-2 text-center text-xs">
-                          <div>
-                            <p className="text-[10px] text-slate-400">Units</p>
-                            <p className="font-bold text-slate-800">{alloc.consumption}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-slate-400">Main Share</p>
-                            <p className="font-bold text-slate-800">{formatCurrency(alloc.mainMeterShare)}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-slate-400">Adjustment</p>
-                            <p className="font-bold text-amber-700">
-                              {preview.extraCharge >= 0 ? '+' : ''}
-                              {formatCurrency(preview.extraCharge)}
-                            </p>
-                          </div>
+                        <div className="flex items-center justify-between rounded-lg bg-slate-50 px-1.5 py-1 text-[9.5px]">
+                          <span className="font-bold text-slate-700">{alloc.consumption}u</span>
+                          <span className="font-semibold text-slate-600">{formatCurrency(alloc.mainMeterShare)}</span>
+                          <span className="font-bold text-amber-700">
+                            {preview.extraCharge >= 0 ? '+' : ''}
+                            {formatCurrency(preview.extraCharge)}
+                          </span>
                         </div>
 
                         {!isFinalized && (
-                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                            <select
-                              value={inp.adjustmentType}
-                              onChange={(e) =>
-                                updateRoomAdjustment(row.roomId, {
-                                  adjustmentType: e.target.value as AdjustmentType,
-                                  adjustmentValue:
-                                    e.target.value === 'custom_final'
-                                      ? String(Math.ceil(alloc.mainMeterShare / 10) * 10)
-                                      : e.target.value === 'fixed'
-                                        ? inp.adjustmentValue || '10'
-                                        : '',
-                                })
-                              }
-                              className="h-8 flex-1 rounded-xl border border-indigo-200 bg-white px-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
-                            >
-                              <option value="per_unit">Per Unit (৳{appliedRate}/u)</option>
-                              <option value="none">No Adjustment (৳0)</option>
-                              <option value="fixed">Fixed (+৳)</option>
-                              <option value="round_10">Round to ৳10</option>
-                              <option value="custom_final">Custom Final (৳)</option>
-                            </select>
-
-                            {(inp.adjustmentType === 'fixed' || inp.adjustmentType === 'custom_final' || inp.adjustmentType === 'per_unit') && (
-                              <input
-                                type="number"
-                                step="1"
-                                value={inp.adjustmentValue}
-                                onChange={(e) => updateRoomAdjustment(row.roomId, { adjustmentValue: e.target.value })}
-                                placeholder={
-                                  inp.adjustmentType === 'fixed'
-                                    ? '10 / 20'
-                                    : inp.adjustmentType === 'custom_final'
-                                      ? 'Final ৳'
-                                      : String(appliedRate)
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1">
+                              <select
+                                value={inp.adjustmentType}
+                                onChange={(e) =>
+                                  updateRoomAdjustment(row.roomId, {
+                                    adjustmentType: e.target.value as AdjustmentType,
+                                    adjustmentValue:
+                                      e.target.value === 'custom_final'
+                                        ? String(Math.ceil(alloc.mainMeterShare / 10) * 10)
+                                        : e.target.value === 'fixed'
+                                          ? inp.adjustmentValue || '10'
+                                          : '',
+                                  })
                                 }
-                                className="h-8 w-20 rounded-xl border border-slate-200 bg-white px-2 text-xs font-bold text-slate-900 focus:border-indigo-500 focus:outline-none"
-                              />
-                            )}
+                                className="h-6 flex-1 min-w-0 rounded-lg border border-indigo-200 bg-white px-1 text-[10px] font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                              >
+                                <option value="per_unit">৳/u</option>
+                                <option value="none">৳0</option>
+                                <option value="fixed">+৳</option>
+                                <option value="round_10">R10</option>
+                                <option value="custom_final">Custom</option>
+                              </select>
 
-                            {inp.adjustmentType === 'fixed' && (
-                              <div className="flex items-center gap-1">
-                                {[10, 20].map((v) => (
-                                  <button
-                                    key={v}
-                                    type="button"
-                                    onClick={() => updateRoomAdjustment(row.roomId, { adjustmentValue: String(v) })}
-                                    className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800"
-                                  >
-                                    +{v}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
+                              {(inp.adjustmentType === 'fixed' || inp.adjustmentType === 'custom_final' || inp.adjustmentType === 'per_unit') && (
+                                <input
+                                  type="number"
+                                  step="any"
+                                  value={inp.adjustmentValue}
+                                  onChange={(e) => updateRoomAdjustment(row.roomId, { adjustmentValue: e.target.value })}
+                                  placeholder={String(appliedRate)}
+                                  className="h-6 w-12 rounded-lg border border-slate-200 bg-white px-1 text-[10px] font-bold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                                />
+                              )}
+                            </div>
 
                             {inp.adjustmentType !== 'round_10' && inp.adjustmentType !== 'custom_final' && (
-                              <label className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2 py-1 text-[11px] font-semibold text-emerald-800 cursor-pointer">
+                              <label className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/70 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-800 cursor-pointer">
                                 <input
                                   type="checkbox"
                                   checked={inp.roundToTen}
@@ -2954,6 +2969,8 @@ export function UtilitiesPage() {
                   <div className="grid grid-cols-5 sm:grid-cols-6 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
                     {filteredQrRows.map((row) => {
                       const isSelected = row.roomId === qrRoomId
+                      const draft = qrDrafts[row.roomId]
+                      const hasDraft = Boolean(draft && draft.currentReading !== '')
                       const done = Boolean(row.reading)
                       return (
                         <button
@@ -2962,19 +2979,25 @@ export function UtilitiesPage() {
                           onClick={() => selectQuickReadingRoom(row, true)}
                           className={`flex flex-col items-center justify-center rounded-xl border px-1 py-1.5 text-center transition active:scale-95 ${isSelected
                               ? 'border-indigo-600 bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs'
-                              : done
-                                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
-                                : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
+                              : hasDraft
+                                ? 'border-slate-300 bg-slate-200/90 text-slate-800'
+                                : done
+                                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
+                                  : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
                             }`}
                         >
                           <span className="text-xs font-extrabold leading-none">
                             {formatRoomNumber(row.roomNumber)}
                           </span>
                           <span
-                            className={`mt-0.5 text-[9px] leading-tight truncate max-w-full ${isSelected ? 'text-indigo-100' : done ? 'text-emerald-700' : 'text-slate-500'
+                            className={`mt-0.5 text-[9px] leading-tight truncate max-w-full ${isSelected ? 'text-indigo-100' : hasDraft ? 'text-slate-600 font-bold' : done ? 'text-emerald-700' : 'text-slate-500'
                               }`}
                           >
-                            {done ? `${row.reading?.consumption}u` : row.residentName?.split(' ')[0] || '—'}
+                            {hasDraft
+                              ? `${draft.currentReading}•`
+                              : done
+                                ? `${row.reading?.consumption}u`
+                                : row.residentName?.split(' ')[0] || '—'}
                           </span>
                         </button>
                       )
@@ -2995,7 +3018,7 @@ export function UtilitiesPage() {
                           step="0.01"
                           disabled={selectedQrRow.hasPriorReading}
                           value={qrPrev}
-                          onChange={(e) => setQrPrev(e.target.value)}
+                          onChange={(e) => updateQrField('previousReading', e.target.value)}
                           className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600 font-mono disabled:opacity-90"
                         />
                       </div>
@@ -3007,10 +3030,16 @@ export function UtilitiesPage() {
                           ref={qrCurrInputRef}
                           type="number"
                           inputMode="decimal"
-                          required
+                          enterKeyHint="next"
                           step="0.01"
                           value={qrCurr}
-                          onChange={(e) => setQrCurr(e.target.value)}
+                          onChange={(e) => updateQrField('currentReading', e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              goNextQuickReadingRoom()
+                            }
+                          }}
                           onFocus={(e) => e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'center' })}
                           placeholder={String(prevNum)}
                           className="w-full scroll-mb-24 rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-sm font-bold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
@@ -3036,7 +3065,7 @@ export function UtilitiesPage() {
                       <input
                         type="date"
                         value={qrDate}
-                        onChange={(e) => setQrDate(e.target.value)}
+                        onChange={(e) => updateQrField('readingDate', e.target.value)}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
                       />
                     </div>
@@ -3049,19 +3078,33 @@ export function UtilitiesPage() {
                   </p>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={qrSaving || !selectedQrRow}
-                  className="w-full rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-500/25 transition active:scale-[0.99] disabled:opacity-50"
-                >
-                  {qrSaving
-                    ? isBn
-                      ? 'সেভ হচ্ছে...'
-                      : 'Saving...'
-                    : isBn
-                      ? 'রিডিং সেভ করুন'
-                      : 'Save Reading'}
-                </button>
+                {(() => {
+                  const draftedCount = Object.values(qrDrafts).filter((d) => d.currentReading !== '').length
+                  return (
+                    <div className="grid grid-cols-5 gap-2">
+                      <button
+                        type="submit"
+                        disabled={qrSaving || (draftedCount === 0 && qrCurr === '')}
+                        className="col-span-3 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 py-3 text-xs sm:text-sm font-bold text-white shadow-lg shadow-orange-500/25 transition active:scale-[0.99] disabled:opacity-50"
+                      >
+                        {qrSaving
+                          ? isBn
+                            ? 'সেভ হচ্ছে...'
+                            : 'Saving...'
+                          : isBn
+                            ? `সেভ করুন${draftedCount > 1 ? ` (${draftedCount})` : ''}`
+                            : `Save${draftedCount > 1 ? ` (${draftedCount})` : ''}`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={goNextQuickReadingRoom}
+                        className="col-span-2 rounded-2xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 py-3 text-xs sm:text-sm font-bold text-indigo-800 transition active:scale-[0.99]"
+                      >
+                        {isBn ? 'পরবর্তী →' : 'Next →'}
+                      </button>
+                    </div>
+                  )
+                })()}
               </form>
             </div>
           </div>
@@ -3181,6 +3224,8 @@ export function UtilitiesPage() {
                   <div className="grid grid-cols-5 gap-1.5">
                     {filteredQbMeters.map((mRow) => {
                       const isSelected = mRow.mainMeterId === qbMeterId
+                      const draft = qbDrafts[mRow.mainMeterId]
+                      const hasDraft = Boolean(draft && draft.billAmount !== '')
                       const done = Boolean(mRow.bill)
                       const isOwnUse = mRow.meterCategory === 'own_use'
                       return (
@@ -3190,21 +3235,29 @@ export function UtilitiesPage() {
                           onClick={() => selectQuickBillMeter(mRow, true)}
                           className={`flex flex-col items-center justify-center rounded-xl border px-1 py-1.5 text-center transition active:scale-95 ${isSelected
                               ? 'border-indigo-600 bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs'
-                              : done
-                                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
-                                : isOwnUse
-                                  ? 'border-violet-200 bg-violet-50/70 text-violet-900 hover:border-indigo-400'
-                                  : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
+                              : hasDraft
+                                ? 'border-slate-300 bg-slate-200/90 text-slate-800'
+                                : done
+                                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
+                                  : isOwnUse
+                                    ? 'border-violet-200 bg-violet-50/70 text-violet-900 hover:border-indigo-400'
+                                    : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
                             }`}
                         >
                           <span className="text-[11px] font-extrabold leading-none truncate max-w-full">
                             {mRow.serialNumber || (isOwnUse ? mRow.name : `M${String(mRow.slotNumber).padStart(2, '0')}`)}
                           </span>
                           <span
-                            className={`mt-0.5 text-[9px] leading-tight truncate max-w-full ${isSelected ? 'text-indigo-100' : done ? 'text-emerald-700' : isOwnUse ? 'text-violet-600' : 'text-slate-500'
+                            className={`mt-0.5 text-[9px] leading-tight truncate max-w-full ${isSelected ? 'text-indigo-100' : hasDraft ? 'text-slate-600 font-bold' : done ? 'text-emerald-700' : isOwnUse ? 'text-violet-600' : 'text-slate-500'
                               }`}
                           >
-                            {done ? `৳${mRow.bill?.billAmount}` : isOwnUse ? mRow.name : `${mRow.totalConsumption}u`}
+                            {hasDraft
+                              ? `৳${draft.billAmount}•`
+                              : done
+                                ? `৳${mRow.bill?.billAmount}`
+                                : isOwnUse
+                                  ? mRow.name
+                                  : `${mRow.totalConsumption}u`}
                           </span>
                         </button>
                       )
@@ -3251,11 +3304,17 @@ export function UtilitiesPage() {
                         ref={qbAmountInputRef}
                         type="number"
                         inputMode="numeric"
-                        required
+                        enterKeyHint="next"
                         min="0"
                         step="1"
                         value={qbAmount}
-                        onChange={(e) => setQbAmount(e.target.value)}
+                        onChange={(e) => updateQbField('billAmount', e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            goNextQuickBillMeter()
+                          }
+                        }}
                         onFocus={(e) => e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'center' })}
                         placeholder={isBn ? 'টাকার পরিমাণ লিখুন...' : 'Enter bill amount...'}
                         className="w-full scroll-mb-24 rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-base font-extrabold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
@@ -3270,7 +3329,7 @@ export function UtilitiesPage() {
                         <input
                           type="date"
                           value={qbDate}
-                          onChange={(e) => setQbDate(e.target.value)}
+                          onChange={(e) => updateQbField('billDate', e.target.value)}
                           className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
                         />
                       </div>
@@ -3281,7 +3340,7 @@ export function UtilitiesPage() {
                         <input
                           type="text"
                           value={qbRef}
-                          onChange={(e) => setQbRef(e.target.value)}
+                          onChange={(e) => updateQbField('billReference', e.target.value)}
                           placeholder={isBn ? 'যেমন: DESCO #12' : 'e.g. DESCO #12'}
                           className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
                         />
@@ -3296,19 +3355,33 @@ export function UtilitiesPage() {
                   </p>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={qbSaving || !selectedQbMeter}
-                  className="w-full rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-amber-500/25 transition active:scale-[0.99] disabled:opacity-50"
-                >
-                  {qbSaving
-                    ? isBn
-                      ? 'সেভ হচ্ছে...'
-                      : 'Saving...'
-                    : isBn
-                      ? 'মেইন বিল সেভ করুন'
-                      : 'Save Main Bill'}
-                </button>
+                {(() => {
+                  const draftedCount = Object.values(qbDrafts).filter((d) => d.billAmount !== '').length
+                  return (
+                    <div className="grid grid-cols-5 gap-2">
+                      <button
+                        type="submit"
+                        disabled={qbSaving || (draftedCount === 0 && qbAmount === '')}
+                        className="col-span-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 py-3 text-xs sm:text-sm font-bold text-white shadow-lg shadow-amber-500/25 transition active:scale-[0.99] disabled:opacity-50"
+                      >
+                        {qbSaving
+                          ? isBn
+                            ? 'সেভ হচ্ছে...'
+                            : 'Saving...'
+                          : isBn
+                            ? `সেভ করুন${draftedCount > 1 ? ` (${draftedCount})` : ''}`
+                            : `Save${draftedCount > 1 ? ` (${draftedCount})` : ''}`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={goNextQuickBillMeter}
+                        className="col-span-2 rounded-2xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 py-3 text-xs sm:text-sm font-bold text-indigo-800 transition active:scale-[0.99]"
+                      >
+                        {isBn ? 'পরবর্তী →' : 'Next →'}
+                      </button>
+                    </div>
+                  )
+                })()}
               </form>
             </div>
           </div>
@@ -3626,6 +3699,154 @@ export function UtilitiesPage() {
                         )
                       })}
                     </div>
+
+                    {/* Billing Mode: Sub-Meter Units vs Percentage Split (for rooms without sub-meters like R13/R14) */}
+                    {mainMeterForm.status === 'active' && mainMeterForm.assignedRooms.length > 0 && (
+                      <div className="mt-3.5 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] sm:text-xs font-bold text-indigo-950">
+                            {isBn ? 'বিল ভাগ করার পদ্ধতি' : 'Bill Split Mode'}
+                          </span>
+                          <div className="inline-flex rounded-xl border border-indigo-200 bg-white p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setMainMeterForm({ ...mainMeterForm, billingMode: 'sub_meter' })}
+                              className={`rounded-lg px-2 py-1 text-[10.5px] font-bold transition ${
+                                mainMeterForm.billingMode === 'sub_meter'
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'text-slate-600 hover:text-indigo-700'
+                              }`}
+                            >
+                              {isBn ? 'সাব-মিটার ইউনিট' : 'Sub-Meter'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const assigned = mainMeterForm.assignedRooms
+                                const nextSplits = { ...mainMeterForm.roomSplits }
+                                const hasValues = assigned.some((rId) => Number(nextSplits[rId] ?? 0) > 0)
+                                if (!hasValues && assigned.length > 0) {
+                                  if (assigned.length === 2) {
+                                    nextSplits[assigned[0]] = '25'
+                                    nextSplits[assigned[1]] = '75'
+                                  } else {
+                                    const equal = Math.floor(100 / assigned.length)
+                                    assigned.forEach((rId, idx) => {
+                                      nextSplits[rId] = String(
+                                        idx === assigned.length - 1
+                                          ? 100 - equal * (assigned.length - 1)
+                                          : equal,
+                                      )
+                                    })
+                                  }
+                                }
+                                setMainMeterForm({
+                                  ...mainMeterForm,
+                                  billingMode: 'percentage',
+                                  roomSplits: nextSplits,
+                                })
+                              }}
+                              className={`rounded-lg px-2 py-1 text-[10.5px] font-bold transition ${
+                                mainMeterForm.billingMode === 'percentage'
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'text-slate-600 hover:text-indigo-700'
+                              }`}
+                            >
+                              {isBn ? 'শতাংশ (%)' : '% Split'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {mainMeterForm.billingMode === 'percentage' && (() => {
+                          const assignedRoomObjs = mainMeterForm.assignedRooms
+                            .map((rId) => rooms.find((r) => r._id === rId))
+                            .filter((r): r is RoomRef => Boolean(r))
+                            .sort((a, b) => a.roomNumber - b.roomNumber)
+                          const totalPct = assignedRoomObjs.reduce(
+                            (sum, r) => sum + Number(mainMeterForm.roomSplits[r._id] ?? 0),
+                            0,
+                          )
+                          return (
+                            <div className="space-y-2">
+                              {assignedRoomObjs.length === 2 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {[
+                                    [25, 75],
+                                    [20, 80],
+                                    [30, 70],
+                                    [50, 50],
+                                  ].map(([p1, p2]) => (
+                                    <button
+                                      key={`${p1}-${p2}`}
+                                      type="button"
+                                      onClick={() =>
+                                        setMainMeterForm({
+                                          ...mainMeterForm,
+                                          roomSplits: {
+                                            ...mainMeterForm.roomSplits,
+                                            [assignedRoomObjs[0]._id]: String(p1),
+                                            [assignedRoomObjs[1]._id]: String(p2),
+                                          },
+                                        })
+                                      }
+                                      className="rounded-full border border-indigo-200 bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100"
+                                    >
+                                      {p1}% / {p2}%
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+
+                              <div className="grid grid-cols-2 gap-2">
+                                {assignedRoomObjs.map((rm) => (
+                                  <label
+                                    key={rm._id}
+                                    className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-white px-2.5 py-1.5"
+                                  >
+                                    <span className="text-xs font-extrabold text-slate-900">
+                                      R{formatRoomNumber(rm.roomNumber)}
+                                    </span>
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        step="1"
+                                        value={mainMeterForm.roomSplits[rm._id] ?? ''}
+                                        onChange={(e) =>
+                                          setMainMeterForm({
+                                            ...mainMeterForm,
+                                            roomSplits: {
+                                              ...mainMeterForm.roomSplits,
+                                              [rm._id]: e.target.value,
+                                            },
+                                          })
+                                        }
+                                        className="w-14 rounded-lg border border-slate-200 px-1.5 py-1 text-right text-xs font-extrabold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                                      />
+                                      <span className="text-xs font-bold text-slate-500">%</span>
+                                    </div>
+                                  </label>
+                                ))}
+                              </div>
+
+                              <div className="flex items-center justify-between text-[11px] font-bold">
+                                <span className="text-slate-500">
+                                  {isBn ? 'সাব-মিটার ছাড়াই মেইন বিল ভাগ হবে' : 'Splits main bill without sub-meter units'}
+                                </span>
+                                <span
+                                  className={
+                                    Math.abs(totalPct - 100) <= 0.01 ? 'text-emerald-700' : 'text-rose-600'
+                                  }
+                                >
+                                  {isBn ? `মোট: ${totalPct}%` : `Total: ${totalPct}%`}
+                                </span>
+                              </div>
+                            </div>
+                          )
+                        })()}
+                      </div>
+                    )}
                   </div>
                 )}
 
