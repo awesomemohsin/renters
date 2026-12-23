@@ -40,19 +40,18 @@ export function LanguageProvider({
 
   useEffect(() => {
     try {
-      // One-time migration if user previously had localStorage saved before cookie was added
-      const hasCookie = document.cookie.includes(`${COOKIE_KEY}=`)
-      if (!hasCookie) {
-        const saved = window.localStorage.getItem(STORAGE_KEY)
-        if (saved === 'en' || saved === 'bn') {
-          writeLangCookie(saved)
-          if (saved !== lang) setLangState(saved)
-        }
+      const cookieMatch = document.cookie.match(/(?:^|;\s*)renters_lang=(en|bn)/)
+      const saved =
+        (cookieMatch?.[1] as Language | undefined) ??
+        (window.localStorage.getItem(STORAGE_KEY) as Language | null)
+      if ((saved === 'en' || saved === 'bn') && saved !== lang) {
+        setLangState(saved)
       }
     } catch {
       // Ignore storage access errors
     }
-  }, [lang])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     try {

@@ -1,11 +1,9 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Hind_Siliguri, Plus_Jakarta_Sans } from 'next/font/google'
-import { cookies } from 'next/headers'
 import { GlobalUnsavedGuard } from '@/components/global-unsaved-guard'
 import { LanguageProvider } from '@/components/language-provider'
 import { PwaOfflineManager } from '@/components/pwa-offline-manager'
-import type { Language } from '@/lib/i18n'
 import './globals.css'
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -51,22 +49,19 @@ export const viewport: Viewport = {
   maximumScale: 1,
 }
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const cookieStore = await cookies()
-  const initialLang: Language = cookieStore.get('renters_lang')?.value === 'en' ? 'en' : 'bn'
-
   return (
     <html
-      lang={initialLang}
+      lang="bn"
       className={`light ${plusJakarta.variable} ${hindSiliguri.variable}`}
       style={{ colorScheme: 'light' }}
     >
       <body className="font-sans antialiased">
-        <LanguageProvider initialLang={initialLang}>
+        <LanguageProvider>
           <PwaOfflineManager />
           {children}
           <GlobalUnsavedGuard />
