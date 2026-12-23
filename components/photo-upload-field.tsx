@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Camera, Eye, Image as ImageIcon, Loader2, Trash2, X } from 'lucide-react'
+import { Eye, Image as ImageIcon, Loader2, RefreshCw, Trash2, X } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
 
 type PhotoUploadFieldProps = {
@@ -11,6 +11,8 @@ type PhotoUploadFieldProps = {
   value: string | null
   roomNumber?: number | string | null
   onChange: (nextUrl: string | null) => void | Promise<void>
+  deferUpload?: boolean
+  onPendingFileChange?: (file: File | null) => void
   deleteBlobImmediatelyOnRemove?: boolean
   disabled?: boolean
 }
@@ -22,6 +24,8 @@ export function PhotoUploadField({
   value,
   roomNumber = null,
   onChange,
+  deferUpload = false,
+  onPendingFileChange,
   deleteBlobImmediatelyOnRemove = false,
   disabled = false,
 }: PhotoUploadFieldProps) {
@@ -65,6 +69,15 @@ export function PhotoUploadField({
     setUploading(true)
     try {
       const optimizedFile = await compressImageFile(file)
+      if (deferUpload) {
+        if (value && value.startsWith('blob:')) {
+          URL.revokeObjectURL(value)
+        }
+        const previewUrl = URL.createObjectURL(optimizedFile)
+        onPendingFileChange?.(optimizedFile)
+        await onChange(previewUrl)
+        return
+      }
       const formData = new FormData()
       formData.append('file', optimizedFile)
       if (roomNumber !== null && roomNumber !== undefined && String(roomNumber).trim() !== '') {
@@ -104,7 +117,10 @@ export function PhotoUploadField({
     setError('')
     setDeleting(true)
     try {
-      if (deleteBlobImmediatelyOnRemove) {
+      if (value.startsWith('blob:')) {
+        URL.revokeObjectURL(value)
+        onPendingFileChange?.(null)
+      } else if (deleteBlobImmediatelyOnRemove) {
         await fetch('/api/upload', {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
@@ -128,6 +144,16 @@ export function PhotoUploadField({
         </span>
         {value && (
           <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Replace image"
+              title={isBn ? 'ছবি বদলান' : 'Replace photo'}
+              className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+            >
+              <RefreshCw className="size-3" />
+            </button>
             <button
               type="button"
               onClick={() => setLightboxOpen(true)}
@@ -195,29 +221,6 @@ export function PhotoUploadField({
         className="hidden"
         onChange={(e) => handleFileSelected(e.target.files?.[0] ?? null)}
       />
-
-      {/* Single Clean Upload / Change Button */}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => fileInputRef.current?.click()}
-        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-[11px] sm:text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition disabled:opacity-50"
-      >
-        <Camera className="size-3.5 shrink-0" />
-        <span>
-          {uploading
-            ? isBn
-              ? 'আপলোড হচ্ছে...'
-              : 'Uploading...'
-            : value
-              ? isBn
-                ? 'ছবি বদলান'
-                : 'Change photo'
-              : isBn
-                ? 'ছবি আপলোড'
-                : 'Upload photo'}
-        </span>
-      </button>
 
       {error && <p className="text-[10.5px] font-semibold text-rose-600">{error}</p>}
 
