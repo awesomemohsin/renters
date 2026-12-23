@@ -40,11 +40,20 @@ const normalizeText = (value: unknown): string =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : ''
 
 const normalizeFaceBox = (value: unknown): [number, number, number, number] | null => {
-  if (!Array.isArray(value) || value.length !== 4) return null
-  const nums = value.map((n) => Number(n))
+  let raw: unknown[] | null = null
+  if (Array.isArray(value) && value.length === 4) {
+    raw = value
+  } else if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>
+    if ('ymin' in obj && 'xmin' in obj && 'ymax' in obj && 'xmax' in obj) {
+      raw = [obj.ymin, obj.xmin, obj.ymax, obj.xmax]
+    }
+  }
+  if (!raw) return null
+  const nums = raw.map((n) => Number(n))
   if (nums.some((n) => !Number.isFinite(n))) return null
   const [ymin, xmin, ymax, xmax] = nums.map((n) => Math.max(0, Math.min(1000, n)))
-  if (ymax - ymin < 30 || xmax - xmin < 30) return null
+  if (ymax - ymin < 20 || xmax - xmin < 20) return null
   return [ymin, xmin, ymax, xmax]
 }
 
