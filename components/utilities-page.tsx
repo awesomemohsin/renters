@@ -621,7 +621,7 @@ export function UtilitiesPage() {
         setQbDrafts({})
         setMonthlyNotice(
           isBn
-            ? `${entries.length}টি মেইন মিটারের বিল একসাথে সেভ ও বণ্টন হয়েছে!`
+            ? `${entries.length}টি মেইন মিটারের বিল একসাথে সেভ হয়েছে!`
             : `Saved & distributed ${entries.length} main meter bill(s) at once.`,
         )
         setQuickBillOpen(false)
@@ -1153,31 +1153,34 @@ export function UtilitiesPage() {
     setRoomAdjustments(next)
   }
 
+  const ceilTaka = (v: number) => (v >= 0 ? Math.ceil(v - 1e-9) : Math.floor(v + 1e-9))
+
   const previewAdjustedValues = (alloc: SavedAllocation, input: RoomAdjustmentInput | undefined, defaultRate: number) => {
     const adjType: AdjustmentType = input?.adjustmentType ?? alloc.adjustmentType ?? 'per_unit'
     const rawVal = input?.adjustmentValue !== undefined && input.adjustmentValue !== '' ? Number(input.adjustmentValue) : 0
     const safeVal = Number.isFinite(rawVal) ? rawVal : 0
     const roundToTen = input?.roundToTen ?? Boolean(alloc.roundToTen)
+    const baseShare = ceilTaka(alloc.mainMeterShare)
 
-    let rawFinal = alloc.mainMeterShare
+    let rawFinal = baseShare
     if (adjType === 'none') {
-      rawFinal = alloc.mainMeterShare
+      rawFinal = baseShare
     } else if (adjType === 'fixed') {
-      rawFinal = Math.max(0, Math.round((alloc.mainMeterShare + safeVal) * 100) / 100)
+      rawFinal = Math.max(0, ceilTaka(baseShare + safeVal))
     } else if (adjType === 'round_10') {
-      rawFinal = Math.ceil(alloc.mainMeterShare / 10) * 10
+      rawFinal = Math.ceil(baseShare / 10) * 10
     } else if (adjType === 'custom_final') {
-      rawFinal = Math.max(0, Math.round(safeVal * 100) / 100)
+      rawFinal = Math.max(0, ceilTaka(safeVal))
     } else {
       const effRate = safeVal > 0 ? safeVal : defaultRate
-      rawFinal = Math.round((alloc.mainMeterShare + alloc.consumption * effRate) * 100) / 100
+      rawFinal = ceilTaka(baseShare + alloc.consumption * effRate)
     }
 
     const finalAmount =
       roundToTen && adjType !== 'custom_final'
         ? Math.ceil(rawFinal / 10) * 10
-        : Math.round(rawFinal * 100) / 100
-    const extraCharge = Math.round((finalAmount - alloc.mainMeterShare) * 100) / 100
+        : ceilTaka(rawFinal)
+    const extraCharge = ceilTaka(finalAmount - baseShare)
     return { extraCharge, finalAmount }
   }
 
@@ -1332,13 +1335,13 @@ export function UtilitiesPage() {
                   }`}
               >
                 {isFinalized ? <Lock className="size-2.5" /> : <Unlock className="size-2.5" />}
-                {isFinalized ? (isBn ? 'চূড়ান্ত' : 'Finalized') : isBn ? 'খসড়া' : 'Draft'}
+                {isFinalized ? (isBn ? 'ফাইনাল' : 'Finalized') : isBn ? 'ড্রাফট' : 'Draft'}
               </span>
             )}
           </div>
           <p className="hidden sm:block mt-0.5 text-xs sm:text-sm text-slate-500">
             {isBn
-              ? 'রুমের মিটার রিডিং, মেইন মিটার বিল, বণ্টন সমন্বয় ও মিটার সেটআপ পরিচালনা করুন।'
+              ? 'রুমের মিটার রিডিং, মেইন মিটার বিল, হিসাব ও মিটার সেটআপ পরিচালনা করুন।'
               : 'Log room readings, enter main meter bills, adjust per-room electricity, or configure meters.'}
           </p>
         </div>
@@ -1405,7 +1408,7 @@ export function UtilitiesPage() {
         {[
           { id: 'readings' as const, label: isBn ? 'রিডিং' : 'Readings', badge: `${monthlyData?.summary.roomsWithCompletedReadings ?? 0}/26`, icon: Gauge },
           { id: 'bills' as const, label: isBn ? 'মেইন বিল' : 'Main Bills', badge: `${monthlyData?.summary.mainMetersWithCompletedBills ?? 0}/${monthlyData?.summary.activeMainMetersWithRooms ?? 13}`, icon: Zap },
-          { id: 'breakdown' as const, label: isBn ? 'বণ্টন' : 'Breakdown', badge: `${monthlyData?.allocations.length ?? 0}/26`, icon: Calculator },
+          { id: 'breakdown' as const, label: isBn ? 'হিসাব' : 'Breakdown', badge: `${monthlyData?.allocations.length ?? 0}/26`, icon: Calculator },
           { id: 'setup' as const, label: isBn ? 'সেটআপ' : 'Setup', badge: `${configSummary.assignedRooms}/26`, icon: SlidersHorizontal },
         ].map((tab) => {
           const Icon = tab.icon
@@ -1454,7 +1457,7 @@ export function UtilitiesPage() {
           </p>
         </div>
         <div className="flex items-center justify-between sm:block rounded-2xl border border-violet-200/80 bg-gradient-to-br from-white to-violet-50/60 px-3 py-2 sm:p-3.5 shadow-2xs">
-          <p className="text-[11px] sm:text-xs font-semibold text-violet-800/80">{isBn ? 'মোট বণ্টন' : 'Distributed'}</p>
+          <p className="text-[11px] sm:text-xs font-semibold text-violet-800/80">{isBn ? 'মোট হিসাব' : 'Distributed'}</p>
           <p className="text-sm sm:text-xl font-extrabold text-violet-700">
             {formatCurrency(monthlyData?.summary.totalElectricityAmountDistributed ?? 0)}
           </p>
@@ -1491,7 +1494,7 @@ export function UtilitiesPage() {
               </h3>
               <p className="hidden sm:block mt-0.5 text-xs text-slate-500">
                 {isBn
-                  ? 'প্রতিটি রুম একটি সক্রিয় মেইন মিটারের অধীনে থাকবে। রুম যোগ করতে "ম্যানেজ" ক্লিক করুন।'
+                  ? 'প্রতিটি রুম একটি চালু মেইন মিটারের সাথে থাকবে। রুম যোগ করতে "ম্যানেজ" চাপুন।'
                   : 'Every room belongs to one active main meter. Click "Manage" to assign rooms.'}
               </p>
             </div>
@@ -1591,7 +1594,7 @@ export function UtilitiesPage() {
                                 }`}
                             />
                             <span className="hidden sm:inline">
-                              {meter.status === 'active' ? (isBn ? 'সক্রিয়' : 'Active') : isBn ? 'বন্ধ' : 'Inactive'}
+                              {meter.status === 'active' ? (isBn ? 'চালু' : 'Active') : isBn ? 'বন্ধ' : 'Inactive'}
                             </span>
                           </span>
                         </div>
@@ -2341,7 +2344,7 @@ export function UtilitiesPage() {
                               )}
                             </div>
                             <p className="mt-0.5 text-xs font-normal text-slate-400">
-                              {mRow.meterNumber || (isBn ? 'মিটার নাম্বার নেই' : 'No meter #')} · {mRow.status === 'active' ? (isBn ? 'সক্রিয়' : 'Active') : isBn ? 'বন্ধ' : 'Inactive'}
+                              {mRow.meterNumber || (isBn ? 'মিটার নাম্বার নেই' : 'No meter #')} · {mRow.status === 'active' ? (isBn ? 'চালু' : 'Active') : isBn ? 'বন্ধ' : 'Inactive'}
                             </p>
                           </td>
                           <td className="px-4 py-3.5">
@@ -2456,12 +2459,12 @@ export function UtilitiesPage() {
               <div>
                 <h5 id="room-breakdown-heading" className="text-sm sm:text-lg font-bold text-slate-900">
                   {isBn
-                    ? `রুম অনুযায়ী বিদ্যুৎ বণ্টন (${formatBillingMonth(selectedMonth)})`
+                    ? `রুম অনুযায়ী বিদ্যুৎ হিসাব (${formatBillingMonth(selectedMonth)})`
                     : `Room-Wise Electricity Breakdown (${formatBillingMonth(selectedMonth)})`}
                 </h5>
                 <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500">
                   {isBn
-                    ? `প্রতিটি রুম আলাদাভাবে সমন্বয় করুন: ইউনিট প্রতি (৳${appliedRate}), সমন্বয় নেই (৳০), ফিক্সড (+৳১০/+৳২০), রাউন্ড ৳১০ অথবা কাস্টম।`
+                    ? `প্রতিটি রুম আলাদাভাবে অ্যাডজাস্ট করুন: ইউনিট প্রতি (৳${appliedRate}), এক্সট্রা নেই (৳০), ফিক্সড (+৳১০/+৳২০), রাউন্ড ৳১০ অথবা কাস্টম।`
                     : `Adjust every room individually: Per Unit (৳${appliedRate}/u), No Adjust (৳0), Fixed (+৳10/+৳20), Round ৳10, or Custom Final.`}
                 </p>
               </div>
@@ -2478,7 +2481,7 @@ export function UtilitiesPage() {
                       ? 'সেভ হচ্ছে...'
                       : 'Saving...'
                     : isBn
-                      ? 'সমন্বয় সেভ করুন'
+                      ? 'অ্যাডজাস্ট সেভ করুন'
                       : 'Save Adjustments'}
                 </Button>
               )}
@@ -2786,16 +2789,16 @@ export function UtilitiesPage() {
                 <div>
                   <h5 className="text-sm sm:text-base font-bold text-slate-950">
                     {isBn
-                      ? `${formatBillingMonth(selectedMonth)} হিসাব চূড়ান্ত করুন`
+                      ? `${formatBillingMonth(selectedMonth)} হিসাব ফাইনাল করুন`
                       : `Finalize ${formatBillingMonth(selectedMonth)} Calculations`}
                   </h5>
                   <p className="mt-0.5 text-xs sm:text-sm text-slate-500">
                     {isFinalized
                       ? isBn
-                        ? `এই মাসের হিসাব ${formatDate(monthlyData.cycle.finalizedAt)} তারিখে চূড়ান্ত করা হয়েছে এবং লক আছে।`
+                        ? `এই মাসের হিসাব ${formatDate(monthlyData.cycle.finalizedAt)} তারিখে ফাইনাল করা হয়েছে এবং লক আছে।`
                         : `This month was finalized on ${formatDate(monthlyData.cycle.finalizedAt)}. Records are locked.`
                       : isBn
-                        ? 'চূড়ান্ত করলে সব ২৬ রুমের রিডিং, মেইন বিল ও বিদ্যুৎ বণ্টন স্থায়ীভাবে লক হয়ে যাবে।'
+                        ? 'ফাইনাল করলে সব ২৬ রুমের রিডিং, মেইন বিল ও বিদ্যুৎ হিসাব লক হয়ে যাবে।'
                         : 'Finalizing locks all 26 room readings, main meter bills, and room-wise electricity allocations.'}
                   </p>
                 </div>
@@ -2813,7 +2816,7 @@ export function UtilitiesPage() {
                       onClick={() => setFinalizeConfirmOpen(true)}
                     >
                       <FileCheck2 data-icon="inline-start" className="size-3.5" />
-                      {isBn ? 'মাস চূড়ান্ত করুন' : 'Finalize Month'}
+                      {isBn ? 'মাস ফাইনাল করুন' : 'Finalize Month'}
                     </Button>
                   )}
                 </div>
@@ -2909,7 +2912,7 @@ export function UtilitiesPage() {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label className="text-xs font-bold text-slate-800">
-                      {isBn ? '১. রুম / ভাড়াটিয়া নির্বাচন করুন' : '1. Select Room / Resident'}
+                      {isBn ? '১. রুম / ভাড়াটিয়া বাছুন' : '1. Select Room / Resident'}
                     </label>
                     <span className="text-[11px] font-semibold text-slate-400">
                       {filteredQrRows.length} {isBn ? 'রুম' : 'rooms'}
@@ -2919,7 +2922,7 @@ export function UtilitiesPage() {
                   {/* Instant 1-Tap Dropdown + Quick Search */}
                   <div className="flex items-center gap-1.5">
                     <select
-                      aria-label={isBn ? 'রুম নির্বাচন করুন' : 'Select room'}
+                      aria-label={isBn ? 'রুম বাছুন' : 'Select room'}
                       value={qrRoomId}
                       onChange={(e) => {
                         const found = monthlyData.roomRows.find((r) => r.roomId === e.target.value)
@@ -3050,7 +3053,7 @@ export function UtilitiesPage() {
                     {liveUnits !== null && (
                       <div className="flex items-center justify-between rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs">
                         <span className="font-semibold text-amber-800">
-                          {isBn ? 'ব্যবহৃত ইউনিট' : 'Consumed Units'}
+                          {isBn ? 'খরচ ইউনিট' : 'Consumed Units'}
                         </span>
                         <span className="text-sm font-extrabold text-amber-900">
                           {liveUnits} {isBn ? 'ইউনিট' : 'kWh'}
@@ -3177,7 +3180,7 @@ export function UtilitiesPage() {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label className="text-xs font-bold text-slate-800">
-                      {isBn ? '১. মেইন মিটার নির্বাচন করুন' : '1. Select Main Meter'}
+                      {isBn ? '১. মেইন মিটার বাছুন' : '1. Select Main Meter'}
                     </label>
                     <span className="text-[11px] font-semibold text-slate-400">
                       {filteredQbMeters.length} {isBn ? 'মিটার' : 'meters'}
@@ -3187,7 +3190,7 @@ export function UtilitiesPage() {
                   {/* Instant 1-Tap Dropdown + Quick Search */}
                   <div className="flex items-center gap-1.5">
                     <select
-                      aria-label={isBn ? 'মেইন মিটার নির্বাচন করুন' : 'Select main meter'}
+                      aria-label={isBn ? 'মেইন মিটার বাছুন' : 'Select main meter'}
                       value={qbMeterId}
                       onChange={(e) => {
                         const found = monthlyData.mainMeterRows.find((m) => m.mainMeterId === e.target.value)
@@ -3617,7 +3620,7 @@ export function UtilitiesPage() {
                       }
                       className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                     >
-                      <option value="active">{isBn ? 'সক্রিয়' : 'Active'}</option>
+                      <option value="active">{isBn ? 'চালু' : 'Active'}</option>
                       <option value="inactive">{isBn ? 'বন্ধ' : 'Inactive'}</option>
                     </select>
                   </label>
@@ -3990,7 +3993,7 @@ export function UtilitiesPage() {
                         }
                         className="size-4 accent-emerald-600"
                       />
-                      {isBn ? 'চূড়ান্ত বিল ৳10-এ রাউন্ড করুন' : 'Also round final bill to nearest ৳10'}
+                      {isBn ? 'ফাইনাল বিল ৳10-এ রাউন্ড করুন' : 'Also round final bill to nearest ৳10'}
                     </label>
                   )}
                 </div>

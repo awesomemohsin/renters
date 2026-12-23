@@ -49,7 +49,9 @@ function nextMonthStr(ym: string): string {
 }
 
 function roundMoney(v: number): number {
-  return Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100
+  const num = Number(v || 0)
+  if (!Number.isFinite(num)) return 0
+  return num >= 0 ? Math.ceil(num - 1e-9) : Math.floor(num + 1e-9)
 }
 
 export function getEffectiveWiFiChargeForMonth(

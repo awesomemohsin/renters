@@ -29,7 +29,9 @@ export function roundUnits(value: number): number {
 }
 
 export function roundMoney(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100
+  if (!Number.isFinite(value)) return 0
+  if (value >= 0) return Math.ceil(value - 1e-9)
+  return Math.floor(value + 1e-9)
 }
 
 export function calculateConsumption(previousReading: number, currentReading: number): number {
@@ -97,11 +99,15 @@ export function computeRoomAdjustedElectricity(params: {
       ? Math.ceil(rawFinal / 10) * 10
       : roundMoney(rawFinal)
 
-  const additionalCharge = roundMoney(finalElectricityAmount - mainMeterShare)
+  const additionalCharge = roundMoney(finalElectricityAmount - roundMoney(mainMeterShare))
+  const savedAdjValue =
+    adjustmentType === 'per_unit'
+      ? Math.round((safeVal + Number.EPSILON) * 100) / 100
+      : roundMoney(safeVal)
 
   return {
     adjustmentType,
-    adjustmentValue: roundMoney(safeVal),
+    adjustmentValue: savedAdjValue,
     roundToTen: Boolean(roundToTen),
     additionalCharge,
     finalElectricityAmount,
@@ -152,48 +158,13 @@ export function distributeMainMeterBill(params: {
     throw new Error('ZERO_TOTAL_CONSUMPTION')
   }
 
-  const billPaisa = Math.round(billAmount * 100)
-
-  const rawItems = rooms.map((room) => {
-    const exactPaisa = (billPaisa * room.consumption) / totalConsumption
-    const floorPaisa = Math.floor(exactPaisa + 1e-9)
-    const remainder = exactPaisa - floorPaisa
-    return {
-      ...room,
-      floorPaisa,
-      remainder,
-      allocatedPaisa: floorPaisa,
-    }
-  })
-
-  const sumFloorPaisa = rawItems.reduce((sum, item) => sum + item.floorPaisa, 0)
-  let remainderPaisa = billPaisa - sumFloorPaisa
-
-  const sortedForRemainder = [...rawItems].sort((a, b) => {
-    if (Math.abs(b.remainder - a.remainder) > 1e-9) {
-      return b.remainder - a.remainder
-    }
-    if (b.consumption !== a.consumption) {
-      return b.consumption - a.consumption
-    }
-    return a.roomNumber - b.roomNumber
-  })
-
-  for (let i = 0; i < sortedForRemainder.length && remainderPaisa > 0; i++) {
-    sortedForRemainder[i].allocatedPaisa += 1
-    remainderPaisa -= 1
-  }
-
-  const allocations: RoomShareOutput[] = rawItems
+  const allocations: RoomShareOutput[] = [...rooms]
     .sort((a, b) => a.roomNumber - b.roomNumber)
     .map((item) => {
-      const mainMeterShare = item.allocatedPaisa / 100
-      const additionalChargePaisa = Math.round(
-        item.consumption * additionalChargeRate * 100,
-      )
-      const additionalCharge = additionalChargePaisa / 100
-      const finalElectricityAmount =
-        (item.allocatedPaisa + additionalChargePaisa) / 100
+      const exactShare = (billAmount * item.consumption) / totalConsumption
+      const mainMeterShare = roundMoney(exactShare)
+      const additionalCharge = roundMoney(item.consumption * additionalChargeRate)
+      const finalElectricityAmount = roundMoney(mainMeterShare + additionalCharge)
 
       return {
         roomId: item.roomId,

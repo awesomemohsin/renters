@@ -6,12 +6,13 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 const bdtNumberFormatter = new Intl.NumberFormat('en-US', {
-  maximumFractionDigits: 2,
+  maximumFractionDigits: 0,
 })
 
 export function formatCurrency(amount?: number | null, fallback = 'Not set'): string {
   if (amount == null || !Number.isFinite(amount)) return fallback
-  return `৳${bdtNumberFormatter.format(amount)}`
+  const whole = amount >= 0 ? Math.ceil(amount - 1e-9) : Math.floor(amount + 1e-9)
+  return `৳${bdtNumberFormatter.format(whole)}`
 }
 
 export function formatRoomNumber(roomNumber: number): string {
