@@ -259,6 +259,7 @@ export async function POST(request: Request) {
               partnerPhone,
               partnerNid,
               spouseName: partnerName || cleanString(body.spouseName),
+              spouseDateOfBirth: cleanString(body.spouseDateOfBirth),
               fatherName: cleanString(body.fatherName),
               motherName: cleanString(body.motherName),
               phone,
@@ -320,6 +321,11 @@ export async function POST(request: Request) {
       const rmNum = (createdDoc?.roomId as { roomNumber?: number } | null)?.roomNumber
       if (createdDoc && rmNum) {
         const roomFolder = String(rmNum).padStart(2, '0')
+        const residentFolder = String(createdDoc.fullName || '')
+          .replace(/[\\/?#%:*"<>|\u0000-\u001f]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 60)
         const fieldMap: Array<['profilePhoto' | 'spousePhoto' | 'nidFront' | 'nidBack', string]> = [
           ['profilePhoto', 'renter-photo'],
           ['spousePhoto', 'spouse-photo'],
@@ -329,11 +335,18 @@ export async function POST(request: Request) {
         let movedAny = false
         for (const [field, prefix] of fieldMap) {
           const rawUrl = unwrapBlobUrl(createdDoc[field]?.url)
-          if (!isVercelBlobUrl(rawUrl) || !rawUrl.includes('/renters/general/')) continue
+          if (!isVercelBlobUrl(rawUrl)) continue
+          const pathname = new URL(rawUrl).pathname
+          const expectedDir = residentFolder
+            ? `/renters/${roomFolder}/${residentFolder}/`
+            : `/renters/${roomFolder}/`
+          if (pathname.startsWith(expectedDir) || decodeURIComponent(pathname).startsWith(expectedDir)) continue
           try {
-            const extMatch = new URL(rawUrl).pathname.match(/\.([a-zA-Z0-9]+)$/)
+            const extMatch = pathname.match(/\.([a-zA-Z0-9]+)$/)
             const ext = (extMatch?.[1] || 'jpg').toLowerCase()
-            const targetPath = `renters/${roomFolder}/${prefix}-room${roomFolder}-${Date.now()}.${ext}`
+            const targetPath = residentFolder
+              ? `renters/${roomFolder}/${residentFolder}/${prefix}-room${roomFolder}-${Date.now()}.${ext}`
+              : `renters/${roomFolder}/${prefix}-room${roomFolder}-${Date.now()}.${ext}`
             const isPrivate = rawUrl.includes('.private.blob.')
             const copied = await copy(rawUrl, targetPath, {
               access: isPrivate ? 'private' : 'public',

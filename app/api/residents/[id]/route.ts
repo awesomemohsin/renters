@@ -33,6 +33,7 @@ const STRING_FIELDS = [
   'partnerPhone',
   'partnerNid',
   'spouseName',
+  'spouseDateOfBirth',
   'fatherName',
   'motherName',
   'phone',
@@ -263,6 +264,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       if (vacatedDoc) {
         const rmNum = (vacatedDoc.roomId as { roomNumber?: number } | null)?.roomNumber
         const roomFolder = rmNum ? String(rmNum).padStart(2, '0') : 'general'
+        const residentFolder = String(vacatedDoc.fullName || '')
+          .replace(/[\\/?#%:*"<>|\u0000-\u001f]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 60)
         const photoFields = ['profilePhoto', 'spousePhoto', 'nidFront', 'nidBack'] as const
         let movedAny = false
 
@@ -275,7 +281,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             const urlObj = new URL(rawUrl)
             const segments = urlObj.pathname.split('/').filter(Boolean)
             const fileName = segments[segments.length - 1] || `${Date.now()}-${field}.jpg`
-            const archivePath = `renters/${roomFolder}/old/${fileName}`
+            const archivePath = residentFolder
+              ? `renters/${roomFolder}/old/${residentFolder}/${fileName}`
+              : `renters/${roomFolder}/old/${fileName}`
             const isPrivate = rawUrl.includes('.private.blob.')
             const copied = await copy(rawUrl, archivePath, {
               access: isPrivate ? 'private' : 'public',

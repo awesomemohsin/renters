@@ -26,6 +26,7 @@ const residentSchema = new Schema({
   partnerPhone: { type: String, trim: true, default: '' },
   partnerNid: { type: String, trim: true, default: '' },
   spouseName: { type: String, trim: true, default: '' },
+  spouseDateOfBirth: { type: String, default: '' },
   fatherName: { type: String, trim: true, default: '' },
   motherName: { type: String, trim: true, default: '' },
   phone: { type: String, required: true, trim: true },
@@ -64,7 +65,8 @@ residentSchema.index({ fullName: 'text', nickname: 'text', phone: 'text' })
 export type ResidentDocument = InferSchemaType<typeof residentSchema> & { _id: mongoose.Types.ObjectId }
 if (
   mongoose.models.Resident &&
-  !mongoose.models.Resident.schema.path('phoneImei')
+  (!mongoose.models.Resident.schema.path('phoneImei') ||
+    !mongoose.models.Resident.schema.path('spouseDateOfBirth'))
 ) {
   delete mongoose.models.Resident
 }

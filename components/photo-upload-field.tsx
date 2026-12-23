@@ -10,6 +10,7 @@ type PhotoUploadFieldProps = {
   required?: boolean
   value: string | null
   roomNumber?: number | string | null
+  residentName?: string | null
   onChange: (nextUrl: string | null) => void | Promise<void>
   deferUpload?: boolean
   onPendingFileChange?: (file: File | null) => void
@@ -24,6 +25,7 @@ export function PhotoUploadField({
   required = false,
   value,
   roomNumber = null,
+  residentName = null,
   onChange,
   deferUpload = false,
   onPendingFileChange,
@@ -85,6 +87,9 @@ export function PhotoUploadField({
       formData.append('file', optimizedFile)
       if (roomNumber !== null && roomNumber !== undefined && String(roomNumber).trim() !== '') {
         formData.append('roomNumber', String(roomNumber))
+      }
+      if (residentName && residentName.trim()) {
+        formData.append('residentName', residentName.trim())
       }
       if (photoType) {
         formData.append('photoType', photoType)

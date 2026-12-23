@@ -76,6 +76,13 @@ export async function POST(request: Request) {
         ? String(roomNum).padStart(2, '0')
         : 'general'
 
+    const rawResidentName = String(formData.get('residentName') || '').trim()
+    const residentFolder = rawResidentName
+      .replace(/[\\/?#%:*"<>|\u0000-\u001f]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60)
+
     const rawPhotoType = String(formData.get('photoType') || '').trim().toLowerCase()
     const allowedTypes = new Set(['renter-photo', 'spouse-photo', 'nid-front', 'nid-back'])
     const photoPrefix = allowedTypes.has(rawPhotoType) ? rawPhotoType : 'photo'
@@ -86,7 +93,9 @@ export async function POST(request: Request) {
       roomFolder === 'general'
         ? `${photoPrefix}-${timestamp}.${ext}`
         : `${photoPrefix}-room${roomFolder}-${timestamp}.${ext}`
-    const pathname = `renters/${roomFolder}/${fileName}`
+    const pathname = residentFolder
+      ? `renters/${roomFolder}/${residentFolder}/${fileName}`
+      : `renters/${roomFolder}/${fileName}`
 
     const blobToken = getBlobToken()
     if (blobToken) {
