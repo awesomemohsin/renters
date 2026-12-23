@@ -7,9 +7,7 @@ import { ensureSubMetersExist, SubMeter } from '@/models/sub-meter'
 export async function GET() {
   try {
     await connectToDatabase()
-    await ensureRoomsExist()
-    await ensureMainMetersExist()
-    await ensureSubMetersExist()
+    await Promise.all([ensureRoomsExist(), ensureMainMetersExist(), ensureSubMetersExist()])
 
     const [mainMeters, subMeters, rooms] = await Promise.all([
       MainMeter.find()

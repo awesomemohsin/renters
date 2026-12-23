@@ -18,19 +18,9 @@ export function fromPaisa(paisa: number): number {
   return Math.round(paisa) / 100
 }
 
-let billingCollectionsInitialized = false
-
 export async function ensureBillingCollectionsExist() {
-  if (billingCollectionsInitialized) return
-  try {
-    await MonthlyBill.createCollection().catch(() => {})
-    await Payment.createCollection().catch(() => {})
-    await MonthlyBill.init().catch(() => {})
-    await Payment.init().catch(() => {})
-    billingCollectionsInitialized = true
-  } catch {
-    // Ignore if already exists
-  }
+  // Collections & indexes are created automatically by Mongoose without extra cold-start admin round-trips
+  return
 }
 
 export type CategoryCapsAndUnpaid = {
@@ -251,13 +241,16 @@ export async function getMonthlyBillingWorkspace(billingMonth: string) {
       .sort({ createdAt: -1 })
       .lean(),
     Room.find().sort({ roomNumber: 1 }).lean(),
-    MonthlyBill.find({ billingMonth }).sort({ roomNumber: 1 }).lean(),
-    MonthlyBill.find({ billingMonth: { $lt: billingMonth } })
+    MonthlyBill.find({ billingMonth }).select('-revisionHistory').sort({ roomNumber: 1 }).lean(),
+    MonthlyBill.find({ billingMonth: { $lt: billingMonth }, status: { $ne: 'paid' } })
+      .select('residentId billingMonth currentMonthUnpaid status')
       .sort({ billingMonth: 1 })
       .lean(),
-    MonthlyElectricityCycle.findOne({ billingMonth }).lean(),
-    MonthlyElectricityAllocation.find({ billingMonth }).lean(),
-    Payment.find({ billingMonth }).sort({ createdAt: -1 }).lean(),
+    MonthlyElectricityCycle.findOne({ billingMonth }).select('billingMonth status additionalChargeRate finalizedAt').lean(),
+    MonthlyElectricityAllocation.find({ billingMonth })
+      .select('roomId roomNumber consumption mainMeterShare additionalCharge finalElectricityAmount status')
+      .lean(),
+    Payment.find({ billingMonth }).select('-allocationDetails').sort({ createdAt: -1 }).lean(),
     MonthlyBill.distinct('billingMonth'),
   ])
 

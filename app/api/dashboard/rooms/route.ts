@@ -18,8 +18,7 @@ export async function GET(request: Request) {
     const billingMonth = monthParam && isValidBillingMonth(monthParam) ? monthParam : currentMonth
 
     await connectToDatabase()
-    await ensureRoomsExist()
-    await ensureSubMetersExist()
+    await Promise.all([ensureRoomsExist(), ensureSubMetersExist()])
 
     const [
       rooms,
@@ -33,16 +32,25 @@ export async function GET(request: Request) {
       readingMonths,
       billMonths,
     ] = await Promise.all([
-      Room.find().sort({ roomNumber: 1 }).lean(),
-      Resident.find().sort({ createdAt: -1 }).lean(),
-      SubMeter.find().sort({ roomNumber: 1 }).lean(),
-      MonthlySubMeterReading.find({ billingMonth }).lean(),
-      MonthlySubMeterReading.find({ billingMonth: { $lt: billingMonth } })
-        .sort({ billingMonth: -1 })
+      Room.find().select('roomNumber floor status monthlyRent currentResident currentResidentNickname').sort({ roomNumber: 1 }).lean(),
+      Resident.find()
+        .select('fullName nickname phone email nidNumber profilePhoto partnerName spouseName partnerPhone partnerNid permanentAddress nidFront nidBack moveInDate moveOutDate rentPaymentType advanceBalance monthlyRent roomId status')
+        .sort({ createdAt: -1 })
         .lean(),
-      MonthlyElectricityAllocation.find({ billingMonth }).lean(),
-      WiFiSubscriber.find({ status: 'active' }).lean(),
-      MonthlyBill.find({ billingMonth }).lean(),
+      SubMeter.find().select('roomId roomNumber meterNumber initialReading').sort({ roomNumber: 1 }).lean(),
+      MonthlySubMeterReading.find({ billingMonth })
+        .select('roomId previousReading currentReading consumption readingDate status')
+        .lean(),
+      MonthlySubMeterReading.aggregate([
+        { $match: { billingMonth: { $lt: billingMonth } } },
+        { $sort: { billingMonth: -1 } },
+        { $group: { _id: '$roomId', roomId: { $first: '$roomId' }, currentReading: { $first: '$currentReading' } } },
+      ]),
+      MonthlyElectricityAllocation.find({ billingMonth })
+        .select('roomId consumption mainMeterShare additionalCharge finalElectricityAmount status')
+        .lean(),
+      WiFiSubscriber.find({ status: 'active' }).select('roomNumber monthlyCharge deviceCount').lean(),
+      MonthlyBill.find({ billingMonth }).select('-revisionHistory').lean(),
       MonthlySubMeterReading.distinct('billingMonth'),
       MonthlyBill.distinct('billingMonth'),
     ])

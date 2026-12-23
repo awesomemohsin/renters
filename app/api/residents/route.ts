@@ -33,19 +33,57 @@ export async function GET(request: Request) {
       query.status = status
     }
 
-    const residents = await Resident.find(query).populate('roomId').sort({ createdAt: -1 }).lean()
+    const [residents, rooms] = await Promise.all([
+      Resident.find(query)
+        .select('-roomHistory -otherDocuments')
+        .populate('roomId', 'roomNumber floor status monthlyRent')
+        .sort({ createdAt: -1 })
+        .lean(),
+      Room.find().select('roomNumber floor status monthlyRent currentResident currentResidentNickname').sort({ roomNumber: 1 }).lean(),
+    ])
     const filtered = floor
       ? residents.filter((resident: { roomId?: { floor?: number } | null }) => resident.roomId?.floor === floor)
       : residents
-    const rooms = await Room.find().sort({ roomNumber: 1 }).lean()
 
-    // Fetch latest monthly bill (or specific month if provided) for each resident
+    // Fetch latest monthly bill (or specific month if provided) for each resident using $group or month filter
     const residentIds = filtered.map((r: { _id: mongoose.Types.ObjectId }) => r._id)
-    const billQuery: Record<string, unknown> = { residentId: { $in: residentIds } }
-    if (monthParam && /^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)) {
-      billQuery.billingMonth = monthParam
-    }
-    const allBills = await MonthlyBill.find(billQuery).sort({ billingMonth: -1 }).lean()
+    const billSelect =
+      'residentId billingMonth monthlyRent totalElectricity wifiCharge additionalCharges adjustments rentPaid electricityPaid wifiPaid otherChargesPaid previousOutstanding previousOutstandingPaid totalPayable totalPaid remainingDue status isLocked'
+    const allBills =
+      residentIds.length === 0
+        ? []
+        : monthParam && /^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)
+          ? await MonthlyBill.find({ residentId: { $in: residentIds }, billingMonth: monthParam })
+              .select(billSelect)
+              .lean()
+          : await MonthlyBill.aggregate([
+              { $match: { residentId: { $in: residentIds } } },
+              { $sort: { billingMonth: -1 } },
+              { $group: { _id: '$residentId', doc: { $first: '$$ROOT' } } },
+              { $replaceRoot: { newRoot: '$doc' } },
+              {
+                $project: {
+                  residentId: 1,
+                  billingMonth: 1,
+                  monthlyRent: 1,
+                  totalElectricity: 1,
+                  wifiCharge: 1,
+                  additionalCharges: 1,
+                  adjustments: 1,
+                  rentPaid: 1,
+                  electricityPaid: 1,
+                  wifiPaid: 1,
+                  otherChargesPaid: 1,
+                  previousOutstanding: 1,
+                  previousOutstandingPaid: 1,
+                  totalPayable: 1,
+                  totalPaid: 1,
+                  remainingDue: 1,
+                  status: 1,
+                  isLocked: 1,
+                },
+              },
+            ])
 
     const latestBillByResidentId = new Map<string, (typeof allBills)[number]>()
     for (const bill of allBills) {
@@ -97,13 +135,25 @@ export async function GET(request: Request) {
       }
     })
 
+    const hasFilters = Boolean(search || status === 'active' || status === 'inactive')
+    const [totalResidents, activeResidentsCount] = hasFilters
+      ? await Promise.all([
+          Resident.countDocuments(),
+          Resident.countDocuments({ status: 'active' }),
+        ])
+      : [
+          residents.length,
+          residents.filter((r: { status?: string }) => r.status === 'active').length,
+        ]
+    const vacantRoomsCount = rooms.filter((r: { status?: string }) => r.status === 'vacant').length
+
     return NextResponse.json({
       residents: enrichedResidents,
       rooms,
       summary: {
-        total: await Resident.countDocuments(),
-        active: await Resident.countDocuments({ status: 'active' }),
-        vacant: await Room.countDocuments({ status: 'vacant' }),
+        total: totalResidents,
+        active: activeResidentsCount,
+        vacant: vacantRoomsCount,
       },
     })
   } catch {

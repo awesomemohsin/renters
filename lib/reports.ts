@@ -54,17 +54,17 @@ export async function getFinancialReportsData(filters: ReportsFilterParams) {
     subMeterReadings,
     mainMeterBills,
   ] = await Promise.all([
-    MonthlyBill.find(billQuery).sort({ billingMonth: -1, roomNumber: 1 }).lean(),
+    MonthlyBill.find(billQuery).select('-revisionHistory').sort({ billingMonth: -1, roomNumber: 1 }).lean(),
     Payment.find(selectedMonth ? { billingMonth: selectedMonth } : {}).sort({ paymentDate: -1, createdAt: -1 }).lean(),
-    Room.find().sort({ roomNumber: 1 }).lean(),
-    Resident.find().sort({ fullName: 1 }).lean(),
-    MainMeter.find().sort({ slotNumber: 1 }).lean(),
-    SubMeter.find().sort({ roomNumber: 1 }).lean(),
+    Room.find().select('roomNumber floor status monthlyRent currentResident').sort({ roomNumber: 1 }).lean(),
+    Resident.find().select('fullName phone roomId status monthlyRent').sort({ fullName: 1 }).lean(),
+    MainMeter.find().select('slotNumber name meterNumber location status assignedRooms').sort({ slotNumber: 1 }).lean(),
+    SubMeter.find().select('roomId roomNumber meterNumber status').sort({ roomNumber: 1 }).lean(),
     WiFiSubscriber.find().sort({ status: 1, roomNumber: 1, personName: 1 }).lean(),
-    MonthlyElectricityCycle.find(selectedMonth ? { billingMonth: selectedMonth } : {}).lean(),
-    MonthlyElectricityAllocation.find(selectedMonth ? { billingMonth: selectedMonth } : {}).lean(),
-    MonthlySubMeterReading.find(selectedMonth ? { billingMonth: selectedMonth } : {}).lean(),
-    MonthlyMainMeterBill.find(selectedMonth ? { billingMonth: selectedMonth } : {}).lean(),
+    MonthlyElectricityCycle.find(selectedMonth ? { billingMonth: selectedMonth } : {}).select('billingMonth status additionalChargeRate').lean(),
+    MonthlyElectricityAllocation.find(selectedMonth ? { billingMonth: selectedMonth } : {}).select('roomId billingMonth mainMeterShare additionalCharge finalElectricityAmount').lean(),
+    MonthlySubMeterReading.find(selectedMonth ? { billingMonth: selectedMonth } : {}).select('roomId roomNumber floor billingMonth residentName isVacant previousReading currentReading consumption readingDate status').lean(),
+    MonthlyMainMeterBill.find(selectedMonth ? { billingMonth: selectedMonth } : {}).select('mainMeterId billingMonth billAmount totalConsumption billReference').lean(),
   ])
 
   // Available billing months for filter dropdown

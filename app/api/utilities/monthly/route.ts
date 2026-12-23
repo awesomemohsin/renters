@@ -36,9 +36,7 @@ export async function GET(request: Request) {
     }
 
     await connectToDatabase()
-    await ensureRoomsExist()
-    await ensureMainMetersExist()
-    await ensureSubMetersExist()
+    await Promise.all([ensureRoomsExist(), ensureMainMetersExist(), ensureSubMetersExist()])
 
     const workspace = await getMonthlyElectricityWorkspace(billingMonth)
     return NextResponse.json(workspace)
@@ -64,9 +62,7 @@ export async function POST(request: Request) {
     }
 
     await connectToDatabase()
-    await ensureRoomsExist()
-    await ensureMainMetersExist()
-    await ensureSubMetersExist()
+    await Promise.all([ensureRoomsExist(), ensureMainMetersExist(), ensureSubMetersExist()])
 
     const session = await mongoose.startSession()
     try {

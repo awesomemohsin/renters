@@ -605,8 +605,8 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
     billMonths,
     cycleMonths,
   ] = await Promise.all([
-    Room.find().sort({ roomNumber: 1 }).lean(),
-    Resident.find({ status: 'active' }).lean(),
+    Room.find().select('roomNumber floor status monthlyRent currentResident').sort({ roomNumber: 1 }).lean(),
+    Resident.find({ status: 'active' }).select('fullName nickname roomId status').lean(),
     MainMeter.find()
       .populate({
         path: 'assignedRooms',
@@ -615,13 +615,15 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
       })
       .sort({ slotNumber: 1 })
       .lean(),
-    SubMeter.find().sort({ roomNumber: 1 }).lean(),
-    MonthlySubMeterReading.find({ billingMonth }).sort({ roomNumber: 1 }).lean(),
-    MonthlySubMeterReading.find({ billingMonth: { $lt: billingMonth } })
-      .sort({ billingMonth: -1 })
-      .lean(),
-    MonthlyMainMeterBill.find({ billingMonth }).sort({ slotNumber: 1 }).lean(),
-    MonthlyElectricityAllocation.find({ billingMonth }).sort({ roomNumber: 1 }).lean(),
+    SubMeter.find().select('roomId roomNumber meterNumber status defaultAdjustmentType defaultAdjustmentValue defaultRoundToTen').sort({ roomNumber: 1 }).lean(),
+    MonthlySubMeterReading.find({ billingMonth }).select('-revisionHistory').sort({ roomNumber: 1 }).lean(),
+    MonthlySubMeterReading.aggregate([
+      { $match: { billingMonth: { $lt: billingMonth } } },
+      { $sort: { billingMonth: -1 } },
+      { $group: { _id: '$roomId', roomId: { $first: '$roomId' }, billingMonth: { $first: '$billingMonth' }, currentReading: { $first: '$currentReading' } } },
+    ]),
+    MonthlyMainMeterBill.find({ billingMonth }).select('-revisionHistory').sort({ slotNumber: 1 }).lean(),
+    MonthlyElectricityAllocation.find({ billingMonth }).select('-revisionHistory').sort({ roomNumber: 1 }).lean(),
     MonthlyElectricityCycle.findOne({ billingMonth }).lean(),
     MonthlySubMeterReading.distinct('billingMonth'),
     MonthlyMainMeterBill.distinct('billingMonth'),

@@ -142,6 +142,7 @@ const monthlyBillSchema = new Schema(
 monthlyBillSchema.index({ billingMonth: 1, residentId: 1 }, { unique: true })
 monthlyBillSchema.index({ residentId: 1, billingMonth: 1 })
 monthlyBillSchema.index({ roomId: 1, billingMonth: 1 })
+monthlyBillSchema.index({ status: 1, billingMonth: 1 })
 
 export type MonthlyBillDocument = InferSchemaType<typeof monthlyBillSchema> & {
   _id: mongoose.Types.ObjectId
