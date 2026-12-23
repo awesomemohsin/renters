@@ -66,6 +66,7 @@ export function GlobalUnsavedGuard() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const dirtyModalRef = useRef<HTMLElement | null>(null)
   const pendingDiscardRef = useRef<(() => void) | null>(null)
+  const pointerDownTargetRef = useRef<EventTarget | null>(null)
   const bypassingRef = useRef(false)
   const historyPushedRef = useRef(false)
   const observerRef = useRef<MutationObserver | null>(null)
@@ -150,6 +151,10 @@ export function GlobalUnsavedGuard() {
       }
     }
 
+    const onPointerDownCapture = (e: PointerEvent) => {
+      pointerDownTargetRef.current = e.target
+    }
+
     const onClickCapture = (e: MouseEvent) => {
       if (bypassingRef.current) return
       const dirtyModal = dirtyModalRef.current
@@ -159,8 +164,8 @@ export function GlobalUnsavedGuard() {
       if (!(target instanceof HTMLElement)) return
       if (target.closest('[data-unsaved-dialog="true"]')) return
 
-      // 1. Backdrop click on the modal overlay itself
-      if (target === dirtyModal) {
+      // 1. Backdrop click on the modal overlay itself (ONLY if pointerdown also started on backdrop, not drag-selecting text from inside a field!)
+      if (target === dirtyModal && pointerDownTargetRef.current === dirtyModal) {
         e.preventDefault()
         e.stopPropagation()
         e.stopImmediatePropagation()
@@ -240,6 +245,7 @@ export function GlobalUnsavedGuard() {
 
     document.addEventListener('input', onInput, true)
     document.addEventListener('change', onChange, true)
+    document.addEventListener('pointerdown', onPointerDownCapture, true)
     document.addEventListener('click', onClickCapture, true)
     window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('popstate', onPopState)
@@ -248,6 +254,7 @@ export function GlobalUnsavedGuard() {
     return () => {
       document.removeEventListener('input', onInput, true)
       document.removeEventListener('change', onChange, true)
+      document.removeEventListener('pointerdown', onPointerDownCapture, true)
       document.removeEventListener('click', onClickCapture, true)
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('popstate', onPopState)
