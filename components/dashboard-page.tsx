@@ -178,7 +178,12 @@ export function DashboardPage() {
   const router = useRouter()
   const { t, lang } = useLanguage()
   const currentMonth = new Date().toISOString().slice(0, 7)
-  const [selectedMonth, setSelectedMonth] = useState(currentMonth)
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const d = new Date()
+    d.setDate(1)
+    d.setMonth(d.getMonth() - 1)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  })
   const [data, setData] = useState<DashboardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -828,7 +833,9 @@ export function DashboardPage() {
             <Sparkles className="size-3 text-indigo-600" /> {t('hubBadge')}
           </div>
           <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-900 bg-clip-text text-transparent">
-            {t('hubTitle')}
+            {lang === 'bn'
+              ? `${data?.summary?.totalRooms ?? data?.rooms?.length ?? 26} রুমের হিসাব`
+              : `${data?.summary?.totalRooms ?? data?.rooms?.length ?? 26} Rooms Workspace`}
           </h1>
           <p className="hidden sm:block mt-0.5 text-xs sm:text-sm text-slate-500">
             {t('hubSubtitle')}
@@ -1741,7 +1748,7 @@ export function DashboardPage() {
 
                         <div>
                           <label className="block text-xs font-bold text-slate-800 mb-1">
-                            {lang === 'bn' ? 'জাতীয় পরিচয়পত্র (NID)' : 'National ID (NID)'}
+                            {lang === 'bn' ? 'এনআইডি (NID)' : 'National ID (NID)'}
                           </label>
                           <input
                             type="text"

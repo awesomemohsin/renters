@@ -220,7 +220,12 @@ function formatStatusLabel(status: 'paid' | 'partially_paid' | 'unpaid'): string
 export function MonthlyRecordsPage() {
   const { lang } = useLanguage()
   const isBn = lang === 'bn'
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const d = new Date()
+    d.setDate(1)
+    d.setMonth(d.getMonth() - 1)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  })
   const [workspace, setWorkspace] = useState<WorkspaceResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -612,7 +617,7 @@ export function MonthlyRecordsPage() {
             <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
             <span className="truncate sm:whitespace-normal">
               {isBn
-                ? `${formatMonthLabel(selectedMonth)}-এর বিদ্যুৎ বিল এখনো চূড়ান্ত হয়নি।`
+                ? `${formatMonthLabel(selectedMonth)}-এর বিদ্যুৎ বিল এখনো ফাইনাল হয়নি।`
                 : `Electricity not finalized for ${formatMonthLabel(selectedMonth)}.`}
             </span>
           </div>
@@ -980,7 +985,7 @@ export function MonthlyRecordsPage() {
                 </h3>
                 <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500">
                   {isBn
-                    ? `সক্রিয় ভাড়াটিয়া: ${workspace.generationPreview.activeResidentsCount} · তৈরি আছে: ${workspace.generationPreview.existingBillsCount} · নতুন তৈরি হবে: ${workspace.generationPreview.toGenerateCount}`
+                    ? `চালু ভাড়াটিয়া: ${workspace.generationPreview.activeResidentsCount} · তৈরি আছে: ${workspace.generationPreview.existingBillsCount} · নতুন তৈরি হবে: ${workspace.generationPreview.toGenerateCount}`
                     : `Active: ${workspace.generationPreview.activeResidentsCount} · Generated: ${workspace.generationPreview.existingBillsCount} · Ready: ${workspace.generationPreview.toGenerateCount}`}
                 </p>
               </div>
@@ -995,12 +1000,12 @@ export function MonthlyRecordsPage() {
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                     <p className="font-bold">
                       {isBn
-                        ? `সতর্কতা: ${formatMonthLabel(selectedMonth)}-এর বিদ্যুৎ বিল এখনো চূড়ান্ত হয়নি।`
+                        ? `সতর্কতা: ${formatMonthLabel(selectedMonth)}-এর বিদ্যুৎ বিল এখনো ফাইনাল হয়নি।`
                         : `Warning: Electricity for ${formatMonthLabel(selectedMonth)} is not finalized.`}
                     </p>
                     <p className="mt-1 text-[11px] text-amber-800">
                       {isBn
-                        ? 'বিদ্যুৎ চূড়ান্ত করার পর বিল তৈরি করলে হিসাব একদম সঠিক হবে।'
+                        ? 'বিদ্যুৎ ফাইনাল করার পর বিল তৈরি করলে হিসাব একদম ঠিক থাকবে।'
                         : 'Finalizing electricity first ensures complete accuracy.'}
                     </p>
                     <label className="mt-2 flex items-center gap-2 font-semibold cursor-pointer">
@@ -1012,7 +1017,7 @@ export function MonthlyRecordsPage() {
                       />
                       <span>
                         {isBn
-                          ? 'বিদ্যুৎ চূড়ান্ত ছাড়াই বিল তৈরি করুন'
+                          ? 'বিদ্যুৎ ফাইনাল ছাড়াই বিল তৈরি করুন'
                           : 'Allow generating bills before electricity is finalized'}
                       </span>
                     </label>
@@ -1024,7 +1029,7 @@ export function MonthlyRecordsPage() {
                   {workspace.generationPreview.residents.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
                       {isBn
-                        ? 'কোনো সক্রিয় ভাড়াটিয়া পাওয়া যায়নি। প্রথমে রুমে ভাড়াটিয়া যুক্ত করুন।'
+                        ? 'কোনো ভাড়াটিয়া পাওয়া যায়নি। প্রথমে রুমে ভাড়াটিয়া যোগ করুন।'
                         : 'No active residents found. Assign active residents to rooms first.'}
                     </div>
                   ) : (
@@ -1139,7 +1144,7 @@ export function MonthlyRecordsPage() {
                         <tr>
                           <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                             {isBn
-                              ? 'কোনো সক্রিয় ভাড়াটিয়া পাওয়া যায়নি। প্রথমে রুমে ভাড়াটিয়া যুক্ত করুন।'
+                              ? 'কোনো ভাড়াটিয়া পাওয়া যায়নি। প্রথমে রুমে ভাড়াটিয়া যোগ করুন।'
                               : 'No active residents found. Assign active residents to rooms first.'}
                           </td>
                         </tr>
