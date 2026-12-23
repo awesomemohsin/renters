@@ -140,6 +140,35 @@ export async function POST(request: Request) {
     const base64Data = buffer.toString('base64')
     const mimeType = file.type || 'image/jpeg'
 
+    if (side === 'imei') {
+      const prompt = `You are an expert OCR reader for mobile phone IMEI numbers (from a phone screen showing *#06#, Settings > About Phone, or a phone box sticker).
+Extract all IMEI numbers visible in the image (usually 1 or 2 numbers, each 15 digits long; ignore serial numbers, MEID, EID, or barcodes that are not IMEI).
+Return ONLY valid JSON with this exact schema:
+{
+  "imeis": ["15-digit IMEI 1", "15-digit IMEI 2"]
+}`
+      const parsed = await callGeminiVision(apiKey, mimeType, base64Data, prompt)
+      const rawList = Array.isArray(parsed?.imeis) ? parsed.imeis : []
+      const seen = new Set<string>()
+      const imeis: string[] = []
+      for (const item of rawList) {
+        const digits = normalizeDigits(item)
+        if (digits.length >= 14 && digits.length <= 16 && !seen.has(digits)) {
+          seen.add(digits)
+          imeis.push(digits)
+          if (imeis.length >= 2) break
+        }
+      }
+      return NextResponse.json({
+        configured: true,
+        side: 'imei',
+        data: {
+          imeis,
+          imei: imeis.join(', '),
+        },
+      })
+    }
+
     if (side === 'back') {
       const prompt = `You are an expert OCR reader for Bangladesh National ID (NID) cards (both Smart NID and old laminated NID).
 Read the BACK side of this Bangladesh NID card image and extract the permanent address.
