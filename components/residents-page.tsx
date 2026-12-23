@@ -309,20 +309,19 @@ export function ResidentsPage() {
         return next
       })
 
-      if (side === 'front' && d.faceBox) {
-        let needsPhoto = false
-        setForm((current) => {
-          needsPhoto = !current.photoUrl
-          return current
-        })
-        if (needsPhoto) {
-          const cropped = await cropFaceFromImage(file, d.faceBox)
-          if (cropped) {
-            const previewUrl = URL.createObjectURL(cropped)
-            setPendingFiles((prev) => (prev.photoUrl ? prev : { ...prev, photoUrl: cropped }))
-            setForm((current) => (current.photoUrl ? current : { ...current, photoUrl: previewUrl }))
-            filledCount++
-          }
+      if (side === 'front' && d.faceBox && !form.photoUrl) {
+        const cropped = await cropFaceFromImage(file, d.faceBox)
+        if (cropped) {
+          const previewUrl = URL.createObjectURL(cropped)
+          setPendingFiles((prev) => (prev.photoUrl ? prev : { ...prev, photoUrl: cropped }))
+          setForm((current) => {
+            if (current.photoUrl) {
+              URL.revokeObjectURL(previewUrl)
+              return current
+            }
+            return { ...current, photoUrl: previewUrl }
+          })
+          filledCount++
         }
       }
 
