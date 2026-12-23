@@ -8,6 +8,7 @@ import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { Button } from '@/components/ui/button'
+import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
 type Room = {
@@ -39,6 +40,7 @@ type Resident = {
   _id: string
   fullName: string
   nickname?: string
+  en?: ResidentEnFields | null
   phone: string
   monthlyRent: number
   wifiCharge?: number
@@ -131,6 +133,7 @@ export function ResidentsPage() {
   const imeiInputRef = useRef<HTMLInputElement>(null)
   const [scanningSpouseNid, setScanningSpouseNid] = useState(false)
   const [showSpouseNidFields, setShowSpouseNidFields] = useState(false)
+  const [enFields, setEnFields] = useState<ResidentEnFields>({})
   const spouseNidInputRef = useRef<HTMLInputElement>(null)
   const autoCroppedPhotoRef = useRef(false)
   const autoCroppedSpousePhotoRef = useRef(false)
@@ -169,7 +172,7 @@ export function ResidentsPage() {
       if (status !== 'all' && r.status !== status) return false
       if (fl && r.roomId?.floor !== fl) return false
       if (q) {
-        const hay = `${r.fullName} ${r.nickname || ''} ${r.phone} ${r.roomId?.roomNumber ?? ''}`.toLowerCase()
+        const hay = `${r.fullName} ${r.nickname || ''} ${r.en?.fullName || ''} ${r.en?.nickname || ''} ${r.phone} ${r.roomId?.roomNumber ?? ''}`.toLowerCase()
         if (!hay.includes(q)) return false
       }
       return true
@@ -209,6 +212,7 @@ export function ResidentsPage() {
     setPendingFiles({ photoUrl: null, spousePhotoUrl: null, nidFrontUrl: null, nidBackUrl: null })
     setOcrStatus({ scanning: false, message: '' })
     setShowSpouseNidFields(false)
+    setEnFields({})
     autoCroppedPhotoRef.current = false
     autoCroppedSpousePhotoRef.current = false
     setError('')
@@ -287,11 +291,15 @@ export function ResidentsPage() {
 
       const d = json.data as {
         fullName?: string
+        fullNameEn?: string
         fatherName?: string
+        fatherNameEn?: string
         motherName?: string
+        motherNameEn?: string
         nidNumber?: string
         dateOfBirth?: string
         permanentAddress?: string
+        permanentAddressEn?: string
         faceBox?: [number, number, number, number] | null
       }
 
@@ -299,16 +307,20 @@ export function ResidentsPage() {
       setForm((current) => {
         const next = { ...current }
         if (side === 'front') {
-          if (d.fullName) {
-            next.fullName = d.fullName
+          const nameVal = isBn ? d.fullName || d.fullNameEn : d.fullNameEn || d.fullName
+          const fatherVal = isBn ? d.fatherName || d.fatherNameEn : d.fatherNameEn || d.fatherName
+          const motherVal = isBn ? d.motherName || d.motherNameEn : d.motherNameEn || d.motherName
+          const addrVal = isBn ? d.permanentAddress || d.permanentAddressEn : d.permanentAddressEn || d.permanentAddress
+          if (nameVal) {
+            next.fullName = nameVal
             filledCount++
           }
-          if (d.fatherName) {
-            next.fatherName = d.fatherName
+          if (fatherVal) {
+            next.fatherName = fatherVal
             filledCount++
           }
-          if (d.motherName) {
-            next.motherName = d.motherName
+          if (motherVal) {
+            next.motherName = motherVal
             filledCount++
           }
           if (d.nidNumber) {
@@ -319,16 +331,26 @@ export function ResidentsPage() {
             next.dateOfBirth = d.dateOfBirth
             filledCount++
           }
-          if (d.permanentAddress) {
-            next.permanentAddress = d.permanentAddress
+          if (addrVal) {
+            next.permanentAddress = addrVal
             filledCount++
           }
-        } else if (d.permanentAddress) {
-          next.permanentAddress = d.permanentAddress
-          filledCount++
+        } else {
+          const addrVal = isBn ? d.permanentAddress || d.permanentAddressEn : d.permanentAddressEn || d.permanentAddress
+          if (addrVal) {
+            next.permanentAddress = addrVal
+            filledCount++
+          }
         }
         return next
       })
+      setEnFields((prev) => ({
+        ...prev,
+        ...(d.fullNameEn ? { fullName: d.fullNameEn } : {}),
+        ...(d.fatherNameEn ? { fatherName: d.fatherNameEn } : {}),
+        ...(d.motherNameEn ? { motherName: d.motherNameEn } : {}),
+        ...(d.permanentAddressEn ? { permanentAddress: d.permanentAddressEn } : {}),
+      }))
 
       if (side === 'front' && d.faceBox && (!form.photoUrl || autoCroppedPhotoRef.current)) {
         const cropped = await cropFaceFromImage(file, d.faceBox)
@@ -480,17 +502,22 @@ export function ResidentsPage() {
 
       const d = json.data as {
         fullName?: string
+        fullNameEn?: string
         nidNumber?: string
         dateOfBirth?: string
         faceBox?: [number, number, number, number] | null
       }
 
+      const spouseDisplayName = isBn ? d.fullName || d.fullNameEn : d.fullNameEn || d.fullName
       setForm((current) => ({
         ...current,
-        spouseName: d.fullName || current.spouseName,
+        spouseName: spouseDisplayName || current.spouseName,
         partnerNid: d.nidNumber || current.partnerNid,
         spouseDateOfBirth: d.dateOfBirth || current.spouseDateOfBirth,
       }))
+      if (d.fullNameEn) {
+        setEnFields((prev) => ({ ...prev, spouseName: d.fullNameEn }))
+      }
 
       if (d.faceBox && (!form.spousePhotoUrl || autoCroppedSpousePhotoRef.current)) {
         const cropped = await cropFaceFromImage(uploadFile, d.faceBox)
@@ -548,8 +575,9 @@ export function ResidentsPage() {
             if (targetRoomNum !== null) {
               fd.append('roomNumber', String(targetRoomNum))
             }
-            if (form.fullName.trim()) {
-              fd.append('residentName', form.fullName.trim())
+            const blobFolderName = (enFields.fullName || form.fullName).trim()
+            if (blobFolderName) {
+              fd.append('residentName', blobFolderName)
             }
             fd.append('photoType', photoType)
             const upRes = await fetch('/api/upload', { method: 'POST', body: fd })
@@ -574,6 +602,7 @@ export function ResidentsPage() {
         monthlyRent: Number(form.monthlyRent),
         wifiCharge: form.wifiCharge ? Number(form.wifiCharge) : 0,
         securityDeposit: form.securityDeposit ? Number(form.securityDeposit) : null,
+        en: enFields,
       }
 
       const response = await fetch('/api/residents', {
@@ -593,6 +622,7 @@ export function ResidentsPage() {
         setPendingFiles({ photoUrl: null, spousePhotoUrl: null, nidFrontUrl: null, nidBackUrl: null })
         setOcrStatus({ scanning: false, message: '' })
         setShowSpouseNidFields(false)
+        setEnFields({})
         autoCroppedPhotoRef.current = false
         autoCroppedSpousePhotoRef.current = false
         load()
@@ -722,6 +752,8 @@ export function ResidentsPage() {
       <div className="mt-2.5 space-y-2 lg:hidden">
         {filteredResidents.map((resident) => {
           const bs = resident.billingSummary
+          const displayName = getResidentName(lang, resident)
+          const displayNick = getResidentNickname(lang, resident)
           return (
             <article
               key={resident._id}
@@ -733,8 +765,8 @@ export function ResidentsPage() {
                   <div className="flex items-center gap-1.5">
                     <span className="font-bold text-slate-950 text-xs truncate">
                       {resident.roomId
-                        ? resident.nickname
-                          ? `(${resident.nickname} - Room ${formatRoomNumber(resident.roomId.roomNumber)})`
+                        ? displayNick
+                          ? `(${displayNick} - Room ${formatRoomNumber(resident.roomId.roomNumber)})`
                           : `Room ${formatRoomNumber(resident.roomId.roomNumber)}`
                         : 'Vacated'}
                     </span>
@@ -749,7 +781,7 @@ export function ResidentsPage() {
                       href={`/residents/${resident._id}`}
                       className="font-medium text-slate-800 hover:underline truncate"
                     >
-                      {resident.fullName}
+                      {displayName}
                     </Link>
                     <span className="text-slate-300">·</span>
                     <span className="text-[10px] text-slate-400 font-mono shrink-0">{resident.phone}</span>
@@ -848,13 +880,15 @@ export function ResidentsPage() {
             <tbody className="divide-y divide-slate-100">
               {filteredResidents.map((resident) => {
                 const bs = resident.billingSummary
+                const displayName = getResidentName(lang, resident)
+                const displayNick = getResidentNickname(lang, resident)
                 return (
                   <tr key={resident._id} className="hover:bg-slate-50">
                     <td className="px-3.5 py-3 font-medium text-slate-800">
                       {resident.roomId
                         ? `${
-                            resident.nickname
-                              ? `(${resident.nickname} - Room ${formatRoomNumber(resident.roomId.roomNumber)})`
+                            displayNick
+                              ? `(${displayNick} - Room ${formatRoomNumber(resident.roomId.roomNumber)})`
                               : `Room ${formatRoomNumber(resident.roomId.roomNumber)}`
                           }${resident.status === 'inactive' ? ' (Vacated)' : ''}`
                         : 'Vacated'}
@@ -864,8 +898,8 @@ export function ResidentsPage() {
                     </td>
                     <td className="px-3.5 py-3">
                       <Link href={`/residents/${resident._id}`} className="font-medium text-slate-900 hover:underline">
-                        {resident.fullName}
-                        {resident.nickname ? <span className="text-slate-400 font-normal"> ({resident.nickname})</span> : null}
+                        {displayName}
+                        {displayNick ? <span className="text-slate-400 font-normal"> ({displayNick})</span> : null}
                       </Link>
                       <p className="mt-0.5 text-[11px] text-slate-400">
                         {resident.phone}

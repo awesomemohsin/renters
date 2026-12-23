@@ -15,6 +15,7 @@ import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { RentersShell } from '@/components/renters-shell'
 import { Button } from '@/components/ui/button'
+import { getResidentName, getResidentNickname, pickLocalized, type ResidentEnFields } from '@/lib/resident-i18n'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
 type PhotoDoc = {
@@ -27,6 +28,7 @@ type Resident = {
   _id: string
   fullName: string
   nickname?: string
+  en?: ResidentEnFields | null
   spouseName?: string
   partnerNid?: string
   spouseDateOfBirth?: string
@@ -323,29 +325,31 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
     )
   }
 
+  const displayName = getResidentName(lang, resident)
+  const displayNickname = getResidentNickname(lang, resident)
   const fields: [string, string | undefined][] = [
-    ['Nickname', resident.nickname],
+    [lang === 'bn' ? 'ডাকনাম' : 'Nickname', displayNickname],
     [
-      'Rent payment cycle',
+      lang === 'bn' ? 'ভাড়ার ধরন' : 'Rent payment cycle',
       resident.rentPaymentType === 'postpaid'
         ? 'After 1 Month Stay (মাস শেষে)'
         : 'Running Month (চলতি মাস)',
     ],
-    [lang === 'bn' ? 'স্বামী/স্ত্রীর নাম' : 'Spouse name', resident.spouseName],
+    [lang === 'bn' ? 'স্বামী/স্ত্রীর নাম' : 'Spouse name', pickLocalized(lang, resident.spouseName, resident.en?.spouseName)],
     ...(resident.partnerNid
       ? [[lang === 'bn' ? 'স্বামী/স্ত্রীর এনআইডি' : 'Spouse NID', resident.partnerNid] as [string, string]]
       : []),
     ...(resident.spouseDateOfBirth
       ? [[lang === 'bn' ? 'স্বামী/স্ত্রীর জন্ম তারিখ' : 'Spouse DOB', resident.spouseDateOfBirth] as [string, string]]
       : []),
-    ["Father's name", resident.fatherName],
-    ["Mother's name", resident.motherName],
+    [lang === 'bn' ? 'পিতার নাম' : "Father's name", pickLocalized(lang, resident.fatherName, resident.en?.fatherName)],
+    [lang === 'bn' ? 'মাতার নাম' : "Mother's name", pickLocalized(lang, resident.motherName, resident.en?.motherName)],
     [lang === 'bn' ? 'মোবাইল নাম্বার' : 'Phone', resident.phone],
     [lang === 'bn' ? 'স্বামী/স্ত্রীর মোবাইল' : 'Spouse phone', resident.alternativePhone],
     [lang === 'bn' ? 'ফোন IMEI' : 'Phone IMEI', resident.phoneImei],
     [lang === 'bn' ? 'এনআইডি (NID)' : 'NID number', resident.nidNumber],
     [lang === 'bn' ? 'জন্ম তারিখ' : 'Date of birth', resident.dateOfBirth],
-    [lang === 'bn' ? 'স্থায়ী ঠিকানা' : 'Permanent address', resident.permanentAddress],
+    [lang === 'bn' ? 'স্থায়ী ঠিকানা' : 'Permanent address', pickLocalized(lang, resident.permanentAddress, resident.en?.permanentAddress)],
   ]
 
   const updateResidentPhoto = async (
@@ -394,10 +398,10 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
             <div>
               <p className="text-[11px] sm:text-xs text-slate-500">Resident profile</p>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">{resident.fullName}</h1>
-                {resident.nickname && (
+                <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">{displayName}</h1>
+                {displayNickname && (
                   <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
-                    {resident.nickname}
+                    {displayNickname}
                   </span>
                 )}
               </div>
@@ -444,7 +448,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               label={lang === 'bn' ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
               photoType="renter-photo"
               roomNumber={resident.roomId?.roomNumber ?? null}
-              residentName={resident.fullName}
+              residentName={resident.en?.fullName || resident.fullName}
               value={resident.profilePhoto?.url ?? null}
               onChange={(url) => updateResidentPhoto('profilePhoto', url)}
             />
@@ -452,7 +456,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               label={lang === 'bn' ? 'স্ত্রী/স্বামীর ছবি' : 'Spouse Photo'}
               photoType="spouse-photo"
               roomNumber={resident.roomId?.roomNumber ?? null}
-              residentName={resident.fullName}
+              residentName={resident.en?.fullName || resident.fullName}
               value={resident.spousePhoto?.url ?? null}
               onChange={(url) => updateResidentPhoto('spousePhoto', url)}
             />
@@ -460,7 +464,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               label={lang === 'bn' ? 'NID (সামনে)' : 'NID Front'}
               photoType="nid-front"
               roomNumber={resident.roomId?.roomNumber ?? null}
-              residentName={resident.fullName}
+              residentName={resident.en?.fullName || resident.fullName}
               value={resident.nidFront?.url ?? null}
               onChange={(url) => updateResidentPhoto('nidFront', url)}
             />
@@ -468,7 +472,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               label={lang === 'bn' ? 'NID (পেছনে)' : 'NID Back'}
               photoType="nid-back"
               roomNumber={resident.roomId?.roomNumber ?? null}
-              residentName={resident.fullName}
+              residentName={resident.en?.fullName || resident.fullName}
               value={resident.nidBack?.url ?? null}
               onChange={(url) => updateResidentPhoto('nidBack', url)}
             />

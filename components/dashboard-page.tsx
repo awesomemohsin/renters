@@ -50,12 +50,14 @@ import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { QuickCollectModal, type QuickActionMode } from '@/components/quick-collect-modal'
+import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 
 type PastResident = {
   _id: string
   fullName: string
   nickname?: string
+  en?: ResidentEnFields | null
   phone: string
   nidNumber: string
   photoUrl: string
@@ -76,6 +78,7 @@ type RoomSummary = {
     _id: string
     fullName: string
     nickname?: string
+    en?: ResidentEnFields | null
     phone: string
     email: string
     nidNumber: string
@@ -813,6 +816,8 @@ export function DashboardPage() {
         const resMatch =
           room.resident?.fullName.toLowerCase().includes(q) ||
           room.resident?.nickname?.toLowerCase().includes(q) ||
+          room.resident?.en?.fullName?.toLowerCase().includes(q) ||
+          room.resident?.en?.nickname?.toLowerCase().includes(q) ||
           room.resident?.phone.includes(q)
         if (!roomMatch && !resMatch) return false
       }
@@ -1125,7 +1130,7 @@ export function DashboardPage() {
                 <div className="mt-2 sm:mt-3 pb-1.5 sm:pb-2.5 border-b border-slate-100">
                   {isOccupied && room.resident ? (
                     <div>
-                      <p className="text-xs font-semibold text-slate-800 leading-snug">{room.resident.fullName}</p>
+                      <p className="text-xs font-semibold text-slate-800 leading-snug">{getResidentName(lang, room.resident)}</p>
                       <div className="hidden sm:flex items-center justify-between text-[11px] text-slate-500 font-mono mt-0.5">
                         <span className="flex items-center gap-1">
                           <Phone className="size-3 text-indigo-400" />
@@ -1264,7 +1269,7 @@ export function DashboardPage() {
                         : `Room ${formatRoomNumber(activeRoom.roomNumber)}`}
                     </h3>
                     <p className="text-[11px] sm:text-xs text-slate-500 truncate max-w-[170px] sm:max-w-none">
-                      Floor {activeRoom.floor} · {activeRoom.resident ? activeRoom.resident.fullName : 'Vacant Room'}
+                      Floor {activeRoom.floor} · {activeRoom.resident ? getResidentName(lang, activeRoom.resident) : 'Vacant Room'}
                     </p>
                   </div>
                   <span
@@ -1363,9 +1368,9 @@ export function DashboardPage() {
                           <div className="flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <h4 className="text-base font-bold text-slate-900">
-                                {activeRoom.resident.fullName}
+                                {getResidentName(lang, activeRoom.resident)}
                               </h4>
-                              {activeRoom.resident.nickname && (
+                              {getResidentNickname(lang, activeRoom.resident) && (
                                 <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
                                   {activeRoom.resident.nickname}
                                 </span>
@@ -1993,7 +1998,7 @@ export function DashboardPage() {
                                 </div>
                               )}
                               <div>
-                                <p className="font-bold text-slate-800">{pr.fullName}</p>
+                                <p className="font-bold text-slate-800">{getResidentName(lang, pr)}</p>
                                 <p className="text-[11px] text-slate-400 font-mono">{pr.phone}</p>
                               </div>
                             </div>
