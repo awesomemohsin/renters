@@ -24,6 +24,15 @@ const normalizeDate = (value: unknown): string => {
   if (typeof value !== 'string') return ''
   const trimmed = value.trim().replace(/[০-৯]/g, (ch) => BANGLA_DIGITS[ch] ?? ch)
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
+  const dmy = trimmed.match(/^(\d{1,2})[\s/\-.](\d{1,2})[\s/\-.](\d{4})$/)
+  if (dmy) {
+    const day = Number(dmy[1])
+    const month = Number(dmy[2])
+    const year = Number(dmy[3])
+    if (year >= 1900 && year <= 2030 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    }
+  }
   const parsed = new Date(trimmed)
   if (!Number.isNaN(parsed.getTime())) {
     const year = parsed.getFullYear()
@@ -187,33 +196,40 @@ Return ONLY valid JSON with this exact schema:
       })
     }
 
-    const prompt = `You are an expert OCR reader for Bangladesh National ID (NID) cards (both Smart NID and old laminated NID).
-Read the FRONT side of this Bangladesh NID card image carefully and return ONLY valid JSON with this exact schema:
+    const prompt = `You are an expert OCR reader for Bangladesh identity documents:
+1) Bangladesh National ID (NID) Front (Smart NID or old laminated NID)
+2) Bangladesh Birth Registration Certificate (জন্ম নিবন্ধন সনদ — old English UPBD Form 3A, old Bangla জন্মনি ফরম-৩, old English BDR Form-3, or new bilingual BDRIS certificate with QR/barcode).
+
+Read this document image carefully and return ONLY valid JSON with this exact schema:
 {
-  "fullName": "The person's full name in BANGLA (from the 'নাম:' line). Only use English Name if Bangla name is completely unreadable. Empty string if not found.",
-  "fatherName": "Father's name in BANGLA (from 'পিতা:' line). Empty string if not found.",
-  "motherName": "Mother's name in BANGLA (from 'মাতা:' line). Empty string if not found.",
-  "nidNumber": "The NID / ID number in English digits only (no spaces, 10, 13, or 17 digits). Empty string if not found.",
-  "dateOfBirth": "Date of birth formatted strictly as YYYY-MM-DD (e.g. 1995-08-14). Empty string if not found.",
-  "faceBox": [ymin, xmin, ymax, xmax]
+  "docType": "nid" or "birth_certificate",
+  "fullName": "The person's full name. Prefer BANGLA ('নাম:') if printed in Bangla; otherwise use the English Name. Empty string if not found.",
+  "fatherName": "Father's name. Prefer BANGLA ('পিতা:' / 'পিতার নাম:') if printed in Bangla; otherwise use English Father's Name. Empty string if not found.",
+  "motherName": "Mother's name. Prefer BANGLA ('মাতা:' / 'মাতার নাম:') if printed in Bangla; otherwise use English Mother's Name. Empty string if not found.",
+  "nidNumber": "For NID: the 10, 13, or 17-digit NID/ID number. For Birth Certificate: the 17-digit Birth Registration Number / BR Number / জন্ম নিবন্ধন নম্বর (convert Bangla digits to English, digits only, no spaces). Empty string if not found.",
+  "dateOfBirth": "Date of birth formatted strictly as YYYY-MM-DD (e.g. 1998-12-20). Note: Bangladesh dates are DD-MM-YYYY or DD/MM/YYYY or boxed DD MM YYYY — always convert to YYYY-MM-DD. Empty string if not found.",
+  "permanentAddress": "If Permanent Address / স্থায়ী ঠিকানা is printed on this image (such as on a Birth Certificate), return it (prefer Bangla if bilingual, otherwise English). Empty string if not printed on this image.",
+  "faceBox": [ymin, xmin, ymax, xmax] or null
 }
 Rules for faceBox:
-- Locate the rectangular portrait photo of the cardholder printed on the NID card (include head and shoulders inside the portrait rectangle).
-- Coordinates must be integers in the 0 to 1000 normalized range: [ymin, xmin, ymax, xmax].
-- Return null for faceBox if no portrait photo is visible.`
+- ONLY for an NID card with a printed portrait photo of the person: return [ymin, xmin, ymax, xmax] integers in 0..1000 range.
+- For a Birth Certificate (which has no person photo — ignore government seals, logos, or QR codes): ALWAYS return null.`
 
     const parsed = await callGeminiVision(apiKey, mimeType, base64Data, prompt)
+    const docType = parsed?.docType === 'birth_certificate' ? 'birth_certificate' : 'nid'
 
     return NextResponse.json({
       configured: true,
       side: 'front',
+      docType,
       data: {
         fullName: normalizeText(parsed?.fullName),
         fatherName: normalizeText(parsed?.fatherName),
         motherName: normalizeText(parsed?.motherName),
         nidNumber: normalizeDigits(parsed?.nidNumber),
         dateOfBirth: normalizeDate(parsed?.dateOfBirth),
-        faceBox: normalizeFaceBox(parsed?.faceBox),
+        permanentAddress: normalizeText(parsed?.permanentAddress).replace(/^ঠিকানা\s*[:：\-]?\s*/i, ''),
+        faceBox: docType === 'birth_certificate' ? null : normalizeFaceBox(parsed?.faceBox),
       },
     })
   } catch (error) {
