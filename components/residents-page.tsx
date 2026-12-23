@@ -315,6 +315,10 @@ export function ResidentsPage() {
             next.dateOfBirth = d.dateOfBirth
             filledCount++
           }
+          if (!next.permanentAddress.trim() && d.permanentAddress) {
+            next.permanentAddress = d.permanentAddress
+            filledCount++
+          }
         } else if (!next.permanentAddress.trim() && d.permanentAddress) {
           next.permanentAddress = d.permanentAddress
           filledCount++
@@ -965,7 +969,7 @@ export function ResidentsPage() {
                   onChange={(url) => update('spousePhotoUrl', url ?? '')}
                 />
                 <PhotoUploadField
-                  label={isBn ? 'NID (সামনে)' : 'NID Front'}
+                  label={isBn ? 'NID (সামনে) / জন্ম নিবন্ধন' : 'NID Front / Birth Cert'}
                   photoType="nid-front"
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.nidFrontUrl || null}
@@ -1060,7 +1064,11 @@ export function ResidentsPage() {
                           disabled={scanningSpouseNid}
                           onClick={() => spouseNidInputRef.current?.click()}
                           aria-label={isBn ? 'স্বামী/স্ত্রীর NID স্ক্যান করুন' : 'Scan Spouse NID'}
-                          title={isBn ? 'স্বামী/স্ত্রীর NID (সামনে) স্ক্যান করুন' : 'Scan spouse NID front'}
+                          title={
+                            isBn
+                              ? 'স্বামী/স্ত্রীর NID (সামনে) বা জন্ম নিবন্ধন স্ক্যান করুন'
+                              : 'Scan spouse NID front or birth certificate'
+                          }
                           className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 disabled:opacity-50"
                         >
                           {scanningSpouseNid ? (
@@ -1083,7 +1091,7 @@ export function ResidentsPage() {
                   {key === 'alternativePhone' && showSpouseNidFields && (
                     <>
                       <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                        {isBn ? 'স্বামী/স্ত্রীর এনআইডি' : 'Spouse NID'}
+                        {isBn ? 'স্বামী/স্ত্রীর এনআইডি / জন্ম নিবন্ধন' : 'Spouse NID / Birth Reg'}
                         <input
                           type="text"
                           value={form.partnerNid}
