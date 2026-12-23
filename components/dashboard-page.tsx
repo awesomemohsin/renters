@@ -601,13 +601,19 @@ export function DashboardPage() {
     try {
       setSavingWifi(true)
       setWifiMessage(null)
-      const res = await fetch('/api/wifi', {
+      const res = await fetch('/api/wifi/subscribers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          residentId: activeRoom.resident._id,
+          action: 'add',
+          roomNumber: activeRoom.roomNumber,
+          personName: activeRoom.resident.nickname || activeRoom.resident.fullName,
+          phone: activeRoom.resident.phone || '',
           monthlyCharge: charge,
-          wifiName: `Room ${formatRoomNumber(activeRoom.roomNumber)} WiFi`,
+          startMonth: selectedMonth,
+          deviceCount: 1,
+          devices: [{ label: 'Phone 1', macRef: '' }],
+          status: 'active',
         }),
       })
       const result = await res.json()

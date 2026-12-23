@@ -114,9 +114,7 @@ export function ResidentsPage() {
   const load = async () => {
     setLoading(true)
     try {
-      const response = await fetch(
-        `/api/residents?search=${encodeURIComponent(search)}&floor=${floor}&status=${status === 'all' ? '' : status}`,
-      )
+      const response = await fetch('/api/residents')
       const data = await response.json()
       if (response.ok) {
         setResidents(data.residents)
@@ -133,7 +131,21 @@ export function ResidentsPage() {
 
   useEffect(() => {
     load()
-  }, [search, floor, status])
+  }, [])
+
+  const filteredResidents = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const fl = Number(floor || 0)
+    return residents.filter((r) => {
+      if (status !== 'all' && r.status !== status) return false
+      if (fl && r.roomId?.floor !== fl) return false
+      if (q) {
+        const hay = `${r.fullName} ${r.nickname || ''} ${r.phone} ${r.roomId?.roomNumber ?? ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [residents, search, floor, status])
 
   const available = useMemo(() => rooms.filter((room) => room.status === 'vacant'), [rooms])
   const selectedRoom = rooms.find((room) => room._id === form.roomId)
@@ -305,7 +317,7 @@ export function ResidentsPage() {
 
       {/* Mobile & Tablet Compact Card View (No Side-Scrolling!) */}
       <div className="mt-2.5 space-y-2 lg:hidden">
-        {residents.map((resident) => {
+        {filteredResidents.map((resident) => {
           const bs = resident.billingSummary
           return (
             <article
@@ -431,7 +443,7 @@ export function ResidentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {residents.map((resident) => {
+              {filteredResidents.map((resident) => {
                 const bs = resident.billingSummary
                 return (
                   <tr key={resident._id} className="hover:bg-slate-50">

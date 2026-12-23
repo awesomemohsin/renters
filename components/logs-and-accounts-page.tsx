@@ -214,8 +214,11 @@ export function LogsAndAccountsPage() {
   }, [])
 
   useEffect(() => {
-    loadLogs()
-  }, [loadLogs])
+    const timer = setTimeout(() => {
+      void loadLogs()
+    }, search.trim() ? 350 : 0)
+    return () => clearTimeout(timer)
+  }, [loadLogs, search])
 
   useEffect(() => {
     loadAccounts()
