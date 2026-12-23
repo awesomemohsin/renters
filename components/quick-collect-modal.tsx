@@ -245,7 +245,7 @@ export function QuickCollectModal({
       setFeedback({
         text:
           lang === 'bn'
-            ? `সর্বোচ্চ ৳${maxApply.toLocaleString()} পর্যন্ত অ্যাডভান্স সমন্বয় করা যাবে।`
+            ? `সর্বোচ্চ ৳${maxApply.toLocaleString()} পর্যন্ত অ্যাডভান্স অ্যাডজাস্ট করা যাবে।`
             : `Enter an amount up to ৳${maxApply.toLocaleString()}.`,
         isError: true,
       })
@@ -308,7 +308,7 @@ export function QuickCollectModal({
       setFeedback({
         text:
           lang === 'bn'
-            ? `অ্যাডভান্স থেকে ৳${chosen.toLocaleString()} সফলভাবে সমন্বয় হয়েছে!`
+            ? `অ্যাডভান্স থেকে ৳${chosen.toLocaleString()} অ্যাডজাস্ট হয়েছে!`
             : `Adjusted ৳${chosen.toLocaleString()} from advance balance!`,
         isError: false,
       })
@@ -1082,7 +1082,7 @@ export function QuickCollectModal({
                             : `Advance Available: ৳${(selectedRoom.resident?.advanceBalance ?? 0).toLocaleString()}`}
                         </p>
                         <p className="text-[10px] text-emerald-700">
-                          {lang === 'bn' ? 'যেকোনো পরিমাণ এই মাসে সমন্বয় করুন' : 'Adjust any amount to this month'}
+                          {lang === 'bn' ? 'যেকোনো টাকা এই মাসে অ্যাডজাস্ট করুন' : 'Adjust any amount to this month'}
                         </p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -1104,7 +1104,7 @@ export function QuickCollectModal({
                           {applyingAdvance
                             ? '...'
                             : lang === 'bn'
-                              ? 'সমন্বয়'
+                              ? 'অ্যাডজাস্ট'
                               : 'Apply'}
                         </button>
                       </div>

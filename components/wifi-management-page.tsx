@@ -584,7 +584,7 @@ export function WiFiManagementPage() {
               {lang === 'bn' ? 'নতুন ইউজার' : 'Add User'}
             </span>
             <span className="block text-[10.5px] sm:text-xs font-medium text-emerald-700/80">
-              {summary.totalActiveUsers} {lang === 'bn' ? 'জন সক্রিয়' : 'active'}
+              {summary.totalActiveUsers} {lang === 'bn' ? 'জন চালু' : 'active'}
             </span>
           </span>
         </button>

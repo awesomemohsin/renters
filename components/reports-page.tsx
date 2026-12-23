@@ -1093,7 +1093,7 @@ export function ReportsPage() {
           <div className="px-3 py-2.5 sm:p-4 border-b bg-muted/40 flex items-center justify-between gap-2">
             <h2 className="font-bold text-xs sm:text-base text-foreground flex items-center gap-1.5">
               <BarChart3 className="size-3.5 sm:size-4 text-primary shrink-0" />
-              {isBn ? 'মেইন মিটার ও বিল বণ্টন' : 'Main Meters & Distribution'}
+              {isBn ? 'মেইন মিটার ও বিল হিসাব' : 'Main Meters & Distribution'}
             </h2>
             <span className="text-[10.5px] sm:text-xs text-muted-foreground shrink-0">
               {data?.mainMeterBillDistribution?.length ?? 0} {isBn ? 'মিটার' : 'meters'}

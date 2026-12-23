@@ -87,8 +87,8 @@ const formFields: [keyof typeof empty, string, string][] = [
   ['fatherName', 'পিতার নাম', "Father's name"],
   ['motherName', 'মাতার নাম', "Mother's name"],
   ['spouseName', 'স্বামী/স্ত্রীর নাম', 'Spouse name'],
-  ['alternativePhone', 'বিকল্প মোবাইল', 'Alternative phone'],
-  ['nidNumber', 'জাতীয় পরিচয়পত্র (NID)', 'NID number'],
+  ['alternativePhone', 'আরেকটি মোবাইল', 'Alternative phone'],
+  ['nidNumber', 'এনআইডি (NID)', 'NID number'],
   ['dateOfBirth', 'জন্ম তারিখ', 'Date of birth'],
   ['permanentAddress', 'স্থায়ী ঠিকানা', 'Permanent address'],
   ['moveInDate', 'ওঠার তারিখ *', 'Move-in date *'],
@@ -212,7 +212,7 @@ export function ResidentsPage() {
 
   const summaryItems: [string, number, string][] = [
     [isBn ? 'মোট ভাড়াটিয়া' : 'Total residents', summary.total, isBn ? 'সকল রেকর্ড' : 'All resident records'],
-    [isBn ? 'সক্রিয় ভাড়াটিয়া' : 'Active residents', summary.active, isBn ? 'বর্তমানে বসবাসরত' : 'Currently living here'],
+    [isBn ? 'চালু ভাড়াটিয়া' : 'Active residents', summary.active, isBn ? 'বর্তমানে বসবাসরত' : 'Currently living here'],
     [isBn ? 'খালি রুম' : 'Vacant rooms', summary.vacant, isBn ? 'ভাড়ার জন্য খালি' : 'Available for assignment'],
   ]
 
@@ -591,7 +591,7 @@ export function ResidentsPage() {
                   onChange={(e) => selectRoom(e.target.value)}
                   className="h-8.5 sm:h-9 rounded-xl border border-slate-200 bg-white px-2 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                 >
-                  <option value="">{isBn ? 'রুম নির্বাচন করুন' : 'Select room'}</option>
+                  <option value="">{isBn ? 'রুম বাছুন' : 'Select room'}</option>
                   {available.map((room) => (
                     <option key={room._id} value={room._id}>
                       {isBn ? `রুম ${formatRoomNumber(room.roomNumber)} · ${room.floor} তলা` : `R${formatRoomNumber(room.roomNumber)} · F${room.floor}`}

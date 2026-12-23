@@ -64,7 +64,7 @@ export const translations = {
     quickAdvanceDesc: 'অগ্রিম টাকা রাখুন',
 
     // Quick Collect Modal
-    qcSelectRoom: '১. রুম / ভাড়াটিয়া নির্বাচন করুন',
+    qcSelectRoom: '১. রুম / ভাড়াটিয়া বাছুন',
     qcSearchRoom: 'রুম বা নাম খুঁজুন...',
     qcNoOccupiedRooms: 'কোনো ভাড়া রুম পাওয়া যায়নি।',
     qcAmountLabel: '২. টাকার পরিমাণ (৳)',
@@ -89,7 +89,7 @@ export const translations = {
     qcMethodBank: 'ব্যাংক',
     qcPrevReading: 'আগের রিডিং',
     qcCurrReading: 'বর্তমান রিডিং (ইউনিট)',
-    qcUsedUnits: 'ব্যবহৃত ইউনিট',
+    qcUsedUnits: 'খরচ ইউনিট',
     qcSaveReading: 'রিডিং সেভ করুন',
     qcReadingSaved: 'মিটার রিডিং সফলভাবে সেভ হয়েছে!',
 

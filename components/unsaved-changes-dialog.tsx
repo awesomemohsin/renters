@@ -45,7 +45,7 @@ export function UnsavedChangesDialog({
           </div>
           <div>
             <h3 id="unsaved-changes-title" className="text-base font-extrabold text-slate-950">
-              {isBn ? 'অসংরক্ষিত তথ্য' : 'Unsaved Changes'}
+              {isBn ? 'সেভ করা হয়নি' : 'Unsaved Changes'}
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
               {amountLabel
