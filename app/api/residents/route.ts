@@ -1,5 +1,23 @@
+import { copy, del } from '@vercel/blob'
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+
+const isVercelBlobUrl = (url?: string | null): url is string =>
+  typeof url === 'string' &&
+  /^https:\/\/[^/]+\.(?:public|private)\.blob\.vercel-storage\.com\//i.test(url)
+
+const unwrapBlobUrl = (url?: string | null): string => {
+  if (!url) return ''
+  if (url.startsWith('/api/upload?')) {
+    try {
+      const parsed = new URL(url, 'http://localhost')
+      return parsed.searchParams.get('blob')?.trim() || ''
+    } catch {
+      return ''
+    }
+  }
+  return url
+}
 import { recordActivity } from '@/lib/activity-log'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import { computeBillCategoryState, fromPaisa, toPaisa } from '@/lib/monthly-billing'
@@ -292,6 +310,53 @@ export async function POST(request: Request) {
       throw error
     } finally {
       await session.endSession()
+    }
+
+    // If any photo was uploaded before room selection (stored in renters/general/), relocate it cleanly to renters/<roomNumber>/<type>-room<roomNumber>-<timestamp>.<ext>
+    const blobToken =
+      process.env.BLOB_READ_WRITE_TOKEN?.trim() || process.env.RENTERS_READ_WRITE_TOKEN?.trim() || ''
+    if (blobToken && createdResidentId) {
+      const createdDoc = await Resident.findById(createdResidentId).populate('roomId')
+      const rmNum = (createdDoc?.roomId as { roomNumber?: number } | null)?.roomNumber
+      if (createdDoc && rmNum) {
+        const roomFolder = String(rmNum).padStart(2, '0')
+        const fieldMap: Array<['profilePhoto' | 'spousePhoto' | 'nidFront' | 'nidBack', string]> = [
+          ['profilePhoto', 'renter-photo'],
+          ['spousePhoto', 'spouse-photo'],
+          ['nidFront', 'nid-front'],
+          ['nidBack', 'nid-back'],
+        ]
+        let movedAny = false
+        for (const [field, prefix] of fieldMap) {
+          const rawUrl = unwrapBlobUrl(createdDoc[field]?.url)
+          if (!isVercelBlobUrl(rawUrl) || !rawUrl.includes('/renters/general/')) continue
+          try {
+            const extMatch = new URL(rawUrl).pathname.match(/\.([a-zA-Z0-9]+)$/)
+            const ext = (extMatch?.[1] || 'jpg').toLowerCase()
+            const targetPath = `renters/${roomFolder}/${prefix}-room${roomFolder}-${Date.now()}.${ext}`
+            const isPrivate = rawUrl.includes('.private.blob.')
+            const copied = await copy(rawUrl, targetPath, {
+              access: isPrivate ? 'private' : 'public',
+              token: blobToken,
+            })
+            const nextDisplayUrl = copied.url.includes('.private.blob.')
+              ? `/api/upload?blob=${encodeURIComponent(copied.url)}`
+              : copied.url
+            createdDoc[field] = {
+              url: nextDisplayUrl,
+              name: `${prefix}-room${roomFolder}.${ext}`,
+              unavailable: false,
+            }
+            movedAny = true
+            await del(rawUrl, { token: blobToken }).catch(() => {})
+          } catch (moveErr) {
+            console.error(`Failed to relocate ${field} from general to room ${roomFolder}:`, moveErr)
+          }
+        }
+        if (movedAny) {
+          await createdDoc.save()
+        }
+      }
     }
 
     const populatedResident = await Resident.findById(createdResidentId).populate('roomId').lean()

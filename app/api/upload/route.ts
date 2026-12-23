@@ -76,8 +76,17 @@ export async function POST(request: Request) {
         ? String(roomNum).padStart(2, '0')
         : 'general'
 
-    const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_')
-    const pathname = `renters/${roomFolder}/${Date.now()}-${cleanFileName}`
+    const rawPhotoType = String(formData.get('photoType') || '').trim().toLowerCase()
+    const allowedTypes = new Set(['renter-photo', 'spouse-photo', 'nid-front', 'nid-back'])
+    const photoPrefix = allowedTypes.has(rawPhotoType) ? rawPhotoType : 'photo'
+    const extMatch = file.name.match(/\.([a-zA-Z0-9]+)$/)
+    const ext = (extMatch?.[1] || (file.type.includes('png') ? 'png' : file.type.includes('webp') ? 'webp' : 'jpg')).toLowerCase()
+    const timestamp = Date.now()
+    const fileName =
+      roomFolder === 'general'
+        ? `${photoPrefix}-${timestamp}.${ext}`
+        : `${photoPrefix}-room${roomFolder}-${timestamp}.${ext}`
+    const pathname = `renters/${roomFolder}/${fileName}`
 
     const blobToken = getBlobToken()
     if (blobToken) {
@@ -85,7 +94,7 @@ export async function POST(request: Request) {
       try {
         blob = await put(pathname, file, {
           access: 'private',
-          addRandomSuffix: true,
+          addRandomSuffix: false,
           token: blobToken,
         })
       } catch (err) {
@@ -93,7 +102,7 @@ export async function POST(request: Request) {
         if (/public/i.test(msg)) {
           blob = await put(pathname, file, {
             access: 'public',
-            addRandomSuffix: true,
+            addRandomSuffix: false,
             token: blobToken,
           })
         } else {
