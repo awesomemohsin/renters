@@ -3,7 +3,21 @@ import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
 
 const isVercelBlobUrl = (url?: string | null): url is string =>
-  typeof url === 'string' && /^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\//i.test(url)
+  typeof url === 'string' &&
+  /^https:\/\/[^/]+\.(?:public|private)\.blob\.vercel-storage\.com\//i.test(url)
+
+const unwrapBlobUrl = (url?: string | null): string => {
+  if (!url) return ''
+  if (url.startsWith('/api/upload?')) {
+    try {
+      const parsed = new URL(url, 'http://localhost')
+      return parsed.searchParams.get('blob')?.trim() || ''
+    } catch {
+      return ''
+    }
+  }
+  return url
+}
 import { recordActivity } from '@/lib/activity-log'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import { computeBillCategoryState } from '@/lib/monthly-billing'
@@ -162,8 +176,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
           const trackReplacedBlob = (oldUrl?: string | null, nextDoc?: { url?: string | null } | null) => {
             const nextUrl = nextDoc?.url ?? null
-            if (isVercelBlobUrl(oldUrl) && oldUrl !== nextUrl) {
-              blobUrlsToDelete.push(oldUrl)
+            const rawOldUrl = unwrapBlobUrl(oldUrl)
+            const rawNextUrl = unwrapBlobUrl(nextUrl)
+            if (isVercelBlobUrl(rawOldUrl) && rawOldUrl !== rawNextUrl) {
+              blobUrlsToDelete.push(rawOldUrl)
             }
           }
 
@@ -251,26 +267,30 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         let movedAny = false
 
         for (const field of photoFields) {
-          const currentUrl = vacatedDoc[field]?.url
-          if (!isVercelBlobUrl(currentUrl)) continue
-          if (currentUrl.includes(`/old/`)) continue
+          const rawUrl = unwrapBlobUrl(vacatedDoc[field]?.url)
+          if (!isVercelBlobUrl(rawUrl)) continue
+          if (rawUrl.includes(`/old/`)) continue
 
           try {
-            const urlObj = new URL(currentUrl)
+            const urlObj = new URL(rawUrl)
             const segments = urlObj.pathname.split('/').filter(Boolean)
             const fileName = segments[segments.length - 1] || `${Date.now()}-${field}.jpg`
             const archivePath = `renters/${roomFolder}/old/${fileName}`
-            const copied = await copy(currentUrl, archivePath, {
-              access: 'public',
+            const isPrivate = rawUrl.includes('.private.blob.')
+            const copied = await copy(rawUrl, archivePath, {
+              access: isPrivate ? 'private' : 'public',
               token: blobToken,
             })
+            const archivedDisplayUrl = copied.url.includes('.private.blob.')
+              ? `/api/upload?blob=${encodeURIComponent(copied.url)}`
+              : copied.url
             vacatedDoc[field] = {
-              url: copied.url,
+              url: archivedDisplayUrl,
               name: vacatedDoc[field]?.name ?? fileName,
               unavailable: false,
             }
             movedAny = true
-            await del(currentUrl, { token: blobToken }).catch(() => {})
+            await del(rawUrl, { token: blobToken }).catch(() => {})
           } catch (moveErr) {
             console.error(`Failed to archive ${field} blob on vacate:`, moveErr)
           }
