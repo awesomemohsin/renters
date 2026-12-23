@@ -139,6 +139,10 @@ export function QuickCollectModal({
   const [advanceApplyAmt, setAdvanceApplyAmt] = useState('')
   const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null)
 
+  // Bulk Rent Collection mode (Fill All + Edit 2/3 + Save All at once)
+  const [bulkMode, setBulkMode] = useState(false)
+  const [bulkAmounts, setBulkAmounts] = useState<Record<string, string>>({})
+
   const readingInputRef = useRef<HTMLInputElement>(null)
   const amountInputRef = useRef<HTMLInputElement>(null)
 
@@ -161,8 +165,27 @@ export function QuickCollectModal({
     })
   }, [eligibleRooms, search, floorFilter, onlyDue, mode, t])
 
+  const bulkFilledEntries = useMemo(() => {
+    if (!bulkMode) return []
+    return eligibleRooms
+      .map((r) => ({
+        room: r,
+        amount: Number(bulkAmounts[r._id] ?? 0),
+        raw: (bulkAmounts[r._id] ?? '').trim(),
+      }))
+      .filter((x) => x.raw !== '' && Number.isFinite(x.amount) && x.amount > 0)
+  }, [bulkMode, eligibleRooms, bulkAmounts])
+
+  const bulkTotalAmount = useMemo(
+    () => bulkFilledEntries.reduce((s, x) => s + x.amount, 0),
+    [bulkFilledEntries],
+  )
+
   const hasUnsavedAmount =
-    mode !== 'reading' && amount.trim() !== '' && Number(amount) > 0 && !saving
+    !saving &&
+    (bulkMode
+      ? bulkFilledEntries.length > 0
+      : mode !== 'reading' && amount.trim() !== '' && Number(amount) > 0)
 
   // Warn browser tab reload/back when unsaved collection amount is entered
   useEffect(() => {
@@ -356,8 +379,74 @@ export function QuickCollectModal({
     : 0
   const usedUnits = currReading !== '' ? Math.max(0, Number(currReading) - prevReading) : null
 
+  const handleFillAllBulkRent = () => {
+    const next: Record<string, string> = {}
+    for (const r of eligibleRooms) {
+      const due = getCategoryDue(r, 'rent')
+      if (due > 0) {
+        next[r._id] = String(due)
+      }
+    }
+    setBulkAmounts(next)
+    setFeedback(null)
+  }
+
+  const handleBulkRentSave = async (e?: React.FormEvent) => {
+    e?.preventDefault()
+    if (bulkFilledEntries.length === 0) {
+      setFeedback({
+        text: lang === 'bn' ? 'কমপক্ষে ১টি রুমের ভাড়া লিখুন।' : 'Enter rent for at least one room.',
+        isError: true,
+      })
+      return
+    }
+    try {
+      setSaving(true)
+      setFeedback(null)
+      const res = await fetch('/api/monthly-bills/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'batch_collect_rent',
+          billingMonth: selectedMonth,
+          paymentDate: date,
+          paymentMethod,
+          entries: bulkFilledEntries.map((x) => ({
+            residentId: x.room.resident!._id,
+            roomId: x.room._id,
+            billId: x.room.bill?._id ?? '',
+            amount: x.amount,
+          })),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setFeedback({ text: json.error || 'Failed to save bulk rent.', isError: true })
+        return
+      }
+      setBulkAmounts({})
+      setFeedback({
+        text:
+          lang === 'bn'
+            ? `${json.savedCount}টি রুমের মোট ৳${Number(json.totalCollected ?? 0).toLocaleString()} ভাড়া একসাথে সেভ হয়েছে!`
+            : `Saved rent for ${json.savedCount} room(s) — total ৳${Number(json.totalCollected ?? 0).toLocaleString()}!`,
+        isError: false,
+      })
+      await onCompleted()
+      setTimeout(() => onClose(), 700)
+    } catch {
+      setFeedback({ text: 'Network error while saving bulk rent.', isError: true })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (bulkMode && mode === 'rent') {
+      await handleBulkRentSave()
+      return
+    }
     if (!selectedRoom) return
 
     setFeedback(null)
@@ -548,7 +637,7 @@ export function QuickCollectModal({
         className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200/80 max-h-[96vh] flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5 sm:py-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className={`flex size-10 items-center justify-center rounded-2xl border shrink-0 ${meta.accent}`}>
               <HeaderIcon className="size-5" />
@@ -570,7 +659,182 @@ export function QuickCollectModal({
           </button>
         </div>
 
-        {/* Body */}
+        {/* Single vs Bulk All-Rooms Toggle for Rent Collection */}
+        {mode === 'rent' && (
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-3.5 py-2 sm:px-5">
+            <div className="grid grid-cols-2 w-full rounded-xl border border-indigo-200 bg-white p-0.5">
+              <button
+                type="button"
+                onClick={() => setBulkMode(false)}
+                className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                  !bulkMode
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-indigo-700'
+                }`}
+              >
+                {lang === 'bn' ? 'একটি রুম' : 'Single Room'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setBulkMode(true)}
+                className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                  bulkMode
+                    ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-emerald-700'
+                }`}
+              >
+                {lang === 'bn' ? 'সব রুম একসাথে (লিস্ট)' : 'All Rooms (Bulk List)'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* BULK RENT LIST VIEW */}
+        {mode === 'rent' && bulkMode ? (
+          <form onSubmit={handleBulkRentSave} className="flex-1 flex flex-col overflow-hidden">
+            <div className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 space-y-2.5">
+              {/* 1-Tap Fill All + Clear + Method/Date */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleFillAllBulkRent}
+                  className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 px-3 py-2 text-xs font-bold text-white shadow-xs transition active:scale-[0.98]"
+                >
+                  {lang === 'bn' ? '⚡ সব পূর্ণ ভাড়া বসান' : '⚡ Fill All Full Rent'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkAmounts({})}
+                  className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition"
+                >
+                  {lang === 'bn' ? 'সব খালি করুন (0)' : 'Clear All (0)'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  aria-label="Payment method"
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'bkash' | 'nagad' | 'bank_transfer')}
+                  className="h-8 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="cash">{lang === 'bn' ? 'নগদ (Cash)' : 'Cash'}</option>
+                  <option value="bkash">bKash</option>
+                  <option value="nagad">Nagad</option>
+                  <option value="bank_transfer">{lang === 'bn' ? 'ব্যাংক' : 'Bank'}</option>
+                </select>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="h-8 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              {/* Compact 2-Column All-Rooms Rent Grid */}
+              <div className="grid grid-cols-2 gap-1.5">
+                {eligibleRooms.map((r) => {
+                  const due = getCategoryDue(r, 'rent')
+                  const val = bulkAmounts[r._id] ?? ''
+                  const numVal = val === '' ? 0 : Number(val)
+                  const willRemain = Math.max(0, due - (Number.isFinite(numVal) ? numVal : 0))
+                  const isPaidAlready = due <= 0
+
+                  return (
+                    <div
+                      key={r._id}
+                      className={`rounded-xl border p-2 space-y-1 ${
+                        isPaidAlready
+                          ? 'border-emerald-200 bg-emerald-50/40 opacity-75'
+                          : numVal > 0
+                            ? 'border-indigo-300 bg-indigo-50/30'
+                            : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-extrabold text-slate-950 truncate">
+                          R{formatRoomNumber(r.roomNumber)} · {r.resident?.nickname || r.resident?.fullName?.split(' ')[0]}
+                        </span>
+                        <span className={`text-[10px] font-bold shrink-0 ${isPaidAlready ? 'text-emerald-700' : 'text-slate-500'}`}>
+                          {isPaidAlready ? (lang === 'bn' ? 'পরিশোধ' : 'Paid') : `৳${due.toLocaleString()}`}
+                        </span>
+                      </div>
+
+                      {!isPaidAlready && (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min="0"
+                            step="1"
+                            placeholder="0"
+                            value={val}
+                            onChange={(e) =>
+                              setBulkAmounts((prev) => ({ ...prev, [r._id]: e.target.value }))
+                            }
+                            className="h-7 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-extrabold font-mono text-slate-950 focus:border-indigo-500 focus:outline-none"
+                          />
+                          {val !== '' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBulkAmounts((prev) => {
+                                  const next = { ...prev }
+                                  delete next[r._id]
+                                  return next
+                                })
+                              }
+                              title="Set 0"
+                              className="h-7 px-1.5 rounded-lg border border-slate-200 bg-slate-50 text-[10px] font-bold text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                            >
+                              0
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {!isPaidAlready && numVal > 0 && willRemain > 0 && (
+                        <p className="text-[9.5px] font-bold text-amber-700">
+                          {lang === 'bn' ? `বাকি থাকবে: ৳${willRemain.toLocaleString()}` : `Due left: ৳${willRemain.toLocaleString()}`}
+                        </p>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+
+              {feedback && (
+                <p
+                  className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                    feedback.isError
+                      ? 'border border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                  }`}
+                >
+                  {feedback.text}
+                </p>
+              )}
+            </div>
+
+            {/* Pinned Bulk Save Footer */}
+            <div className="border-t border-slate-100 bg-white px-3.5 py-3 sm:px-5">
+              <button
+                type="submit"
+                disabled={saving || bulkFilledEntries.length === 0}
+                className="w-full rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 py-3 text-xs sm:text-sm font-bold text-white shadow-lg shadow-emerald-500/25 transition active:scale-[0.99] disabled:opacity-50"
+              >
+                {saving
+                  ? lang === 'bn'
+                    ? 'সেভ হচ্ছে...'
+                    : 'Saving...'
+                  : lang === 'bn'
+                    ? `সব সেভ করুন (${bulkFilledEntries.length}টি রুম • ৳${bulkTotalAmount.toLocaleString()})`
+                    : `Save All (${bulkFilledEntries.length} rooms • ৳${bulkTotalAmount.toLocaleString()})`}
+              </button>
+            </div>
+          </form>
+        ) : (
+        /* Body */
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
           {/* Step 1: Fast Room Picker (Dropdown + Floor Pills + Compact Number Chips) */}
           <div className="space-y-2">
@@ -1042,11 +1306,12 @@ export function QuickCollectModal({
             </button>
           </div>
         </form>
+        )}
       </div>
 
       <UnsavedChangesDialog
         open={Boolean(pendingAction)}
-        amountLabel={amount}
+        amountLabel={bulkMode ? String(bulkTotalAmount) : amount}
         saving={saving}
         onSave={async () => {
           const fakeEvent = { preventDefault: () => {} } as React.FormEvent
@@ -1057,6 +1322,7 @@ export function QuickCollectModal({
           const action = pendingAction
           setPendingAction(null)
           setAmount('')
+          setBulkAmounts({})
           action?.()
         }}
         onCancel={() => setPendingAction(null)}

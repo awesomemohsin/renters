@@ -10,6 +10,7 @@ import {
   toPaisa,
 } from '@/lib/monthly-billing'
 import { MonthlyBill } from '@/models/monthly-bill'
+import { MonthlyElectricityAllocation } from '@/models/monthly-electricity-allocation'
 import { Payment } from '@/models/payment'
 import { Resident } from '@/models/resident'
 import { Room } from '@/models/room'
@@ -65,6 +66,179 @@ export async function POST(request: Request) {
 
     await connectToDatabase()
     await ensureBillingCollectionsExist()
+
+    // =========================================================================
+    // BULK RENT COLLECTION (Fill-All / Save-All for multiple rooms in 1 request)
+    // =========================================================================
+    if (action === 'batch_collect_rent') {
+      const billingMonth = cleanString(body.billingMonth) || new Date().toISOString().slice(0, 7)
+      const paymentDate = cleanString(body.paymentDate) || new Date().toISOString().slice(0, 10)
+      const paymentMethod = cleanString(body.paymentMethod) || 'Cash'
+      const rawEntries = Array.isArray(body.entries) ? body.entries : []
+
+      const validEntries = rawEntries
+        .map((e: { residentId?: unknown; roomId?: unknown; billId?: unknown; amount?: unknown }) => ({
+          residentId: cleanString(e?.residentId),
+          roomId: cleanString(e?.roomId),
+          billId: cleanString(e?.billId),
+          amount: Number(e?.amount ?? 0),
+        }))
+        .filter(
+          (e: { residentId: string; amount: number }) =>
+            mongoose.isValidObjectId(e.residentId) && Number.isFinite(e.amount) && e.amount > 0,
+        )
+
+      if (validEntries.length === 0) {
+        return NextResponse.json(
+          { error: 'Enter at least one room with rent amount greater than 0.' },
+          { status: 400 },
+        )
+      }
+
+      const residentIds = validEntries.map((e: { residentId: string }) => new mongoose.Types.ObjectId(e.residentId))
+      const [residents, existingBills, allocations] = await Promise.all([
+        Resident.find({ _id: { $in: residentIds } }).populate('roomId').lean(),
+        MonthlyBill.find({ billingMonth, residentId: { $in: residentIds } }),
+        MonthlyElectricityAllocation.find({ billingMonth }).lean(),
+      ])
+
+      const residentMap = new Map(residents.map((r) => [String(r._id), r]))
+      const billByResidentId = new Map(existingBills.map((b) => [String(b.residentId), b]))
+      const allocByRoomId = new Map(allocations.map((a) => [String(a.roomId), a]))
+
+      let savedCount = 0
+      let totalCollected = 0
+
+      for (const entry of validEntries) {
+        const resDoc = residentMap.get(entry.residentId) as
+          | {
+              _id: mongoose.Types.ObjectId
+              fullName: string
+              phone?: string
+              monthlyRent: number
+              rentPaymentType?: 'running' | 'postpaid'
+              roomId?: { _id: mongoose.Types.ObjectId; roomNumber: number; floor: number } | null
+            }
+          | undefined
+        if (!resDoc || !resDoc.roomId) continue
+
+        let bill = billByResidentId.get(entry.residentId)
+        if (!bill) {
+          const roomObj = resDoc.roomId
+          const alloc = allocByRoomId.get(String(roomObj._id))
+          const monthlyRent = Number(resDoc.monthlyRent ?? 0)
+          const totalElectricity = alloc ? Number(alloc.finalElectricityAmount ?? 0) : 0
+          const currentMonthTotal = fromPaisa(toPaisa(monthlyRent) + toPaisa(totalElectricity))
+          bill = await MonthlyBill.create({
+            billingMonth,
+            residentId: resDoc._id,
+            roomId: roomObj._id,
+            residentName: resDoc.fullName,
+            residentPhone: resDoc.phone || '',
+            roomNumber: roomObj.roomNumber,
+            floor: roomObj.floor,
+            monthlyRent,
+            rentPaymentType: resDoc.rentPaymentType === 'postpaid' ? 'postpaid' : 'running',
+            rentForMonth: billingMonth,
+            electricityAllocationId: alloc?._id ?? null,
+            electricityUnits: alloc ? Number(alloc.consumption ?? 0) : 0,
+            electricityMainMeterShare: alloc ? Number(alloc.mainMeterShare ?? 0) : 0,
+            electricityAdditionalCharge: alloc ? Number(alloc.additionalCharge ?? 0) : 0,
+            totalElectricity,
+            wifiCharge: 0,
+            currentMonthTotal,
+            currentMonthPaid: 0,
+            currentMonthUnpaid: currentMonthTotal,
+            totalPayable: currentMonthTotal,
+            totalPaid: 0,
+            remainingDue: currentMonthTotal,
+            status: currentMonthTotal > 0 ? 'unpaid' : 'paid',
+          })
+          billByResidentId.set(entry.residentId, bill)
+        }
+
+        const catState = computeBillCategoryState(bill)
+        const payPaisa = toPaisa(entry.amount)
+        const unpaidRentPaisa = toPaisa(catState.unpaidRent)
+        const appliedRentPaisa = Math.min(payPaisa, unpaidRentPaisa)
+        const overflowPaisa = Math.max(0, payPaisa - appliedRentPaisa)
+
+        bill.rentPaid = fromPaisa(toPaisa(bill.rentPaid) + appliedRentPaisa)
+        const newState = computeBillCategoryState(bill)
+        bill.currentMonthTotal = newState.currentMonthTotal
+        bill.currentMonthPaid = newState.currentMonthPaid
+        bill.currentMonthUnpaid = newState.currentMonthUnpaid
+        bill.totalPayable = fromPaisa(toPaisa(bill.previousOutstanding) + toPaisa(newState.currentMonthTotal))
+        bill.totalPaid = fromPaisa(toPaisa(bill.previousOutstandingPaid) + toPaisa(newState.currentMonthPaid))
+        bill.remainingDue = fromPaisa(Math.max(0, toPaisa(bill.totalPayable) - toPaisa(bill.totalPaid)))
+        bill.status =
+          bill.remainingDue <= 0 ? 'paid' : bill.totalPaid > 0 ? 'partially_paid' : 'unpaid'
+        await bill.save()
+
+        const allocationDetails: Array<{
+          targetBillId: mongoose.Types.ObjectId | null
+          targetBillingMonth: string
+          category: 'rent' | 'electricity' | 'wifi' | 'other' | 'advance'
+          amount: number
+        }> = []
+        if (appliedRentPaisa > 0) {
+          allocationDetails.push({
+            targetBillId: bill._id,
+            targetBillingMonth: billingMonth,
+            category: 'rent',
+            amount: fromPaisa(appliedRentPaisa),
+          })
+        }
+        if (overflowPaisa > 0) {
+          await Resident.updateOne(
+            { _id: resDoc._id },
+            { $inc: { advanceBalance: fromPaisa(overflowPaisa) } },
+          )
+          allocationDetails.push({
+            targetBillId: null,
+            targetBillingMonth: billingMonth,
+            category: 'advance',
+            amount: fromPaisa(overflowPaisa),
+          })
+        }
+
+        await Payment.create({
+          billId: bill._id,
+          residentId: resDoc._id,
+          roomId: bill.roomId,
+          residentName: bill.residentName,
+          roomNumber: bill.roomNumber,
+          billingMonth,
+          amountReceived: entry.amount,
+          paymentDate,
+          paymentMethod,
+          notes: 'Bulk rent collection',
+          rentAllocation: fromPaisa(appliedRentPaisa),
+          electricityAllocation: 0,
+          wifiAllocation: 0,
+          otherAllocation: 0,
+          previousDueAllocation: 0,
+          advanceAllocation: fromPaisa(overflowPaisa),
+          allocationDetails,
+          status: 'completed',
+        })
+
+        await recalculateResidentBillChain(resDoc._id)
+        savedCount += 1
+        totalCollected = fromPaisa(toPaisa(totalCollected) + payPaisa)
+      }
+
+      await recordActivity(request, {
+        action: 'bulk_rent_collected',
+        category: 'payment',
+        summary: `Bulk collected rent for ${savedCount} room(s) (${billingMonth}) — total ৳${totalCollected} via ${paymentMethod}`,
+        amount: totalCollected,
+        billingMonth,
+      })
+
+      return NextResponse.json({ ok: true, savedCount, totalCollected }, { status: 201 })
+    }
+
     const session = await mongoose.startSession()
     let createdOrUpdatedPaymentId: mongoose.Types.ObjectId | null = null
 
