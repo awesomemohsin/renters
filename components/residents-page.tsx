@@ -132,6 +132,8 @@ export function ResidentsPage() {
   const [scanningSpouseNid, setScanningSpouseNid] = useState(false)
   const [showSpouseNidFields, setShowSpouseNidFields] = useState(false)
   const spouseNidInputRef = useRef<HTMLInputElement>(null)
+  const autoCroppedPhotoRef = useRef(false)
+  const autoCroppedSpousePhotoRef = useRef(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -207,6 +209,8 @@ export function ResidentsPage() {
     setPendingFiles({ photoUrl: null, spousePhotoUrl: null, nidFrontUrl: null, nidBackUrl: null })
     setOcrStatus({ scanning: false, message: '' })
     setShowSpouseNidFields(false)
+    autoCroppedPhotoRef.current = false
+    autoCroppedSpousePhotoRef.current = false
     setError('')
   }
 
@@ -295,46 +299,46 @@ export function ResidentsPage() {
       setForm((current) => {
         const next = { ...current }
         if (side === 'front') {
-          if (!next.fullName.trim() && d.fullName) {
+          if (d.fullName) {
             next.fullName = d.fullName
             filledCount++
           }
-          if (!next.fatherName.trim() && d.fatherName) {
+          if (d.fatherName) {
             next.fatherName = d.fatherName
             filledCount++
           }
-          if (!next.motherName.trim() && d.motherName) {
+          if (d.motherName) {
             next.motherName = d.motherName
             filledCount++
           }
-          if (!next.nidNumber.trim() && d.nidNumber) {
+          if (d.nidNumber) {
             next.nidNumber = d.nidNumber
             filledCount++
           }
-          if (!next.dateOfBirth.trim() && d.dateOfBirth) {
+          if (d.dateOfBirth) {
             next.dateOfBirth = d.dateOfBirth
             filledCount++
           }
-          if (!next.permanentAddress.trim() && d.permanentAddress) {
+          if (d.permanentAddress) {
             next.permanentAddress = d.permanentAddress
             filledCount++
           }
-        } else if (!next.permanentAddress.trim() && d.permanentAddress) {
+        } else if (d.permanentAddress) {
           next.permanentAddress = d.permanentAddress
           filledCount++
         }
         return next
       })
 
-      if (side === 'front' && d.faceBox && !form.photoUrl) {
+      if (side === 'front' && d.faceBox && (!form.photoUrl || autoCroppedPhotoRef.current)) {
         const cropped = await cropFaceFromImage(file, d.faceBox)
         if (cropped) {
           const previewUrl = URL.createObjectURL(cropped)
-          setPendingFiles((prev) => (prev.photoUrl ? prev : { ...prev, photoUrl: cropped }))
+          autoCroppedPhotoRef.current = true
+          setPendingFiles((prev) => ({ ...prev, photoUrl: cropped }))
           setForm((current) => {
-            if (current.photoUrl) {
-              URL.revokeObjectURL(previewUrl)
-              return current
+            if (current.photoUrl && current.photoUrl.startsWith('blob:')) {
+              URL.revokeObjectURL(current.photoUrl)
             }
             return { ...current, photoUrl: previewUrl }
           })
@@ -488,15 +492,15 @@ export function ResidentsPage() {
         spouseDateOfBirth: d.dateOfBirth || current.spouseDateOfBirth,
       }))
 
-      if (d.faceBox && !form.spousePhotoUrl) {
+      if (d.faceBox && (!form.spousePhotoUrl || autoCroppedSpousePhotoRef.current)) {
         const cropped = await cropFaceFromImage(uploadFile, d.faceBox)
         if (cropped) {
           const previewUrl = URL.createObjectURL(cropped)
-          setPendingFiles((prev) => (prev.spousePhotoUrl ? prev : { ...prev, spousePhotoUrl: cropped }))
+          autoCroppedSpousePhotoRef.current = true
+          setPendingFiles((prev) => ({ ...prev, spousePhotoUrl: cropped }))
           setForm((current) => {
-            if (current.spousePhotoUrl) {
-              URL.revokeObjectURL(previewUrl)
-              return current
+            if (current.spousePhotoUrl && current.spousePhotoUrl.startsWith('blob:')) {
+              URL.revokeObjectURL(current.spousePhotoUrl)
             }
             return { ...current, spousePhotoUrl: previewUrl }
           })
@@ -589,6 +593,8 @@ export function ResidentsPage() {
         setPendingFiles({ photoUrl: null, spousePhotoUrl: null, nidFrontUrl: null, nidBackUrl: null })
         setOcrStatus({ scanning: false, message: '' })
         setShowSpouseNidFields(false)
+        autoCroppedPhotoRef.current = false
+        autoCroppedSpousePhotoRef.current = false
         load()
       }
     } catch (err) {
@@ -956,7 +962,10 @@ export function ResidentsPage() {
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.photoUrl || null}
                   deferUpload
-                  onPendingFileChange={(file) => setPendingFiles((prev) => ({ ...prev, photoUrl: file }))}
+                  onPendingFileChange={(file) => {
+                    autoCroppedPhotoRef.current = false
+                    setPendingFiles((prev) => ({ ...prev, photoUrl: file }))
+                  }}
                   onChange={(url) => update('photoUrl', url ?? '')}
                 />
                 <PhotoUploadField
@@ -965,7 +974,10 @@ export function ResidentsPage() {
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.spousePhotoUrl || null}
                   deferUpload
-                  onPendingFileChange={(file) => setPendingFiles((prev) => ({ ...prev, spousePhotoUrl: file }))}
+                  onPendingFileChange={(file) => {
+                    autoCroppedSpousePhotoRef.current = false
+                    setPendingFiles((prev) => ({ ...prev, spousePhotoUrl: file }))
+                  }}
                   onChange={(url) => update('spousePhotoUrl', url ?? '')}
                 />
                 <PhotoUploadField
