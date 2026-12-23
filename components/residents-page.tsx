@@ -104,6 +104,17 @@ export function ResidentsPage() {
   const [floor, setFloor] = useState('0')
   const [status, setStatus] = useState('all')
   const [form, setForm] = useState<typeof empty>(empty)
+  const [pendingFiles, setPendingFiles] = useState<{
+    photoUrl: File | null
+    spousePhotoUrl: File | null
+    nidFrontUrl: File | null
+    nidBackUrl: File | null
+  }>({
+    photoUrl: null,
+    spousePhotoUrl: null,
+    nidFrontUrl: null,
+    nidBackUrl: null,
+  })
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -165,14 +176,19 @@ export function ResidentsPage() {
   const closeAddModal = () => {
     const unsavedUrls = [form.photoUrl, form.spousePhotoUrl, form.nidFrontUrl, form.nidBackUrl].filter(Boolean)
     for (const url of unsavedUrls) {
-      fetch('/api/upload', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
-      }).catch(() => {})
+      if (url.startsWith('blob:')) {
+        URL.revokeObjectURL(url)
+      } else {
+        fetch('/api/upload', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+        }).catch(() => {})
+      }
     }
     setOpen(false)
     setForm(empty)
+    setPendingFiles({ photoUrl: null, spousePhotoUrl: null, nidFrontUrl: null, nidBackUrl: null })
     setError('')
   }
 
@@ -180,25 +196,72 @@ export function ResidentsPage() {
     event.preventDefault()
     setSaving(true)
     setError('')
-    const response = await fetch('/api/residents', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    try {
+      const targetRoomNum = selectedRoom?.roomNumber ?? null
+      const uploadedUrls: Partial<Record<'photoUrl' | 'spousePhotoUrl' | 'nidFrontUrl' | 'nidBackUrl', string>> = {}
+      const pendingEntries: Array<['photoUrl' | 'spousePhotoUrl' | 'nidFrontUrl' | 'nidBackUrl', 'renter-photo' | 'spouse-photo' | 'nid-front' | 'nid-back', File | null]> = [
+        ['photoUrl', 'renter-photo', pendingFiles.photoUrl],
+        ['spousePhotoUrl', 'spouse-photo', pendingFiles.spousePhotoUrl],
+        ['nidFrontUrl', 'nid-front', pendingFiles.nidFrontUrl],
+        ['nidBackUrl', 'nid-back', pendingFiles.nidBackUrl],
+      ]
+
+      const toUpload = pendingEntries.filter(([, , file]) => file !== null)
+      if (toUpload.length > 0) {
+        const results = await Promise.all(
+          toUpload.map(async ([fieldKey, photoType, file]) => {
+            const fd = new FormData()
+            fd.append('file', file!)
+            if (targetRoomNum !== null) {
+              fd.append('roomNumber', String(targetRoomNum))
+            }
+            fd.append('photoType', photoType)
+            const upRes = await fetch('/api/upload', { method: 'POST', body: fd })
+            const upData = await upRes.json()
+            if (!upRes.ok || !upData.url) {
+              throw new Error(upData.error || (isBn ? 'ছবি আপলোড করা যায়নি।' : 'Failed to upload image.'))
+            }
+            return [fieldKey, upData.url as string] as const
+          }),
+        )
+        for (const [fieldKey, url] of results) {
+          uploadedUrls[fieldKey] = url
+        }
+      }
+
+      const payload = {
         ...form,
+        photoUrl: uploadedUrls.photoUrl ?? (form.photoUrl.startsWith('blob:') ? '' : form.photoUrl),
+        spousePhotoUrl: uploadedUrls.spousePhotoUrl ?? (form.spousePhotoUrl.startsWith('blob:') ? '' : form.spousePhotoUrl),
+        nidFrontUrl: uploadedUrls.nidFrontUrl ?? (form.nidFrontUrl.startsWith('blob:') ? '' : form.nidFrontUrl),
+        nidBackUrl: uploadedUrls.nidBackUrl ?? (form.nidBackUrl.startsWith('blob:') ? '' : form.nidBackUrl),
         monthlyRent: Number(form.monthlyRent),
         wifiCharge: form.wifiCharge ? Number(form.wifiCharge) : 0,
         securityDeposit: form.securityDeposit ? Number(form.securityDeposit) : null,
-      }),
-    })
-    const data = await response.json()
-    if (!response.ok) {
-      setError(data.error)
-    } else {
-      setOpen(false)
-      setForm(empty)
-      load()
+      }
+
+      const response = await fetch('/api/residents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setError(data.error)
+      } else {
+        for (const url of [form.photoUrl, form.spousePhotoUrl, form.nidFrontUrl, form.nidBackUrl]) {
+          if (url && url.startsWith('blob:')) URL.revokeObjectURL(url)
+        }
+        setOpen(false)
+        setForm(empty)
+        setPendingFiles({ photoUrl: null, spousePhotoUrl: null, nidFrontUrl: null, nidBackUrl: null })
+        load()
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : isBn ? 'সেভ করতে সমস্যা হয়েছে।' : 'Unable to save resident.')
+    } finally {
+      setSaving(false)
     }
-    setSaving(false)
   }
 
   const openQuickCollect = (resident: Resident) => {
@@ -558,7 +621,8 @@ export function ResidentsPage() {
                   photoType="renter-photo"
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.photoUrl || null}
-                  deleteBlobImmediatelyOnRemove
+                  deferUpload
+                  onPendingFileChange={(file) => setPendingFiles((prev) => ({ ...prev, photoUrl: file }))}
                   onChange={(url) => update('photoUrl', url ?? '')}
                 />
                 <PhotoUploadField
@@ -566,7 +630,8 @@ export function ResidentsPage() {
                   photoType="spouse-photo"
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.spousePhotoUrl || null}
-                  deleteBlobImmediatelyOnRemove
+                  deferUpload
+                  onPendingFileChange={(file) => setPendingFiles((prev) => ({ ...prev, spousePhotoUrl: file }))}
                   onChange={(url) => update('spousePhotoUrl', url ?? '')}
                 />
                 <PhotoUploadField
@@ -574,7 +639,8 @@ export function ResidentsPage() {
                   photoType="nid-front"
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.nidFrontUrl || null}
-                  deleteBlobImmediatelyOnRemove
+                  deferUpload
+                  onPendingFileChange={(file) => setPendingFiles((prev) => ({ ...prev, nidFrontUrl: file }))}
                   onChange={(url) => update('nidFrontUrl', url ?? '')}
                 />
                 <PhotoUploadField
@@ -582,7 +648,8 @@ export function ResidentsPage() {
                   photoType="nid-back"
                   roomNumber={selectedRoom?.roomNumber ?? null}
                   value={form.nidBackUrl || null}
-                  deleteBlobImmediatelyOnRemove
+                  deferUpload
+                  onPendingFileChange={(file) => setPendingFiles((prev) => ({ ...prev, nidBackUrl: file }))}
                   onChange={(url) => update('nidBackUrl', url ?? '')}
                 />
               </div>
