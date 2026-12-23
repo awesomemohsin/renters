@@ -214,7 +214,11 @@ export function DashboardPage() {
   const [renterRent, setRenterRent] = useState('')
   const [renterRentType, setRenterRentType] = useState<'running' | 'postpaid'>('running')
   const [updatingRentType, setUpdatingRentType] = useState(false)
-  const [renterMoveInDate, setRenterMoveInDate] = useState(new Date().toISOString().slice(0, 10))
+  const getFirstOfCurrentMonth = () => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+  }
+  const [renterMoveInDate, setRenterMoveInDate] = useState(getFirstOfCurrentMonth)
   const [savingRenter, setSavingRenter] = useState(false)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [uploadingDoc, setUploadingDoc] = useState<'front' | 'back' | null>(null)
@@ -305,7 +309,7 @@ export function DashboardPage() {
     setNidBackUrl('')
     setRenterRent(room.monthlyRent ? String(room.monthlyRent) : '')
     setRenterRentType('running')
-    setRenterMoveInDate(new Date().toISOString().slice(0, 10))
+    setRenterMoveInDate(getFirstOfCurrentMonth())
 
     // Pre-populate electricity reading
     const prev = room.reading ? room.reading.previousReading : room.baselinePreviousReading
@@ -1694,6 +1698,7 @@ export function DashboardPage() {
                           label={lang === 'bn' ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
                           photoType="renter-photo"
                           roomNumber={activeRoom.roomNumber}
+                          residentName={renterName}
                           value={renterPhotoUrl || null}
                           deleteBlobImmediatelyOnRemove
                           onChange={(url) => setRenterPhotoUrl(url ?? '')}
@@ -1702,6 +1707,7 @@ export function DashboardPage() {
                           label={lang === 'bn' ? 'স্ত্রী/স্বামীর ছবি' : 'Spouse Photo'}
                           photoType="spouse-photo"
                           roomNumber={activeRoom.roomNumber}
+                          residentName={renterName}
                           value={spousePhotoUrl || null}
                           deleteBlobImmediatelyOnRemove
                           onChange={(url) => setSpousePhotoUrl(url ?? '')}

@@ -28,6 +28,8 @@ type Resident = {
   fullName: string
   nickname?: string
   spouseName?: string
+  partnerNid?: string
+  spouseDateOfBirth?: string
   fatherName?: string
   motherName?: string
   phone: string
@@ -106,6 +108,8 @@ type EditForm = {
   fullName: string
   nickname: string
   spouseName: string
+  partnerNid: string
+  spouseDateOfBirth: string
   fatherName: string
   motherName: string
   phone: string
@@ -128,12 +132,14 @@ const editFields: [keyof EditForm, string, string][] = [
   ['phoneImei', 'ফোন IMEI', 'Phone IMEI'],
   ['fatherName', 'পিতার নাম', "Father's name"],
   ['motherName', 'মাতার নাম', "Mother's name"],
-  ['spouseName', 'স্বামী/স্ত্রীর নাম', 'Spouse name'],
-  ['alternativePhone', 'আরেকটি মোবাইল', 'Alternative phone'],
   ['nidNumber', 'এনআইডি (NID)', 'NID number'],
   ['dateOfBirth', 'জন্ম তারিখ', 'Date of birth'],
   ['permanentAddress', 'স্থায়ী ঠিকানা', 'Permanent address'],
   ['moveInDate', 'ওঠার তারিখ *', 'Move-in date *'],
+  ['spouseName', 'স্বামী/স্ত্রীর নাম', 'Spouse name'],
+  ['alternativePhone', 'স্বামী/স্ত্রীর মোবাইল', 'Spouse phone'],
+  ['partnerNid', 'স্বামী/স্ত্রীর এনআইডি', 'Spouse NID'],
+  ['spouseDateOfBirth', 'স্বামী/স্ত্রীর জন্ম তারিখ', 'Spouse DOB'],
 ]
 
 function toEditForm(resident: Resident): EditForm {
@@ -141,6 +147,8 @@ function toEditForm(resident: Resident): EditForm {
     fullName: resident.fullName ?? '',
     nickname: resident.nickname ?? '',
     spouseName: resident.spouseName ?? '',
+    partnerNid: resident.partnerNid ?? '',
+    spouseDateOfBirth: resident.spouseDateOfBirth ?? '',
     fatherName: resident.fatherName ?? '',
     motherName: resident.motherName ?? '',
     phone: resident.phone ?? '',
@@ -323,11 +331,17 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
         ? 'After 1 Month Stay (মাস শেষে)'
         : 'Running Month (চলতি মাস)',
     ],
-    ['Spouse name', resident.spouseName],
+    [lang === 'bn' ? 'স্বামী/স্ত্রীর নাম' : 'Spouse name', resident.spouseName],
+    ...(resident.partnerNid
+      ? [[lang === 'bn' ? 'স্বামী/স্ত্রীর এনআইডি' : 'Spouse NID', resident.partnerNid] as [string, string]]
+      : []),
+    ...(resident.spouseDateOfBirth
+      ? [[lang === 'bn' ? 'স্বামী/স্ত্রীর জন্ম তারিখ' : 'Spouse DOB', resident.spouseDateOfBirth] as [string, string]]
+      : []),
     ["Father's name", resident.fatherName],
     ["Mother's name", resident.motherName],
     [lang === 'bn' ? 'মোবাইল নাম্বার' : 'Phone', resident.phone],
-    [lang === 'bn' ? 'আরেকটি মোবাইল' : 'Alternative phone', resident.alternativePhone],
+    [lang === 'bn' ? 'স্বামী/স্ত্রীর মোবাইল' : 'Spouse phone', resident.alternativePhone],
     [lang === 'bn' ? 'ফোন IMEI' : 'Phone IMEI', resident.phoneImei],
     [lang === 'bn' ? 'এনআইডি (NID)' : 'NID number', resident.nidNumber],
     [lang === 'bn' ? 'জন্ম তারিখ' : 'Date of birth', resident.dateOfBirth],
@@ -430,6 +444,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               label={lang === 'bn' ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
               photoType="renter-photo"
               roomNumber={resident.roomId?.roomNumber ?? null}
+              residentName={resident.fullName}
               value={resident.profilePhoto?.url ?? null}
               onChange={(url) => updateResidentPhoto('profilePhoto', url)}
             />
@@ -437,6 +452,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               label={lang === 'bn' ? 'স্ত্রী/স্বামীর ছবি' : 'Spouse Photo'}
               photoType="spouse-photo"
               roomNumber={resident.roomId?.roomNumber ?? null}
+              residentName={resident.fullName}
               value={resident.spousePhoto?.url ?? null}
               onChange={(url) => updateResidentPhoto('spousePhoto', url)}
             />
@@ -444,6 +460,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               label={lang === 'bn' ? 'NID (সামনে)' : 'NID Front'}
               photoType="nid-front"
               roomNumber={resident.roomId?.roomNumber ?? null}
+              residentName={resident.fullName}
               value={resident.nidFront?.url ?? null}
               onChange={(url) => updateResidentPhoto('nidFront', url)}
             />
@@ -451,6 +468,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               label={lang === 'bn' ? 'NID (পেছনে)' : 'NID Back'}
               photoType="nid-back"
               roomNumber={resident.roomId?.roomNumber ?? null}
+              residentName={resident.fullName}
               value={resident.nidBack?.url ?? null}
               onChange={(url) => updateResidentPhoto('nidBack', url)}
             />
@@ -955,7 +973,11 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                     {lang === 'bn' ? bnLabel : enLabel}
                     <input
                       required={key === 'fullName' || key === 'phone' || key === 'moveInDate'}
-                      type={key === 'moveInDate' || key === 'dateOfBirth' ? 'date' : 'text'}
+                      type={
+                        key === 'moveInDate' || key === 'dateOfBirth' || key === 'spouseDateOfBirth'
+                          ? 'date'
+                          : 'text'
+                      }
                       value={editForm[key]}
                       onChange={(e) => updateField(key, e.target.value)}
                       className="h-8.5 sm:h-10 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
