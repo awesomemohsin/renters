@@ -58,6 +58,73 @@ const CATEGORY_BADGES: Record<string, string> = {
   account: 'bg-rose-50 text-rose-700 border-rose-200',
 }
 
+const CATEGORY_LABELS_BN: Record<string, string> = {
+  auth: 'লগইন',
+  payment: 'পেমেন্ট',
+  resident: 'ভাড়াটিয়া',
+  electricity: 'বিদ্যুৎ',
+  bill: 'বিল',
+  wifi: 'ওয়াইফাই',
+  room: 'রুম',
+  account: 'অ্যাকাউন্ট',
+}
+
+function localizeLogSummary(summary: string, isBn: boolean): string {
+  if (!isBn) return summary
+  let s = summary
+  // Auth
+  if (/\bsigned in\b/i.test(s)) {
+    return s.replace(/\bsigned in\b/i, 'লগইন করেছেন')
+  }
+  if (/\bsigned out\b/i.test(s)) {
+    return s.replace(/\bsigned out\b/i, 'লগআউট করেছেন')
+  }
+  if (/^Failed login attempt for\s+/i.test(s)) {
+    return s.replace(/^Failed login attempt for\s+/i, 'ব্যর্থ লগইন চেষ্টা: ')
+  }
+  // Electricity
+  const mainBillMatch = s.match(/^Saved\s+(\d+)\s+main meter electricity bill\(s\)\s+for\s+(.+)$/i)
+  if (mainBillMatch) {
+    return `${mainBillMatch[2]} মাসের ${mainBillMatch[1]}টি মেইন মিটারের বিদ্যুৎ বিল সেভ করা হয়েছে`
+  }
+  const readingMatch = s.match(/^Saved\s+(\d+)\s+sub-meter reading\(s\)\s+for\s+(.+)$/i)
+  if (readingMatch) {
+    return `${readingMatch[2]} মাসের ${readingMatch[1]}টি সাব-মিটার রিডিং সেভ করা হয়েছে`
+  }
+  if (/^Finalized electricity cycle for\s+/i.test(s)) {
+    return s.replace(/^Finalized electricity cycle for\s+/i, 'বিদ্যুৎ বিল ফাইনাল করা হয়েছে: ')
+  }
+  // Bulk rent
+  const bulkRentMatch = s.match(/^Bulk collected rent for\s+(\d+)\s+room\(s\)\s+\(([^)]+)\)\s+—\s+total\s+(৳[\d,]+)\s+via\s+(.+)$/i)
+  if (bulkRentMatch) {
+    return `${bulkRentMatch[2]} মাসের ${bulkRentMatch[1]}টি রুমের মোট ${bulkRentMatch[3]} ভাড়া একসাথে আদায় (${bulkRentMatch[4]})`
+  }
+  // WiFi
+  const wifiPayMatch = s.match(/^Collected\s+(৳[\d,.]+)\s+WiFi bill from\s+(.+?)\s+\(Room\s+(\d+)\)\s+for\s+(\S+)\s+via\s+(.+)$/i)
+  if (wifiPayMatch) {
+    return `${wifiPayMatch[4]} মাসের ${wifiPayMatch[1]} ওয়াইফাই বিল আদায় — ${wifiPayMatch[2]} (রুম ${wifiPayMatch[3]}, ${wifiPayMatch[5]})`
+  }
+  const wifiAddMatch = s.match(/^Added WiFi user\s+(.+?)\s+\(Room\s+(\d+)\)\s+—\s+(\d+)\s+device\(s\),\s+(৳[\d,.]+)\/mo$/i)
+  if (wifiAddMatch) {
+    return `নতুন ওয়াইফাই ইউজার যুক্ত: ${wifiAddMatch[1]} (রুম ${wifiAddMatch[2]}) — ${wifiAddMatch[3]}টি ডিভাইস, ${wifiAddMatch[4]}/মাস`
+  }
+  const wifiUpdMatch = s.match(/^Updated WiFi user\s+(.+?)\s+\(Room\s+(\d+)\)/i)
+  if (wifiUpdMatch) {
+    return `ওয়াইফাই ইউজার আপডেট: ${wifiUpdMatch[1]} (রুম ${wifiUpdMatch[2]})`
+  }
+  // Residents & Bills & Payments (generic clean phrase replacements)
+  s = s
+    .replace(/^Added resident\s+/i, 'নতুন ভাড়াটিয়া যুক্ত: ')
+    .replace(/^Updated resident\s+/i, 'ভাড়াটিয়ার তথ্য আপডেট: ')
+    .replace(/^Vacated resident\s+/i, 'ভাড়াটিয়া রুম ছেড়েছেন: ')
+    .replace(/^Generated\s+(\d+)\s+monthly bill\(s\)\s+for\s+/i, '$1টি মাসিক বিল তৈরি করা হয়েছে: ')
+    .replace(/^Collected\s+/i, 'আদায় করা হয়েছে: ')
+    .replace(/^Recorded advance payment of\s+/i, 'অগ্রিম পেমেন্ট জমা: ')
+    .replace(/^Reversed payment of\s+/i, 'পেমেন্ট বাতিল করা হয়েছে: ')
+    .replace(/\bRoom\s+(\d+)\b/g, 'রুম $1')
+  return s
+}
+
 export function LogsAndAccountsPage() {
   const { lang } = useLanguage()
   const [tab, setTab] = useState<'logs' | 'accounts' | 'security'>('logs')
@@ -508,13 +575,21 @@ export function LogsAndAccountsPage() {
                       {log.actorName} (@{log.actorUsername})
                     </span>
                     <span
-                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                        lang === 'bn' ? '' : 'uppercase'
+                      } ${
                         isFailedLogin
                           ? 'bg-rose-600 text-white border-rose-600'
                           : CATEGORY_BADGES[log.category] || 'bg-slate-100 text-slate-700 border-slate-200'
                       }`}
                     >
-                      {isFailedLogin ? (lang === 'bn' ? 'ব্যর্থ লগইন' : 'FAILED LOGIN') : log.category}
+                      {isFailedLogin
+                        ? lang === 'bn'
+                          ? 'ব্যর্থ লগইন'
+                          : 'FAILED LOGIN'
+                        : lang === 'bn'
+                          ? CATEGORY_LABELS_BN[log.category] || log.category
+                          : log.category}
                     </span>
                     {log.ipAddress && isFailedLogin && (
                       <span className="rounded-full bg-white border border-rose-200 px-2 py-0.5 text-[10px] font-mono font-semibold text-rose-700">
@@ -523,7 +598,7 @@ export function LogsAndAccountsPage() {
                     )}
                     {log.roomNumber ? (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                        Room {String(log.roomNumber).padStart(2, '0')}
+                        {lang === 'bn' ? 'রুম' : 'Room'} {String(log.roomNumber).padStart(2, '0')}
                       </span>
                     ) : null}
                   </div>
@@ -534,7 +609,7 @@ export function LogsAndAccountsPage() {
                 </div>
 
                 <p className="mt-1.5 text-xs sm:text-sm font-medium text-slate-800 leading-snug">
-                  {log.summary}
+                  {localizeLogSummary(log.summary, lang === 'bn')}
                 </p>
               </article>
               )
@@ -668,7 +743,7 @@ export function LogsAndAccountsPage() {
           {/* Existing Accounts List */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-2.5">
             <h3 className="text-sm font-bold text-slate-900">
-              {lang === 'bn' ? 'সক্রিয় অ্যাকাউন্টসমূহ' : 'Configured Login Accounts'}
+              {lang === 'bn' ? 'লগইন অ্যাকাউন্টগুলো' : 'Configured Login Accounts'}
             </h3>
 
             {/* Built-in Master Owner Account */}
@@ -954,7 +1029,7 @@ export function LogsAndAccountsPage() {
             <div className="flex items-center gap-2">
               <Shield className="size-4 text-indigo-600" />
               <h3 className="text-sm font-extrabold text-slate-900">
-                {lang === 'bn' ? 'সক্রিয় লগইন নিরাপত্তা ব্যবস্থা' : 'Active Login Protections'}
+                {lang === 'bn' ? 'চালু লগইন নিরাপত্তা ব্যবস্থা' : 'Active Login Protections'}
               </h3>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
@@ -989,7 +1064,7 @@ export function LogsAndAccountsPage() {
                 <p className="mt-0.5 text-[11px] text-slate-500">
                   {process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
                     ? lang === 'bn'
-                      ? 'সক্রিয় আছে ✓'
+                      ? 'চালু আছে ✓'
                       : 'Active on /login ✓'
                     : lang === 'bn'
                       ? 'চালু করতে env-এ Turnstile key দিন'

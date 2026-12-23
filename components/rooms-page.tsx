@@ -77,12 +77,20 @@ export function RoomsPage() {
     })
     const data = await response.json()
     if (!response.ok) {
-      setError(data.error ?? 'Unable to save room.')
+      setError(data.error ?? (isBn ? 'রুম সেভ করা যায়নি।' : 'Unable to save room.'))
     } else {
-      setRooms((current) => current.map((room) => (room.roomNumber === data.room.roomNumber ? data.room : room)))
-      setSelectedRoom(data.room)
-      setStatus(data.room.status)
-      setRent(data.room.monthlyRent == null ? '' : String(data.room.monthlyRent))
+      if (data.room) {
+        setRooms((current) => current.map((room) => (room.roomNumber === data.room.roomNumber ? data.room : room)))
+      } else {
+        setRooms((current) =>
+          current.map((room) =>
+            room.roomNumber === selectedRoom.roomNumber
+              ? { ...room, monthlyRent: rent === '' ? null : Number(rent), status }
+              : room,
+          ),
+        )
+      }
+      setSelectedRoom(null)
     }
     setIsSaving(false)
   }
@@ -204,49 +212,59 @@ export function RoomsPage() {
           >
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-xs text-slate-500">Floor {selectedRoom.floor}</p>
+                <p className="text-xs text-slate-500">
+                  {isBn ? `${selectedRoom.floor} তলা` : `Floor ${selectedRoom.floor}`}
+                </p>
                 <h3 id="room-details-title" className="text-lg sm:text-2xl font-bold text-slate-950">
                   {selectedRoom.status === 'occupied' && selectedRoom.currentResidentNickname
-                    ? `(${selectedRoom.currentResidentNickname} - Room ${formatRoomNumber(selectedRoom.roomNumber)})`
-                    : `Room ${formatRoomNumber(selectedRoom.roomNumber)}`}
+                    ? `(${selectedRoom.currentResidentNickname} - ${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(selectedRoom.roomNumber)})`
+                    : `${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(selectedRoom.roomNumber)}`}
                 </h3>
               </div>
               <Button variant="ghost" size="sm" onClick={() => setSelectedRoom(null)}>
-                Close
+                {isBn ? 'বন্ধ' : 'Close'}
               </Button>
             </div>
             <form onSubmit={saveRoom} className="mt-4 sm:mt-6 flex flex-col gap-3.5">
               <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium text-slate-700">
-                Occupancy status
+                {isBn ? 'রুমের অবস্থা' : 'Occupancy status'}
                 <select
                   value={status}
                   onChange={(event) => setStatus(event.target.value as Room['status'])}
                   className="h-9 sm:h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:text-sm font-normal"
                 >
-                  <option value="vacant">Vacant</option>
-                  <option value="occupied">Occupied</option>
+                  <option value="vacant">{isBn ? 'খালি' : 'Vacant'}</option>
+                  <option value="occupied">{isBn ? 'ভাড়া আছে' : 'Occupied'}</option>
                 </select>
               </label>
               <label className="flex flex-col gap-1.5 text-xs sm:text-sm font-medium text-slate-700">
-                Monthly rent (BDT)
+                {isBn ? 'মাসিক ভাড়া (৳)' : 'Monthly rent (BDT)'}
                 <input
                   type="number"
                   min="0"
                   step="0.01"
                   value={rent}
                   onChange={(event) => setRent(event.target.value)}
-                  placeholder="Not configured"
+                  placeholder={isBn ? 'ভাড়া লিখুন...' : 'Not configured'}
                   className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal"
                 />
               </label>
               <div className="rounded-xl bg-slate-50 p-3 text-xs sm:text-sm text-slate-500">
-                Current resident:{' '}
-                <span className="font-semibold text-slate-800">{selectedRoom.currentResident || 'Not assigned'}</span>
+                {isBn ? 'বর্তমান ভাড়াটিয়া:' : 'Current resident:'}{' '}
+                <span className="font-semibold text-slate-800">
+                  {selectedRoom.currentResident || (isBn ? 'কেউ নেই' : 'Not assigned')}
+                </span>
               </div>
               {error && <p className="text-xs sm:text-sm text-red-600">{error}</p>}
               <Button type="submit" disabled={isSaving} className="mt-1">
                 <Pencil data-icon="inline-start" className="size-3.5" />
-                {isSaving ? 'Saving...' : 'Save changes'}
+                {isSaving
+                  ? isBn
+                    ? 'সেভ হচ্ছে...'
+                    : 'Saving...'
+                  : isBn
+                    ? 'সেভ করুন'
+                    : 'Save changes'}
               </Button>
             </form>
           </div>
