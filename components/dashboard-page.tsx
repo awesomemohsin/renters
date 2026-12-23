@@ -48,6 +48,7 @@ import {
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
+import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { QuickCollectModal, type QuickActionMode } from '@/components/quick-collect-modal'
 import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
@@ -1132,10 +1133,7 @@ export function DashboardPage() {
                     <div>
                       <p className="text-xs font-semibold text-slate-800 leading-snug">{getResidentName(lang, room.resident)}</p>
                       <div className="hidden sm:flex items-center justify-between text-[11px] text-slate-500 font-mono mt-0.5">
-                        <span className="flex items-center gap-1">
-                          <Phone className="size-3 text-indigo-400" />
-                          {room.resident.phone || 'No phone'}
-                        </span>
+                        <PhoneActions phone={room.resident.phone} compact />
                         {room.resident.nidNumber ? (
                           <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
                             NID: {room.resident.nidNumber}
@@ -1372,14 +1370,13 @@ export function DashboardPage() {
                               </h4>
                               {getResidentNickname(lang, activeRoom.resident) && (
                                 <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                                  {activeRoom.resident.nickname}
+                                  {getResidentNickname(lang, activeRoom.resident)}
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-slate-500 font-mono mt-0.5 flex items-center gap-1.5">
-                              <Phone className="size-3.5 text-slate-400" />
-                              {activeRoom.resident.phone}
-                            </p>
+                            <div className="mt-0.5">
+                              <PhoneActions phone={activeRoom.resident.phone} />
+                            </div>
                             <div className="mt-2 flex flex-wrap gap-1.5">
                               <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                                 NID: {activeRoom.resident.nidNumber || 'Not specified'}
@@ -1999,7 +1996,7 @@ export function DashboardPage() {
                               )}
                               <div>
                                 <p className="font-bold text-slate-800">{getResidentName(lang, pr)}</p>
-                                <p className="text-[11px] text-slate-400 font-mono">{pr.phone}</p>
+                                <PhoneActions phone={pr.phone} compact />
                               </div>
                             </div>
                             <div className="text-right text-[11px] text-slate-500">

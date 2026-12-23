@@ -6,6 +6,7 @@ import { Camera, CreditCard, Loader2, Search, Sparkles, UserPlus, UserRound, X }
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
 import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
+import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { Button } from '@/components/ui/button'
 import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
@@ -784,7 +785,7 @@ export function ResidentsPage() {
                       {displayName}
                     </Link>
                     <span className="text-slate-300">·</span>
-                    <span className="text-[10px] text-slate-400 font-mono shrink-0">{resident.phone}</span>
+                    <PhoneActions phone={resident.phone} compact className="shrink-0" />
                   </div>
                 </div>
                 <span
@@ -901,10 +902,10 @@ export function ResidentsPage() {
                         {displayName}
                         {displayNick ? <span className="text-slate-400 font-normal"> ({displayNick})</span> : null}
                       </Link>
-                      <p className="mt-0.5 text-[11px] text-slate-400">
-                        {resident.phone}
-                        {bs ? ` · Bill ${bs.billingMonth}` : ''}
-                      </p>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+                        <PhoneActions phone={resident.phone} compact />
+                        {bs ? <span>· Bill {bs.billingMonth}</span> : null}
+                      </div>
                     </td>
                     <td className="px-3.5 py-3 text-slate-700">{formatCurrency(resident.monthlyRent)}</td>
                     <td className="px-3.5 py-3 text-slate-700">

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
+import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { RentersShell } from '@/components/renters-shell'
 import { Button } from '@/components/ui/button'
@@ -483,12 +484,25 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
           <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs">
             <h2 className="text-sm sm:text-base font-semibold text-slate-950">Personal details</h2>
             <div className="mt-4 sm:mt-5 grid grid-cols-2 gap-x-3 sm:gap-x-6 gap-y-3 sm:gap-y-4">
-              {fields.map(([label, value]) => (
-                <div key={label}>
-                  <p className="text-[10px] sm:text-[11px] uppercase tracking-wide text-slate-400">{label}</p>
-                  <p className="mt-0.5 text-xs sm:text-sm text-slate-800 break-words">{value || 'Not provided'}</p>
-                </div>
-              ))}
+              {fields.map(([label, value]) => {
+                const isPhoneField =
+                  label === 'Phone' ||
+                  label === 'মোবাইল নাম্বার' ||
+                  label === 'Spouse phone' ||
+                  label === 'স্বামী/স্ত্রীর মোবাইল'
+                return (
+                  <div key={label}>
+                    <p className="text-[10px] sm:text-[11px] uppercase tracking-wide text-slate-400">{label}</p>
+                    {isPhoneField && value ? (
+                      <div className="mt-0.5">
+                        <PhoneActions phone={value} />
+                      </div>
+                    ) : (
+                      <p className="mt-0.5 text-xs sm:text-sm text-slate-800 break-words">{value || 'Not provided'}</p>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </section>
 
