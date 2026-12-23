@@ -277,10 +277,7 @@ export function MonthlyRecordsPage() {
     setLoading(true)
     setError('')
     try {
-      const [response, roomsRes] = await Promise.all([
-        fetch(`/api/monthly-bills?month=${encodeURIComponent(month)}`),
-        fetch(`/api/dashboard/rooms?month=${encodeURIComponent(month)}`),
-      ])
+      const response = await fetch(`/api/monthly-bills?month=${encodeURIComponent(month)}`)
       const data = await response.json()
       if (!response.ok) {
         setError(data.error ?? 'Failed to load monthly billing workspace.')
@@ -292,10 +289,6 @@ export function MonthlyRecordsPage() {
         }
         setWifiOverrides(initialOverrides)
       }
-      if (roomsRes.ok) {
-        const roomsData = await roomsRes.json()
-        setQuickRooms(roomsData.rooms ?? [])
-      }
     } catch {
       setError('Unable to load monthly billing workspace.')
     } finally {
@@ -303,7 +296,23 @@ export function MonthlyRecordsPage() {
     }
   }, [])
 
+  const openQuickCollect = useCallback(async (mode: QuickActionMode) => {
+    if (quickRooms.length === 0) {
+      try {
+        const roomsRes = await fetch(`/api/dashboard/rooms?month=${encodeURIComponent(selectedMonth)}`)
+        if (roomsRes.ok) {
+          const roomsData = await roomsRes.json()
+          setQuickRooms(roomsData.rooms ?? [])
+        }
+      } catch {
+        // ignore
+      }
+    }
+    setQuickActionMode(mode)
+  }, [quickRooms.length, selectedMonth])
+
   useEffect(() => {
+    setQuickRooms([])
     loadWorkspace(selectedMonth)
   }, [selectedMonth, loadWorkspace])
 
@@ -596,7 +605,7 @@ export function MonthlyRecordsPage() {
             <button
               key={item.mode}
               type="button"
-              onClick={() => setQuickActionMode(item.mode)}
+              onClick={() => void openQuickCollect(item.mode)}
               className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 rounded-2xl border px-2 py-2.5 sm:px-4 sm:py-3 shadow-2xs transition-all hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] ${item.card}`}
             >
               <span className={`flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${item.iconBg}`}>

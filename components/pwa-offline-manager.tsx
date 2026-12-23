@@ -86,14 +86,51 @@ export function PwaOfflineManager() {
       navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
     }
 
-    // 2. Patch window.fetch once to transparently queue daily mobile entries when offline
+    // 2. Patch window.fetch once:
+    //    (a) 30-second in-memory GET cache for tab switching (0 MongoDB queries, 0 bandwidth!)
+    //    (b) Instant cache invalidation on any POST/PATCH/DELETE mutation
+    //    (c) Transparent IndexedDB offline queue for daily mobile entries
     if (!nativeFetchRef.current) {
       const originalFetch = window.fetch.bind(window)
       nativeFetchRef.current = originalFetch
+      const getCache = new Map<string, { ts: number; status: number; body: string }>()
+      const GET_CACHE_TTL_MS = 30_000
 
       window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
-        const method = init?.method || (input instanceof Request ? input.method : 'GET')
+        const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase()
+        const isSameOriginApi =
+          url.startsWith('/api/') ||
+          (url.startsWith(window.location.origin + '/api/'))
+
+        // Instant GET cache for read-only API calls (skip auth/push/cron)
+        if (
+          method === 'GET' &&
+          isSameOriginApi &&
+          !url.includes('/api/auth/') &&
+          !url.includes('/api/push/') &&
+          !url.includes('/api/cron/')
+        ) {
+          const cached = getCache.get(url)
+          if (cached && Date.now() - cached.ts < GET_CACHE_TTL_MS) {
+            return new Response(cached.body, {
+              status: cached.status,
+              headers: { 'Content-Type': 'application/json', 'X-Client-Cache': 'HIT' },
+            })
+          }
+          const res = await originalFetch(input, init)
+          if (res.ok) {
+            const text = await res.clone().text()
+            getCache.set(url, { ts: Date.now(), status: res.status, body: text })
+          }
+          return res
+        }
+
+        // Clear GET cache whenever any mutation happens so fresh data is always loaded
+        if (method !== 'GET' && isSameOriginApi) {
+          getCache.clear()
+        }
+
         const isReplay =
           init?.headers &&
           ((init.headers instanceof Headers && init.headers.has('X-Offline-Sync-Id')) ||

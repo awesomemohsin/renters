@@ -26,16 +26,12 @@ export function PushNotificationToggle({ compact = false }: { compact?: boolean 
 
     void (async () => {
       try {
+        setPublicKey(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || '')
         const reg = await navigator.serviceWorker.ready
         const existing = await reg.pushManager.getSubscription()
         const ep = existing?.endpoint || ''
         setEndpoint(ep)
-        const res = await fetch(`/api/push/subscribe?endpoint=${encodeURIComponent(ep)}`)
-        if (res.ok) {
-          const data = await res.json()
-          setPublicKey(data.publicKey || '')
-          setSubscribed(Boolean(existing && data.subscribed))
-        }
+        setSubscribed(Boolean(existing && Notification.permission === 'granted'))
       } catch {
         // ignore
       }
