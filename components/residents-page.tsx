@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { CreditCard, Loader2, Search, Sparkles, UserPlus, UserRound, X } from 'lucide-react'
+import { Camera, CreditCard, Loader2, Search, Sparkles, UserPlus, UserRound, X } from 'lucide-react'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
 import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
@@ -55,10 +55,17 @@ type Resident = {
   billingSummary?: ResidentBillingSummary | null
 }
 
+const getCurrentMonthFirstDate = () => {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+}
+
 const empty = {
   fullName: '',
   nickname: '',
   spouseName: '',
+  partnerNid: '',
+  spouseDateOfBirth: '',
   fatherName: '',
   motherName: '',
   phone: '',
@@ -71,7 +78,7 @@ const empty = {
   monthlyRent: '',
   rentPaymentType: 'running',
   wifiCharge: '',
-  moveInDate: new Date().toISOString().slice(0, 10),
+  moveInDate: getCurrentMonthFirstDate(),
   securityDeposit: '',
   photoUrl: '',
   spousePhotoUrl: '',
@@ -86,12 +93,12 @@ const formFields: [keyof typeof empty, string, string][] = [
   ['phoneImei', 'ফোন IMEI', 'Phone IMEI'],
   ['fatherName', 'পিতার নাম', "Father's name"],
   ['motherName', 'মাতার নাম', "Mother's name"],
-  ['spouseName', 'স্বামী/স্ত্রীর নাম', 'Spouse name'],
-  ['alternativePhone', 'আরেকটি মোবাইল', 'Alternative phone'],
   ['nidNumber', 'এনআইডি (NID)', 'NID number'],
   ['dateOfBirth', 'জন্ম তারিখ', 'Date of birth'],
   ['permanentAddress', 'স্থায়ী ঠিকানা', 'Permanent address'],
   ['moveInDate', 'ওঠার তারিখ *', 'Move-in date *'],
+  ['spouseName', 'স্বামী/স্ত্রীর নাম', 'Spouse name'],
+  ['alternativePhone', 'স্বামী/স্ত্রীর মোবাইল', 'Spouse phone'],
 ]
 
 export function ResidentsPage() {
@@ -120,6 +127,11 @@ export function ResidentsPage() {
     scanning: false,
     message: '',
   })
+  const [scanningImei, setScanningImei] = useState(false)
+  const imeiInputRef = useRef<HTMLInputElement>(null)
+  const [scanningSpouseNid, setScanningSpouseNid] = useState(false)
+  const [showSpouseNidFields, setShowSpouseNidFields] = useState(false)
+  const spouseNidInputRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -194,6 +206,7 @@ export function ResidentsPage() {
     setForm(empty)
     setPendingFiles({ photoUrl: null, spousePhotoUrl: null, nidFrontUrl: null, nidBackUrl: null })
     setOcrStatus({ scanning: false, message: '' })
+    setShowSpouseNidFields(false)
     setError('')
   }
 
@@ -345,6 +358,165 @@ export function ResidentsPage() {
     }
   }
 
+  const scanImeiImage = async (file: File | null) => {
+    if (!file) return
+    setScanningImei(true)
+    setOcrStatus({
+      scanning: true,
+      message: isBn ? 'IMEI নাম্বার স্ক্যান করা হচ্ছে...' : 'Scanning IMEI numbers...',
+    })
+    try {
+      let uploadFile = file
+      if (file.type.startsWith('image/') && file.size > 180 * 1024) {
+        try {
+          const bitmap = await createImageBitmap(file)
+          const maxDim = 1000
+          const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height))
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+          const ctx = canvas.getContext('2d')
+          if (ctx) {
+            ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+            const blob = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, 'image/jpeg', 0.8),
+            )
+            if (blob && blob.size < file.size) {
+              uploadFile = new File([blob], 'imei.jpg', { type: 'image/jpeg' })
+            }
+          }
+          bitmap.close?.()
+        } catch {
+          // Keep original file if compression fails
+        }
+      }
+
+      const fd = new FormData()
+      fd.append('file', uploadFile)
+      fd.append('side', 'imei')
+      const res = await fetch('/api/nid-ocr', { method: 'POST', body: fd })
+      const json = await res.json().catch(() => ({}))
+      const imeiText = typeof json?.data?.imei === 'string' ? json.data.imei.trim() : ''
+      if (!res.ok || !imeiText) {
+        setOcrStatus({
+          scanning: false,
+          message: isBn ? 'IMEI পাওয়া যায়নি — পরিষ্কার ছবি তুলুন বা নিজে লিখুন।' : 'No IMEI detected — try a clearer photo.',
+          isError: true,
+        })
+        return
+      }
+      update('phoneImei', imeiText)
+      setOcrStatus({
+        scanning: false,
+        message: isBn ? 'IMEI অটো-পূরণ হয়েছে।' : 'IMEI auto-filled.',
+      })
+    } catch {
+      setOcrStatus({
+        scanning: false,
+        message: isBn ? 'IMEI স্ক্যান ব্যর্থ হয়েছে।' : 'IMEI scan failed.',
+        isError: true,
+      })
+    } finally {
+      setScanningImei(false)
+      if (imeiInputRef.current) imeiInputRef.current.value = ''
+    }
+  }
+
+  const scanSpouseNidImage = async (file: File | null) => {
+    if (!file) return
+    setScanningSpouseNid(true)
+    setShowSpouseNidFields(true)
+    setOcrStatus({
+      scanning: true,
+      message: isBn ? 'স্বামী/স্ত্রীর NID স্ক্যান করা হচ্ছে...' : 'Scanning spouse NID...',
+    })
+    try {
+      let uploadFile = file
+      if (file.type.startsWith('image/') && file.size > 180 * 1024) {
+        try {
+          const bitmap = await createImageBitmap(file)
+          const maxDim = 1000
+          const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height))
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+          const ctx = canvas.getContext('2d')
+          if (ctx) {
+            ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+            const blob = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, 'image/jpeg', 0.8),
+            )
+            if (blob && blob.size < file.size) {
+              uploadFile = new File([blob], 'spouse-nid.jpg', { type: 'image/jpeg' })
+            }
+          }
+          bitmap.close?.()
+        } catch {
+          // Keep original file if compression fails
+        }
+      }
+
+      const fd = new FormData()
+      fd.append('file', uploadFile)
+      fd.append('side', 'front')
+      const res = await fetch('/api/nid-ocr', { method: 'POST', body: fd })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.data) {
+        setOcrStatus({
+          scanning: false,
+          message: isBn ? 'স্বামী/স্ত্রীর NID পড়া যায়নি — নিজে লিখে নিন।' : 'Could not read spouse NID — enter manually.',
+          isError: true,
+        })
+        return
+      }
+
+      const d = json.data as {
+        fullName?: string
+        nidNumber?: string
+        dateOfBirth?: string
+        faceBox?: [number, number, number, number] | null
+      }
+
+      setForm((current) => ({
+        ...current,
+        spouseName: d.fullName || current.spouseName,
+        partnerNid: d.nidNumber || current.partnerNid,
+        spouseDateOfBirth: d.dateOfBirth || current.spouseDateOfBirth,
+      }))
+
+      if (d.faceBox && !form.spousePhotoUrl) {
+        const cropped = await cropFaceFromImage(uploadFile, d.faceBox)
+        if (cropped) {
+          const previewUrl = URL.createObjectURL(cropped)
+          setPendingFiles((prev) => (prev.spousePhotoUrl ? prev : { ...prev, spousePhotoUrl: cropped }))
+          setForm((current) => {
+            if (current.spousePhotoUrl) {
+              URL.revokeObjectURL(previewUrl)
+              return current
+            }
+            return { ...current, spousePhotoUrl: previewUrl }
+          })
+        }
+      }
+
+      setOcrStatus({
+        scanning: false,
+        message: isBn
+          ? 'স্বামী/স্ত্রীর তথ্য ও ছবি অটো-পূরণ হয়েছে।'
+          : 'Spouse details and photo auto-filled.',
+      })
+    } catch {
+      setOcrStatus({
+        scanning: false,
+        message: isBn ? 'স্বামী/স্ত্রীর NID স্ক্যান ব্যর্থ হয়েছে।' : 'Spouse NID scan failed.',
+        isError: true,
+      })
+    } finally {
+      setScanningSpouseNid(false)
+      if (spouseNidInputRef.current) spouseNidInputRef.current.value = ''
+    }
+  }
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     setSaving(true)
@@ -367,6 +539,9 @@ export function ResidentsPage() {
             fd.append('file', file!)
             if (targetRoomNum !== null) {
               fd.append('roomNumber', String(targetRoomNum))
+            }
+            if (form.fullName.trim()) {
+              fd.append('residentName', form.fullName.trim())
             }
             fd.append('photoType', photoType)
             const upRes = await fetch('/api/upload', { method: 'POST', body: fd })
@@ -409,6 +584,7 @@ export function ResidentsPage() {
         setForm(empty)
         setPendingFiles({ photoUrl: null, spousePhotoUrl: null, nidFrontUrl: null, nidBackUrl: null })
         setOcrStatus({ scanning: false, message: '' })
+        setShowSpouseNidFields(false)
         load()
       }
     } catch (err) {
@@ -752,7 +928,7 @@ export function ResidentsPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="add-resident-title"
-            className="my-auto w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-3.5 sm:p-6 lg:p-8 shadow-2xl border border-indigo-100"
+            className="my-auto w-full max-w-3xl lg:max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-3.5 sm:p-6 lg:p-7 shadow-2xl border border-indigo-100"
           >
             <div className="flex items-start justify-between">
               <div>
@@ -767,9 +943,9 @@ export function ResidentsPage() {
                 <X />
               </Button>
             </div>
-            <form onSubmit={submit} className="mt-3 sm:mt-5 grid grid-cols-2 gap-2 sm:gap-3.5">
+            <form onSubmit={submit} className="mt-3 sm:mt-5 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
               {/* Photos & Documents (Camera + Gallery + Vercel Blob) */}
-              <div className="col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-2 pb-2 border-b border-slate-100">
+              <div className="col-span-2 lg:col-span-4 grid grid-cols-2 sm:grid-cols-4 gap-2 pb-2 border-b border-slate-100">
                 <PhotoUploadField
                   label={isBn ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
                   photoType="renter-photo"
@@ -831,16 +1007,102 @@ export function ResidentsPage() {
               </div>
 
               {formFields.map(([key, bnLabel, enLabel]) => (
-                <label key={key} className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                  {isBn ? bnLabel : enLabel}
-                  <input
-                    required={key === 'fullName' || key === 'phone' || key === 'moveInDate'}
-                    type={key === 'moveInDate' || key === 'dateOfBirth' ? 'date' : 'text'}
-                    value={form[key]}
-                    onChange={(e) => update(key, e.target.value)}
-                    className="h-8.5 sm:h-9 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
-                  />
-                </label>
+                <div key={key} className="contents">
+                  <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
+                    {isBn ? bnLabel : enLabel}
+                    {key === 'phoneImei' ? (
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={form[key]}
+                          onChange={(e) => update(key, e.target.value)}
+                          className="h-8.5 sm:h-9 w-full rounded-xl border border-slate-200 pl-2.5 pr-9 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
+                        />
+                        <input
+                          ref={imeiInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => void scanImeiImage(e.target.files?.[0] ?? null)}
+                        />
+                        <button
+                          type="button"
+                          disabled={scanningImei}
+                          onClick={() => imeiInputRef.current?.click()}
+                          aria-label={isBn ? 'IMEI স্ক্যান করুন' : 'Scan IMEI'}
+                          title={isBn ? 'ক্যামেরা দিয়ে IMEI স্ক্যান করুন' : 'Scan IMEI with camera'}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 disabled:opacity-50"
+                        >
+                          {scanningImei ? (
+                            <Loader2 className="size-4 animate-spin text-indigo-600" />
+                          ) : (
+                            <Camera className="size-4" />
+                          )}
+                        </button>
+                      </div>
+                    ) : key === 'spouseName' ? (
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={form[key]}
+                          onChange={(e) => update(key, e.target.value)}
+                          className="h-8.5 sm:h-9 w-full rounded-xl border border-slate-200 pl-2.5 pr-9 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
+                        />
+                        <input
+                          ref={spouseNidInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => void scanSpouseNidImage(e.target.files?.[0] ?? null)}
+                        />
+                        <button
+                          type="button"
+                          disabled={scanningSpouseNid}
+                          onClick={() => spouseNidInputRef.current?.click()}
+                          aria-label={isBn ? 'স্বামী/স্ত্রীর NID স্ক্যান করুন' : 'Scan Spouse NID'}
+                          title={isBn ? 'স্বামী/স্ত্রীর NID (সামনে) স্ক্যান করুন' : 'Scan spouse NID front'}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 disabled:opacity-50"
+                        >
+                          {scanningSpouseNid ? (
+                            <Loader2 className="size-4 animate-spin text-indigo-600" />
+                          ) : (
+                            <Camera className="size-4" />
+                          )}
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        required={key === 'fullName' || key === 'phone' || key === 'moveInDate'}
+                        type={key === 'moveInDate' || key === 'dateOfBirth' ? 'date' : 'text'}
+                        value={form[key]}
+                        onChange={(e) => update(key, e.target.value)}
+                        className="h-8.5 sm:h-9 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
+                      />
+                    )}
+                  </label>
+                  {key === 'alternativePhone' && showSpouseNidFields && (
+                    <>
+                      <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
+                        {isBn ? 'স্বামী/স্ত্রীর এনআইডি' : 'Spouse NID'}
+                        <input
+                          type="text"
+                          value={form.partnerNid}
+                          onChange={(e) => update('partnerNid', e.target.value)}
+                          className="h-8.5 sm:h-9 rounded-xl border border-indigo-200 bg-indigo-50/30 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
+                        {isBn ? 'স্বামী/স্ত্রীর জন্ম তারিখ' : 'Spouse DOB'}
+                        <input
+                          type="date"
+                          value={form.spouseDateOfBirth}
+                          onChange={(e) => update('spouseDateOfBirth', e.target.value)}
+                          className="h-8.5 sm:h-9 rounded-xl border border-indigo-200 bg-indigo-50/30 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
+                        />
+                      </label>
+                    </>
+                  )}
+                </div>
               ))}
               <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
                 {isBn ? 'রুম *' : 'Room *'}
@@ -891,8 +1153,8 @@ export function ResidentsPage() {
                   className="h-8.5 sm:h-9 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                 />
               </label>
-              {error && <p className="col-span-2 text-xs sm:text-sm text-red-600">{error}</p>}
-              <div className="col-span-2 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              {error && <p className="col-span-2 lg:col-span-4 text-xs sm:text-sm text-red-600">{error}</p>}
+              <div className="col-span-2 lg:col-span-4 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-100 pt-3">
                 <span className="text-[11px] sm:text-xs text-slate-400 text-center sm:text-left">
                   {selectedRoom
                     ? isBn
