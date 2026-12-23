@@ -35,6 +35,14 @@ const residentSchema = new Schema({
   nidNumber: { type: String, trim: true, default: '' },
   dateOfBirth: { type: String, default: '' },
   permanentAddress: { type: String, trim: true, default: '' },
+  en: {
+    fullName: { type: String, trim: true, default: '' },
+    nickname: { type: String, trim: true, default: '' },
+    fatherName: { type: String, trim: true, default: '' },
+    motherName: { type: String, trim: true, default: '' },
+    spouseName: { type: String, trim: true, default: '' },
+    permanentAddress: { type: String, trim: true, default: '' },
+  },
   presentAddress: { type: String, trim: true, default: '' },
   occupation: { type: String, trim: true, default: '' },
   emergencyContact: { type: String, trim: true, default: '' },
@@ -66,7 +74,8 @@ export type ResidentDocument = InferSchemaType<typeof residentSchema> & { _id: m
 if (
   mongoose.models.Resident &&
   (!mongoose.models.Resident.schema.path('phoneImei') ||
-    !mongoose.models.Resident.schema.path('spouseDateOfBirth'))
+    !mongoose.models.Resident.schema.path('spouseDateOfBirth') ||
+    !mongoose.models.Resident.schema.path('en.fullName'))
 ) {
   delete mongoose.models.Resident
 }
