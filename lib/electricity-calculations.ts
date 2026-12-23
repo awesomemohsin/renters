@@ -255,6 +255,9 @@ export async function recalculateMonthlyAllocations(
   )
 
   const validRoomIdsWithAllocation = new Set<string>()
+  const billBulkOps: mongoose.AnyBulkWriteOperation[] = []
+  const allocBulkOps: mongoose.AnyBulkWriteOperation[] = []
+  const now = new Date()
 
   for (const meter of mainMeters) {
     const meterIdStr = String(meter._id)
@@ -273,23 +276,165 @@ export async function recalculateMonthlyAllocations(
     )
 
     if (bill) {
-      await MonthlyMainMeterBill.updateOne(
-        { _id: bill._id },
-        {
-          $set: {
-            totalConsumption,
-            assignedRooms: assignedRoomIds.map((id: string) => new mongoose.Types.ObjectId(id)),
+      billBulkOps.push({
+        updateOne: {
+          filter: { _id: bill._id },
+          update: {
+            $set: {
+              totalConsumption,
+              assignedRooms: assignedRoomIds.map((id: string) => new mongoose.Types.ObjectId(id)),
+            },
           },
         },
-        sessionOpt,
-      )
+      })
     }
+
+    const billingMode: 'sub_meter' | 'percentage' =
+      (meter as { billingMode?: string }).billingMode === 'percentage' ? 'percentage' : 'sub_meter'
+    const splitList =
+      ((meter as { roomSplitPercentages?: Array<{ roomId: unknown; percentage: number }> }).roomSplitPercentages ??
+        [])
+    const splitByRoomId = new Map<string, number>(
+      splitList.map((s) => [String(s.roomId), Number(s.percentage ?? 0)]),
+    )
 
     if (
       meter.status !== 'active' ||
       assignedRoomIds.length === 0 ||
+      !bill
+    ) {
+      continue
+    }
+
+    // Percentage-split main meter (for rooms without sub-meters like Room 13 & 14)
+    if (billingMode === 'percentage') {
+      const totalPct = assignedRoomIds.reduce((sum, rId) => sum + (splitByRoomId.get(rId) ?? 0), 0)
+      if (totalPct <= 0) continue
+
+      let allocatedSoFar = 0
+      assignedRoomIds.forEach((roomIdStr, idx) => {
+        validRoomIdsWithAllocation.add(roomIdStr)
+        const room = roomById.get(roomIdStr)
+        const reading = readingByRoomId.get(roomIdStr) ?? null
+        const activeResident = residentByRoomId.get(roomIdStr)
+        const existingAlloc = existingAllocByRoomId.get(roomIdStr)
+        const pct = splitByRoomId.get(roomIdStr) ?? 0
+        const isLast = idx === assignedRoomIds.length - 1
+        const mainMeterShare = isLast
+          ? roundMoney(Math.max(0, bill.billAmount - allocatedSoFar))
+          : roundMoney((bill.billAmount * pct) / totalPct)
+        allocatedSoFar = roundMoney(allocatedSoFar + mainMeterShare)
+
+        const consumption = Number(reading?.consumption ?? 0)
+        const residentId = reading?.residentId ?? activeResident?._id ?? null
+        const residentName = reading?.residentName ?? activeResident?.fullName ?? null
+        const isVacant = reading?.isVacant ?? !activeResident
+
+        const subMeter = subMeterByRoomId.get(roomIdStr) as
+          | {
+              defaultAdjustmentType?: ElectricityAdjustmentType
+              defaultAdjustmentValue?: number
+              defaultRoundToTen?: boolean
+            }
+          | undefined
+        const existingAdjType =
+          (existingAlloc?.adjustmentType as ElectricityAdjustmentType | undefined) ??
+          subMeter?.defaultAdjustmentType ??
+          'none'
+        const existingAdjValue =
+          existingAlloc !== undefined
+            ? Number(existingAlloc.adjustmentValue ?? 0)
+            : Number(subMeter?.defaultAdjustmentValue ?? 0)
+        const existingRoundToTen =
+          existingAlloc !== undefined
+            ? Boolean(existingAlloc.roundToTen ?? false)
+            : Boolean(subMeter?.defaultRoundToTen ?? false)
+
+        const adjusted = computeRoomAdjustedElectricity({
+          mainMeterShare,
+          consumption,
+          defaultRate: 0,
+          adjustmentType: existingAdjType,
+          adjustmentValue: existingAdjValue,
+          roundToTen: existingRoundToTen,
+        })
+
+        if (existingAlloc) {
+          allocBulkOps.push({
+            updateOne: {
+              filter: { _id: existingAlloc._id },
+              update: {
+                $set: {
+                  roomNumber: room?.roomNumber ?? existingAlloc.roomNumber,
+                  floor: room?.floor ?? existingAlloc.floor,
+                  residentId,
+                  residentName,
+                  isVacant,
+                  mainMeterId: meter._id,
+                  mainMeterName: meter.name,
+                  mainMeterBillId: bill._id,
+                  subMeterReadingId: reading?._id ?? null,
+                  splitPercentage: pct,
+                  previousReading: Number(reading?.previousReading ?? 0),
+                  currentReading: Number(reading?.currentReading ?? 0),
+                  consumption,
+                  mainMeterTotalConsumption: totalConsumption,
+                  mainMeterBillAmount: bill.billAmount,
+                  mainMeterShare,
+                  additionalChargeRate: 0,
+                  adjustmentType: adjusted.adjustmentType,
+                  adjustmentValue: adjusted.adjustmentValue,
+                  roundToTen: adjusted.roundToTen,
+                  additionalCharge: adjusted.additionalCharge,
+                  finalElectricityAmount: adjusted.finalElectricityAmount,
+                  calculatedAt: now,
+                  status: cycle.status,
+                },
+              },
+            },
+          })
+        } else {
+          allocBulkOps.push({
+            insertOne: {
+              document: {
+                billingMonth,
+                roomId: new mongoose.Types.ObjectId(roomIdStr),
+                roomNumber: room?.roomNumber ?? 1,
+                floor: room?.floor ?? 1,
+                residentId,
+                residentName,
+                isVacant,
+                mainMeterId: meter._id,
+                mainMeterName: meter.name,
+                mainMeterBillId: bill._id,
+                subMeterReadingId: reading?._id ?? null,
+                splitPercentage: pct,
+                previousReading: Number(reading?.previousReading ?? 0),
+                currentReading: Number(reading?.currentReading ?? 0),
+                consumption,
+                mainMeterTotalConsumption: totalConsumption,
+                mainMeterBillAmount: bill.billAmount,
+                mainMeterShare,
+                additionalChargeRate: 0,
+                adjustmentType: adjusted.adjustmentType,
+                adjustmentValue: adjusted.adjustmentValue,
+                roundToTen: adjusted.roundToTen,
+                additionalCharge: adjusted.additionalCharge,
+                finalElectricityAmount: adjusted.finalElectricityAmount,
+                calculatedAt: now,
+                status: cycle.status,
+                finalizedAt: cycle.status === 'finalized' ? now : null,
+                revisionHistory: [],
+              },
+            },
+          })
+        }
+      })
+      continue
+    }
+
+    if (
       meterReadings.length !== assignedRoomIds.length ||
-      !bill ||
       totalConsumption <= 0
     ) {
       continue
@@ -361,46 +506,58 @@ export async function recalculateMonthlyAllocations(
           existingAlloc.finalElectricityAmount !== adjusted.finalElectricityAmount ||
           existingAlloc.consumption !== share.consumption
 
-        if (changed && (revisionReason || cycle.lastCorrectionReason)) {
-          existingAlloc.revisionHistory.push({
-            revisedAt: new Date(),
-            reason: revisionReason || cycle.lastCorrectionReason || 'Recalculated',
-            consumption: existingAlloc.consumption,
-            mainMeterShare: existingAlloc.mainMeterShare,
-            additionalChargeRate: existingAlloc.additionalChargeRate,
-            additionalCharge: existingAlloc.additionalCharge,
-            finalElectricityAmount: existingAlloc.finalElectricityAmount,
-          })
+        const updateDoc: Record<string, unknown> = {
+          $set: {
+            roomNumber: room?.roomNumber ?? share.roomNumber,
+            floor: room?.floor ?? reading.floor,
+            residentId,
+            residentName,
+            isVacant,
+            mainMeterId: meter._id,
+            mainMeterName: meter.name,
+            mainMeterBillId: bill._id,
+            subMeterReadingId: reading._id,
+            previousReading: reading.previousReading,
+            currentReading: reading.currentReading,
+            consumption: share.consumption,
+            mainMeterTotalConsumption: distribution.totalConsumption,
+            mainMeterBillAmount: bill.billAmount,
+            mainMeterShare: share.mainMeterShare,
+            additionalChargeRate: effectiveSavedRate,
+            adjustmentType: adjusted.adjustmentType,
+            adjustmentValue: adjusted.adjustmentValue,
+            roundToTen: adjusted.roundToTen,
+            additionalCharge: adjusted.additionalCharge,
+            finalElectricityAmount: adjusted.finalElectricityAmount,
+            calculatedAt: now,
+            status: cycle.status,
+          },
         }
 
-        existingAlloc.roomNumber = room?.roomNumber ?? share.roomNumber
-        existingAlloc.floor = room?.floor ?? reading.floor
-        existingAlloc.residentId = residentId
-        existingAlloc.residentName = residentName
-        existingAlloc.isVacant = isVacant
-        existingAlloc.mainMeterId = meter._id
-        existingAlloc.mainMeterName = meter.name
-        existingAlloc.mainMeterBillId = bill._id
-        existingAlloc.subMeterReadingId = reading._id
-        existingAlloc.previousReading = reading.previousReading
-        existingAlloc.currentReading = reading.currentReading
-        existingAlloc.consumption = share.consumption
-        existingAlloc.mainMeterTotalConsumption = distribution.totalConsumption
-        existingAlloc.mainMeterBillAmount = bill.billAmount
-        existingAlloc.mainMeterShare = share.mainMeterShare
-        existingAlloc.additionalChargeRate = effectiveSavedRate
-        existingAlloc.adjustmentType = adjusted.adjustmentType
-        existingAlloc.adjustmentValue = adjusted.adjustmentValue
-        existingAlloc.roundToTen = adjusted.roundToTen
-        existingAlloc.additionalCharge = adjusted.additionalCharge
-        existingAlloc.finalElectricityAmount = adjusted.finalElectricityAmount
-        existingAlloc.calculatedAt = new Date()
-        existingAlloc.status = cycle.status
-        await existingAlloc.save(sessionOpt)
+        if (changed && (revisionReason || cycle.lastCorrectionReason)) {
+          updateDoc.$push = {
+            revisionHistory: {
+              revisedAt: now,
+              reason: revisionReason || cycle.lastCorrectionReason || 'Recalculated',
+              consumption: existingAlloc.consumption,
+              mainMeterShare: existingAlloc.mainMeterShare,
+              additionalChargeRate: existingAlloc.additionalChargeRate,
+              additionalCharge: existingAlloc.additionalCharge,
+              finalElectricityAmount: existingAlloc.finalElectricityAmount,
+            },
+          }
+        }
+
+        allocBulkOps.push({
+          updateOne: {
+            filter: { _id: existingAlloc._id },
+            update: updateDoc,
+          },
+        })
       } else {
-        await MonthlyElectricityAllocation.create(
-          [
-            {
+        allocBulkOps.push({
+          insertOne: {
+            document: {
               billingMonth,
               roomId: new mongoose.Types.ObjectId(share.roomId),
               roomNumber: room?.roomNumber ?? share.roomNumber,
@@ -424,15 +581,27 @@ export async function recalculateMonthlyAllocations(
               roundToTen: adjusted.roundToTen,
               additionalCharge: adjusted.additionalCharge,
               finalElectricityAmount: adjusted.finalElectricityAmount,
-              calculatedAt: new Date(),
+              calculatedAt: now,
               status: cycle.status,
-              finalizedAt: cycle.status === 'finalized' ? new Date() : null,
+              finalizedAt: cycle.status === 'finalized' ? now : null,
+              revisionHistory: [],
             },
-          ],
-          sessionOpt,
-        )
+          },
+        })
       }
     }
+  }
+
+  // Execute all bill updates and allocation upserts in parallel (1 round-trip instead of up to 39!)
+  const bulkPromises: Promise<unknown>[] = []
+  if (billBulkOps.length > 0) {
+    bulkPromises.push(MonthlyMainMeterBill.bulkWrite(billBulkOps, { ordered: false, ...(session ? { session } : {}) }))
+  }
+  if (allocBulkOps.length > 0) {
+    bulkPromises.push(MonthlyElectricityAllocation.bulkWrite(allocBulkOps, { ordered: false, ...(session ? { session } : {}) }))
+  }
+  if (bulkPromises.length > 0) {
+    await Promise.all(bulkPromises)
   }
 
   // Remove any draft allocations for rooms that no longer have a complete meter bill/reading in draft status
@@ -619,6 +788,15 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
     const meterCategory: 'tenant' | 'own_use' =
       (meter as { meterCategory?: 'tenant' | 'own_use' }).meterCategory ?? 'tenant'
     const isOwnUse = meterCategory === 'own_use'
+    const billingMode: 'sub_meter' | 'percentage' =
+      (meter as { billingMode?: string }).billingMode === 'percentage' ? 'percentage' : 'sub_meter'
+    const roomSplitPercentages = (
+      (meter as { roomSplitPercentages?: Array<{ roomId: unknown; percentage: number }> }).roomSplitPercentages ??
+      []
+    ).map((s) => ({
+      roomId: String(s.roomId),
+      percentage: Number(s.percentage ?? 0),
+    }))
 
     let distributionStatus:
       | 'distributed'
@@ -639,6 +817,9 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
     } else if (assignedRoomsList.length === 0) {
       distributionStatus = 'missing_rooms'
       distributionWarning = 'No rooms assigned to this main meter.'
+    } else if (billingMode === 'percentage') {
+      distributionStatus = bill ? 'distributed' : 'missing_bill'
+      distributionWarning = bill ? '' : 'Main meter electricity bill not entered yet.'
     } else if (!allReadingsComplete) {
       distributionStatus = 'missing_readings'
       distributionWarning = `Waiting for sub-meter readings from Room(s) ${missingReadingRooms
@@ -660,20 +841,28 @@ export async function getMonthlyElectricityWorkspace(billingMonth: string) {
       mainMeterId: meterIdStr,
       slotNumber: meter.slotNumber,
       meterCategory,
+      billingMode,
+      roomSplitPercentages,
       name: meter.name,
       serialNumber: (meter as { serialNumber?: string | null }).serialNumber ?? null,
       meterNumber: meter.meterNumber,
       location: meter.location,
       status: meter.status,
       assignedRooms: assignedRoomsList,
-      missingReadingRooms,
-      allReadingsComplete,
+      missingReadingRooms: billingMode === 'percentage' ? [] : missingReadingRooms,
+      allReadingsComplete: billingMode === 'percentage' ? assignedRoomsList.length > 0 : allReadingsComplete,
       totalConsumption,
       bill,
       distributionStatus,
       distributionWarning,
     }
-  })
+  }).sort((a, b) =>
+    (a.serialNumber || String(a.slotNumber)).localeCompare(
+      b.serialNumber || String(b.slotNumber),
+      undefined,
+      { numeric: true },
+    ),
+  )
 
   const activeMainMetersWithRooms = mainMeterRows.filter(
     (m) => m.status === 'active' && m.meterCategory !== 'own_use' && m.assignedRooms.length > 0,

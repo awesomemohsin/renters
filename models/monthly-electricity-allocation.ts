@@ -37,8 +37,9 @@ const monthlyElectricityAllocationSchema = new Schema(
     subMeterReadingId: {
       type: Schema.Types.ObjectId,
       ref: 'MonthlySubMeterReading',
-      required: true,
+      default: null,
     },
+    splitPercentage: { type: Number, default: null },
     previousReading: { type: Number, required: true, min: 0 },
     currentReading: { type: Number, required: true, min: 0 },
     consumption: { type: Number, required: true, min: 0 },
@@ -75,6 +76,13 @@ export type MonthlyElectricityAllocationDocument = InferSchemaType<
   typeof monthlyElectricityAllocationSchema
 > & {
   _id: mongoose.Types.ObjectId
+}
+
+if (
+  mongoose.models.MonthlyElectricityAllocation &&
+  !mongoose.models.MonthlyElectricityAllocation.schema.path('splitPercentage')
+) {
+  delete mongoose.models.MonthlyElectricityAllocation
 }
 
 export const MonthlyElectricityAllocation =

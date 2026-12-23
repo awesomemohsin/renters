@@ -104,6 +104,8 @@ export async function POST(request: Request) {
             (id: unknown) => String(id),
           )
           const isOwnUse = meter.meterCategory === 'own_use'
+          const isPercentageSplit =
+            (meter as { billingMode?: string }).billingMode === 'percentage'
           let totalConsumption = 0
 
           if (!isOwnUse) {
@@ -115,16 +117,18 @@ export async function POST(request: Request) {
               .map((rId: string) => readingByRoomId.get(rId))
               .filter((r): r is NonNullable<typeof r> => Boolean(r))
 
-            if (meterReadings.length !== assignedRoomIds.length) {
-              throw new Error(`MISSING_SUB_METER_READINGS:${meter.name}`)
-            }
-
             totalConsumption = roundUnits(
               meterReadings.reduce((sum: number, r) => sum + Number(r.consumption ?? 0), 0),
             )
 
-            if (totalConsumption <= 0) {
-              throw new Error(`ZERO_TOTAL_CONSUMPTION:${meter.name}`)
+            if (!isPercentageSplit) {
+              if (meterReadings.length !== assignedRoomIds.length) {
+                throw new Error(`MISSING_SUB_METER_READINGS:${meter.name}`)
+              }
+
+              if (totalConsumption <= 0) {
+                throw new Error(`ZERO_TOTAL_CONSUMPTION:${meter.name}`)
+              }
             }
           }
 

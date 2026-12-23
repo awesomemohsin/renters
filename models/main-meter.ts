@@ -1,5 +1,13 @@
 import mongoose, { Schema, type InferSchemaType } from 'mongoose'
 
+const roomSplitSchema = new Schema(
+  {
+    roomId: { type: Schema.Types.ObjectId, ref: 'Room', required: true },
+    percentage: { type: Number, required: true, min: 0, max: 100 },
+  },
+  { _id: false },
+)
+
 const mainMeterSchema = new Schema(
   {
     slotNumber: { type: Number, required: true, unique: true, min: 1, max: 13 },
@@ -8,6 +16,16 @@ const mainMeterSchema = new Schema(
       enum: ['tenant', 'own_use'],
       default: 'tenant',
       required: true,
+    },
+    billingMode: {
+      type: String,
+      enum: ['sub_meter', 'percentage'],
+      default: 'sub_meter',
+      required: true,
+    },
+    roomSplitPercentages: {
+      type: [roomSplitSchema],
+      default: [],
     },
     name: { type: String, required: true, trim: true, minlength: 2 },
     serialNumber: { type: String, default: null, trim: true },
@@ -50,6 +68,13 @@ mainMeterSchema.index(
 
 export type MainMeterDocument = InferSchemaType<typeof mainMeterSchema> & {
   _id: mongoose.Types.ObjectId
+}
+
+if (
+  mongoose.models.MainMeter &&
+  !mongoose.models.MainMeter.schema.path('billingMode')
+) {
+  delete mongoose.models.MainMeter
 }
 
 export const MainMeter =

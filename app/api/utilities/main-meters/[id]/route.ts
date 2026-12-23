@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+import {
+  getPreviousBillingMonth,
+  recalculateMonthlyAllocations,
+} from '@/lib/electricity-calculations'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import { MainMeter } from '@/models/main-meter'
+import { MonthlyElectricityCycle } from '@/models/monthly-electricity-allocation'
 import { Room } from '@/models/room'
 
 const cleanString = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
@@ -91,7 +96,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           meter.meterCategory = body.meterCategory
           if (body.meterCategory === 'own_use') {
             meter.assignedRooms = []
+            meter.billingMode = 'sub_meter'
+            meter.roomSplitPercentages = []
           }
+        }
+
+        if (body.billingMode === 'sub_meter' || body.billingMode === 'percentage') {
+          meter.billingMode = body.billingMode
         }
 
         if (body.location !== undefined) {
@@ -159,6 +170,34 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
             meter.assignedRooms = validRooms.map((r) => r._id)
           }
+        }
+
+        if (body.roomSplitPercentages !== undefined || meter.billingMode === 'percentage') {
+          const assignedSet = new Set<string>(meter.assignedRooms.map((r: unknown) => String(r)))
+          if (meter.billingMode === 'percentage' && assignedSet.size > 0) {
+            const rawSplits = Array.isArray(body.roomSplitPercentages)
+              ? body.roomSplitPercentages
+              : (meter.roomSplitPercentages ?? [])
+            const splitMap = new Map<string, number>()
+            for (const item of rawSplits) {
+              const rId = cleanString(item?.roomId)
+              const pct = Number(item?.percentage)
+              if (assignedSet.has(rId) && Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+                splitMap.set(rId, pct)
+              }
+            }
+            const cleanedSplits = Array.from(assignedSet).map((rId) => ({
+              roomId: new mongoose.Types.ObjectId(rId),
+              percentage: splitMap.get(rId) ?? 0,
+            }))
+            const totalPct = cleanedSplits.reduce((s, x) => s + x.percentage, 0)
+            if (Math.abs(totalPct - 100) > 0.01) {
+              throw new Error('INVALID_SPLIT_PERCENTAGE_TOTAL')
+            }
+            meter.roomSplitPercentages = cleanedSplits
+          } else if (meter.billingMode === 'sub_meter') {
+            meter.roomSplitPercentages = []
+          }
         } else if (nextStatus === 'inactive') {
           meter.assignedRooms = []
         } else if (nextStatus === 'active' && meter.assignedRooms.length > 0) {
@@ -189,6 +228,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       }
       if (message === 'INVALID_ROOMS' || message === 'DUPLICATE_ROOMS_IN_REQUEST') {
         return NextResponse.json({ error: 'Please select valid, non-duplicate rooms.' }, { status: 400 })
+      }
+      if (message === 'INVALID_SPLIT_PERCENTAGE_TOTAL') {
+        return NextResponse.json(
+          { error: 'Percentage split across assigned rooms must total exactly 100%.' },
+          { status: 400 },
+        )
       }
       if (message === 'INACTIVE_METER_ASSIGNMENT') {
         return NextResponse.json(
@@ -224,6 +269,20 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       throw error
     } finally {
       await session.endSession()
+    }
+
+    // Recalculate active draft months if billingMode or split percentages were updated
+    if (body.billingMode !== undefined || body.roomSplitPercentages !== undefined) {
+      const candidateMonths = Array.from(
+        new Set([getPreviousBillingMonth(), new Date().toISOString().slice(0, 7)]),
+      )
+      const draftCycles = await MonthlyElectricityCycle.find({
+        billingMonth: { $in: candidateMonths },
+        status: 'draft',
+      }).lean()
+      for (const c of draftCycles) {
+        await recalculateMonthlyAllocations(c.billingMonth).catch(() => {})
+      }
     }
 
     const updatedMainMeter = await MainMeter.findById(id)
