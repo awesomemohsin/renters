@@ -19,6 +19,8 @@ const unwrapBlobUrl = (url?: string | null): string => {
   return url
 }
 import { recordActivity } from '@/lib/activity-log'
+import { ensureBilingualResidentFields } from '@/lib/gemini-translate'
+import { sanitizeBlobFolderName } from '@/lib/resident-i18n'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import { computeBillCategoryState, fromPaisa, toPaisa } from '@/lib/monthly-billing'
 import { escapeRegex } from '@/lib/utils'
@@ -224,6 +226,17 @@ export async function POST(request: Request) {
 
     await connectToDatabase()
     await ensureRoomsExist()
+
+    const bilingual = await ensureBilingualResidentFields({
+      fullName,
+      nickname,
+      fatherName: cleanString(body.fatherName),
+      motherName: cleanString(body.motherName),
+      spouseName: partnerName || cleanString(body.spouseName),
+      permanentAddress,
+      en: body.en && typeof body.en === 'object' ? body.en : null,
+    })
+
     const session = await mongoose.startSession()
     let createdResidentId: mongoose.Types.ObjectId | null = null
 
@@ -239,8 +252,8 @@ export async function POST(request: Request) {
           {
             $set: {
               status: 'occupied',
-              currentResident: fullName,
-              currentResidentNickname: nickname || '',
+              currentResident: bilingual.bn.fullName || fullName,
+              currentResidentNickname: bilingual.bn.nickname || nickname || '',
               monthlyRent,
             },
           },
@@ -253,21 +266,22 @@ export async function POST(request: Request) {
         const [created] = await Resident.create(
           [
             {
-              fullName,
-              nickname,
+              fullName: bilingual.bn.fullName || fullName,
+              nickname: bilingual.bn.nickname || nickname,
               partnerName,
               partnerPhone,
               partnerNid,
-              spouseName: partnerName || cleanString(body.spouseName),
+              spouseName: bilingual.bn.spouseName || partnerName || cleanString(body.spouseName),
               spouseDateOfBirth: cleanString(body.spouseDateOfBirth),
-              fatherName: cleanString(body.fatherName),
-              motherName: cleanString(body.motherName),
+              fatherName: bilingual.bn.fatherName,
+              motherName: bilingual.bn.motherName,
               phone,
               alternativePhone: cleanString(body.alternativePhone),
               phoneImei: cleanString(body.phoneImei),
               nidNumber,
               dateOfBirth: cleanString(body.dateOfBirth),
-              permanentAddress,
+              permanentAddress: bilingual.bn.permanentAddress,
+              en: bilingual.en,
               presentAddress: cleanString(body.presentAddress),
               occupation: cleanString(body.occupation),
               emergencyContact: cleanString(body.emergencyContact),
@@ -321,11 +335,9 @@ export async function POST(request: Request) {
       const rmNum = (createdDoc?.roomId as { roomNumber?: number } | null)?.roomNumber
       if (createdDoc && rmNum) {
         const roomFolder = String(rmNum).padStart(2, '0')
-        const residentFolder = String(createdDoc.fullName || '')
-          .replace(/[\\/?#%:*"<>|\u0000-\u001f]+/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 60)
+        const residentFolder = sanitizeBlobFolderName(
+          createdDoc.en?.fullName || createdDoc.fullName,
+        )
         const fieldMap: Array<['profilePhoto' | 'spousePhoto' | 'nidFront' | 'nidBack', string]> = [
           ['profilePhoto', 'renter-photo'],
           ['spousePhoto', 'spouse-photo'],

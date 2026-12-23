@@ -19,6 +19,8 @@ const unwrapBlobUrl = (url?: string | null): string => {
   return url
 }
 import { recordActivity } from '@/lib/activity-log'
+import { ensureBilingualResidentFields } from '@/lib/gemini-translate'
+import { sanitizeBlobFolderName } from '@/lib/resident-i18n'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import { computeBillCategoryState } from '@/lib/monthly-billing'
 import { MonthlyBill } from '@/models/monthly-bill'
@@ -93,6 +95,39 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const body = await request.json()
     await connectToDatabase()
 
+    // Pre-translate any modified bilingual fields outside the MongoDB transaction
+    const hasBilingualUpdate =
+      body.action !== 'vacate' &&
+      ['fullName', 'nickname', 'fatherName', 'motherName', 'spouseName', 'permanentAddress'].some(
+        (k) => body[k] !== undefined,
+      )
+    let translatedPair: Awaited<ReturnType<typeof ensureBilingualResidentFields>> | null = null
+    if (hasBilingualUpdate) {
+      const existing = await Resident.findById(id)
+        .select('fullName nickname fatherName motherName spouseName permanentAddress en')
+        .lean()
+      if (existing) {
+        const pickChanged = (k: 'fullName' | 'nickname' | 'fatherName' | 'motherName' | 'spouseName' | 'permanentAddress') =>
+          body[k] !== undefined ? String(body[k] ?? '').trim() : String((existing as Record<string, unknown>)[k] ?? '')
+        const existingEn = (existing as { en?: Record<string, string> }).en || {}
+        const nextEn: Record<string, string> = {}
+        for (const k of ['fullName', 'nickname', 'fatherName', 'motherName', 'spouseName', 'permanentAddress'] as const) {
+          if (body[k] === undefined && existingEn[k]) {
+            nextEn[k] = existingEn[k]
+          }
+        }
+        translatedPair = await ensureBilingualResidentFields({
+          fullName: pickChanged('fullName'),
+          nickname: pickChanged('nickname'),
+          fatherName: pickChanged('fatherName'),
+          motherName: pickChanged('motherName'),
+          spouseName: pickChanged('spouseName'),
+          permanentAddress: pickChanged('permanentAddress'),
+          en: nextEn,
+        })
+      }
+    }
+
     const session = await mongoose.startSession()
     const blobUrlsToDelete: string[] = []
     try {
@@ -127,6 +162,16 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             if (body[key] !== undefined) {
               resident[key] = typeof body[key] === 'string' ? body[key].trim() : String(body[key] ?? '')
             }
+          }
+
+          if (translatedPair) {
+            resident.fullName = translatedPair.bn.fullName || resident.fullName
+            resident.nickname = translatedPair.bn.nickname
+            resident.fatherName = translatedPair.bn.fatherName
+            resident.motherName = translatedPair.bn.motherName
+            resident.spouseName = translatedPair.bn.spouseName
+            resident.permanentAddress = translatedPair.bn.permanentAddress
+            resident.en = translatedPair.en
           }
 
           if (!resident.fullName || resident.fullName.length < 2) {
@@ -264,11 +309,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       if (vacatedDoc) {
         const rmNum = (vacatedDoc.roomId as { roomNumber?: number } | null)?.roomNumber
         const roomFolder = rmNum ? String(rmNum).padStart(2, '0') : 'general'
-        const residentFolder = String(vacatedDoc.fullName || '')
-          .replace(/[\\/?#%:*"<>|\u0000-\u001f]+/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 60)
+        const residentFolder = sanitizeBlobFolderName(
+          vacatedDoc.en?.fullName || vacatedDoc.fullName,
+        )
         const photoFields = ['profilePhoto', 'spousePhoto', 'nidFront', 'nidBack'] as const
         let movedAny = false
 

@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     ] = await Promise.all([
       Room.find().select('roomNumber floor status monthlyRent currentResident currentResidentNickname').sort({ roomNumber: 1 }).lean(),
       Resident.find()
-        .select('fullName nickname phone email nidNumber profilePhoto partnerName spouseName partnerPhone partnerNid permanentAddress nidFront nidBack moveInDate moveOutDate rentPaymentType advanceBalance monthlyRent roomId status')
+        .select('fullName nickname en phone email nidNumber profilePhoto partnerName spouseName partnerPhone partnerNid permanentAddress nidFront nidBack moveInDate moveOutDate rentPaymentType advanceBalance monthlyRent roomId status')
         .sort({ createdAt: -1 })
         .lean(),
       SubMeter.find().select('roomId roomNumber meterNumber initialReading').sort({ roomNumber: 1 }).lean(),
@@ -154,6 +154,7 @@ export async function GET(request: Request) {
               _id: String(resident._id),
               fullName: resident.fullName,
               nickname: resident.nickname || '',
+              en: resident.en || null,
               phone: resident.phone,
               email: resident.email,
               nidNumber: resident.nidNumber || '',
@@ -175,6 +176,7 @@ export async function GET(request: Request) {
           _id: String(pr._id),
           fullName: pr.fullName,
           nickname: pr.nickname || '',
+          en: pr.en || null,
           phone: pr.phone,
           nidNumber: pr.nidNumber || '',
           photoUrl: pr.profilePhoto?.url || '',
