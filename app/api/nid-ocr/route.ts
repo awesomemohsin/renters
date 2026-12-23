@@ -180,18 +180,21 @@ Return ONLY valid JSON with this exact schema:
 
     if (side === 'back') {
       const prompt = `You are an expert OCR reader for Bangladesh National ID (NID) cards (both Smart NID and old laminated NID).
-Read the BACK side of this Bangladesh NID card image and extract the permanent address.
+Read the BACK side of this Bangladesh NID card image and extract the permanent address in BOTH Bangla and clean English.
 Return ONLY valid JSON with this exact schema:
 {
-  "permanentAddress": "Full address written after 'ঠিকানা:' in clean Bangla text (remove the 'ঠিকানা:' label itself). Empty string if unreadable."
+  "permanentAddress": "Full address written after 'ঠিকানা:' in clean Bangla text (without 'ঠিকানা:'). Empty string if unreadable.",
+  "permanentAddressEn": "Same permanent address translated/transliterated into clean Title Case English. Empty string if unreadable."
 }`
       const parsed = await callGeminiVision(apiKey, mimeType, base64Data, prompt)
       const address = normalizeText(parsed?.permanentAddress).replace(/^ঠিকানা\s*[:：\-]?\s*/i, '')
+      const addressEn = normalizeText(parsed?.permanentAddressEn).replace(/^Address\s*[:：\-]?\s*/i, '')
       return NextResponse.json({
         configured: true,
         side: 'back',
         data: {
           permanentAddress: address,
+          permanentAddressEn: addressEn,
         },
       })
     }
@@ -200,15 +203,19 @@ Return ONLY valid JSON with this exact schema:
 1) Bangladesh National ID (NID) Front (Smart NID or old laminated NID)
 2) Bangladesh Birth Registration Certificate (জন্ম নিবন্ধন সনদ — old English UPBD Form 3A, old Bangla জন্মনি ফরম-৩, old English BDR Form-3, or new bilingual BDRIS certificate with QR/barcode).
 
-Read this document image carefully and return ONLY valid JSON with this exact schema:
+Read this document image carefully and return ONLY valid JSON with BOTH Bangla and clean Title Case English for every name/address field (transliterate if the document only has one language):
 {
   "docType": "nid" or "birth_certificate",
-  "fullName": "The person's full name. Prefer BANGLA ('নাম:') if printed in Bangla; otherwise use the English Name. Empty string if not found.",
-  "fatherName": "Father's name. Prefer BANGLA ('পিতা:' / 'পিতার নাম:') if printed in Bangla; otherwise use English Father's Name. Empty string if not found.",
-  "motherName": "Mother's name. Prefer BANGLA ('মাতা:' / 'মাতার নাম:') if printed in Bangla; otherwise use English Mother's Name. Empty string if not found.",
-  "nidNumber": "For NID: the 10, 13, or 17-digit NID/ID number. For Birth Certificate: the 17-digit Birth Registration Number / BR Number / জন্ম নিবন্ধন নম্বর (convert Bangla digits to English, digits only, no spaces). Empty string if not found.",
-  "dateOfBirth": "Date of birth formatted strictly as YYYY-MM-DD (e.g. 1998-12-20). Note: Bangladesh dates are DD-MM-YYYY or DD/MM/YYYY or boxed DD MM YYYY — always convert to YYYY-MM-DD. Empty string if not found.",
-  "permanentAddress": "If Permanent Address / স্থায়ী ঠিকানা is printed on this image (such as on a Birth Certificate), return it (prefer Bangla if bilingual, otherwise English). Empty string if not printed on this image.",
+  "fullName": "Person's full name in natural BANGLA (use exact Bangla if printed; transliterate if English-only). Empty string if not found.",
+  "fullNameEn": "Person's full name in clean Title Case ENGLISH (use exact English if printed; transliterate if Bangla-only). Empty string if not found.",
+  "fatherName": "Father's name in natural BANGLA. Empty string if not found.",
+  "fatherNameEn": "Father's name in clean Title Case ENGLISH. Empty string if not found.",
+  "motherName": "Mother's name in natural BANGLA. Empty string if not found.",
+  "motherNameEn": "Mother's name in clean Title Case ENGLISH. Empty string if not found.",
+  "nidNumber": "For NID: 10, 13, or 17-digit NID/ID number. For Birth Certificate: 17-digit Birth Registration Number (English digits only, no spaces). Empty string if not found.",
+  "dateOfBirth": "Date of birth strictly as YYYY-MM-DD (convert DD-MM-YYYY, DD/MM/YYYY, or boxed DD MM YYYY). Empty string if not found.",
+  "permanentAddress": "If Permanent Address / স্থায়ী ঠিকানা is printed on this image (e.g. Birth Certificate), return it in natural BANGLA. Empty string if not printed.",
+  "permanentAddressEn": "Same Permanent Address in clean Title Case ENGLISH if printed on this image. Empty string if not printed.",
   "faceBox": [ymin, xmin, ymax, xmax] or null
 }
 Rules for faceBox:
@@ -224,11 +231,15 @@ Rules for faceBox:
       docType,
       data: {
         fullName: normalizeText(parsed?.fullName),
+        fullNameEn: normalizeText(parsed?.fullNameEn),
         fatherName: normalizeText(parsed?.fatherName),
+        fatherNameEn: normalizeText(parsed?.fatherNameEn),
         motherName: normalizeText(parsed?.motherName),
+        motherNameEn: normalizeText(parsed?.motherNameEn),
         nidNumber: normalizeDigits(parsed?.nidNumber),
         dateOfBirth: normalizeDate(parsed?.dateOfBirth),
         permanentAddress: normalizeText(parsed?.permanentAddress).replace(/^ঠিকানা\s*[:：\-]?\s*/i, ''),
+        permanentAddressEn: normalizeText(parsed?.permanentAddressEn).replace(/^Address\s*[:：\-]?\s*/i, ''),
         faceBox: docType === 'birth_certificate' ? null : normalizeFaceBox(parsed?.faceBox),
       },
     })
