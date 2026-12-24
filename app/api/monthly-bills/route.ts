@@ -228,13 +228,13 @@ export async function POST(request: Request) {
           )
           const electricityUnits = hasUsableAllocation ? (alloc?.consumption ?? 0) : 0
           const electricityMainMeterShare = hasUsableAllocation
-            ? (alloc?.mainMeterShare ?? 0)
+            ? Math.ceil(Math.max(0, alloc?.mainMeterShare ?? 0) - 1e-9)
             : 0
           const electricityAdditionalCharge = hasUsableAllocation
-            ? (alloc?.additionalCharge ?? 0)
+            ? Math.ceil(Math.max(0, alloc?.additionalCharge ?? 0) - 1e-9)
             : 0
           const totalElectricity = hasUsableAllocation
-            ? (alloc?.finalElectricityAmount ?? 0)
+            ? Math.ceil(Math.max(0, alloc?.finalElectricityAmount ?? 0) - 1e-9)
             : 0
 
           // WiFi is managed completely separately in the standalone WiFi module (/wifi)

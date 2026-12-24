@@ -327,8 +327,8 @@ export async function getMonthlyBillingWorkspace(billingMonth: string) {
       const hasFinalizedAllocation = Boolean(alloc && alloc.status === 'finalized')
 
       const mainMeterShare = alloc ? alloc.mainMeterShare : 0
-      const additionalCharge = alloc ? alloc.additionalCharge : 0
-      const totalElectricity = alloc ? alloc.finalElectricityAmount : 0
+      const additionalCharge = alloc ? Math.ceil(Math.max(0, alloc.additionalCharge) - 1e-9) : 0
+      const totalElectricity = alloc ? Math.ceil(Math.max(0, alloc.finalElectricityAmount) - 1e-9) : 0
       const wifiCharge = 0
       const previousOutstanding = priorUnpaidByResidentId.get(String(res._id)) ?? 0
       const estimatedTotalPayable = roundMoney(

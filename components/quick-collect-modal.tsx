@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
+import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
 import { formatRoomNumber } from '@/lib/utils'
 
 export type QuickActionMode = 'rent' | 'electricity' | 'wifi' | 'all' | 'advance' | 'reading'
@@ -29,6 +30,7 @@ export type QuickRoomItem = {
     _id: string
     fullName: string
     nickname?: string
+    en?: ResidentEnFields | null
     phone: string
     rentPaymentType?: 'running' | 'postpaid'
     advanceBalance?: number
@@ -72,22 +74,27 @@ export type QuickRoomItem = {
   } | null
 }
 
+const ceilTaka = (v: unknown) => {
+  const n = Number(v ?? 0)
+  return !Number.isFinite(n) || n <= 0 ? 0 : Math.ceil(n - 1e-9)
+}
+
 function getCategoryDue(room: QuickRoomItem, mode: QuickActionMode): number {
   if (mode === 'advance' || mode === 'reading') return 0
   const bill = room.bill
   if (bill) {
-    if (mode === 'rent') return Math.max(0, bill.monthlyRent - (bill.rentPaid ?? 0))
-    if (mode === 'electricity') return Math.max(0, bill.totalElectricity - (bill.electricityPaid ?? 0))
-    if (mode === 'wifi') return Math.max(0, bill.wifiCharge - (bill.wifiPaid ?? 0))
-    return Math.max(0, bill.remainingDue)
+    if (mode === 'rent') return ceilTaka(Math.max(0, bill.monthlyRent - (bill.rentPaid ?? 0)))
+    if (mode === 'electricity') return ceilTaka(Math.max(0, bill.totalElectricity - (bill.electricityPaid ?? 0)))
+    if (mode === 'wifi') return ceilTaka(Math.max(0, bill.wifiCharge - (bill.wifiPaid ?? 0)))
+    return ceilTaka(Math.max(0, bill.remainingDue))
   }
   // Fallback estimate if monthly bill is not generated yet (Rent + Electricity only; WiFi is separate)
-  if (mode === 'rent') return Number(room.monthlyRent ?? 0)
-  if (mode === 'electricity') return Number(room.electricityAllocation?.finalElectricityAmount ?? 0)
+  if (mode === 'rent') return ceilTaka(room.monthlyRent)
+  if (mode === 'electricity') return ceilTaka(room.electricityAllocation?.finalElectricityAmount)
   if (mode === 'wifi') return 0
   return (
-    Number(room.monthlyRent ?? 0) +
-    Number(room.electricityAllocation?.finalElectricityAmount ?? 0)
+    ceilTaka(room.monthlyRent) +
+    ceilTaka(room.electricityAllocation?.finalElectricityAmount)
   )
 }
 
@@ -753,7 +760,7 @@ export function QuickCollectModal({
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[11px] font-extrabold text-slate-950 truncate">
-                          R{formatRoomNumber(r.roomNumber)} · {r.resident?.nickname || r.resident?.fullName?.split(' ')[0]}
+                          R{formatRoomNumber(r.roomNumber)} · {getResidentNickname(lang, r.resident) || getResidentName(lang, r.resident)}
                         </span>
                         <span className={`text-[10px] font-bold shrink-0 ${isPaidAlready ? 'text-emerald-700' : 'text-slate-500'}`}>
                           {isPaidAlready ? (lang === 'bn' ? 'পরিশোধ' : 'Paid') : `৳${due.toLocaleString()}`}
@@ -945,7 +952,7 @@ export function QuickCollectModal({
                 {t('qcNoOccupiedRooms')}
               </p>
             ) : (
-              <div className="grid grid-cols-5 sm:grid-cols-6 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
                 {filteredRooms.map((r) => {
                   const isSelected = selectedRoom?._id === r._id
                   const due = getCategoryDue(r, mode)
@@ -956,7 +963,7 @@ export function QuickCollectModal({
                       key={r._id}
                       type="button"
                       onClick={() => handleSelectRoom(r)}
-                      className={`flex flex-col items-center justify-center rounded-xl border px-1 py-1.5 text-center transition active:scale-95 ${
+                      className={`flex flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition active:scale-95 ${
                         isSelected
                           ? 'border-indigo-600 bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs'
                           : isPaid
@@ -968,11 +975,11 @@ export function QuickCollectModal({
                         {formatRoomNumber(r.roomNumber)}
                       </span>
                       <span
-                        className={`mt-0.5 text-[9px] leading-tight truncate max-w-full ${
+                        className={`mt-0.5 text-[10px] leading-tight truncate max-w-full ${
                           isSelected ? 'text-indigo-100' : isPaid ? 'text-emerald-700' : 'text-slate-500'
                         }`}
                       >
-                        {r.resident?.nickname || r.resident?.fullName?.split(' ')[0] || '—'}
+                        {getResidentNickname(lang, r.resident) || getResidentName(lang, r.resident) || '—'}
                       </span>
                     </button>
                   )
