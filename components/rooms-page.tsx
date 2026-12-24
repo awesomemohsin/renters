@@ -1,19 +1,24 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronRight, CircleDollarSign, DoorOpen, Pencil, Users, type LucideIcon } from 'lucide-react'
+import Link from 'next/link'
+import { ArrowLeftRight, ChevronRight, CircleDollarSign, DoorOpen, Pencil, Users, type LucideIcon } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { Button } from '@/components/ui/button'
+import { pickLocalized } from '@/lib/resident-i18n'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
 type Room = {
+  _id: string
   roomNumber: number
   floor: number
   status: 'occupied' | 'vacant'
   monthlyRent: number | null
+  currentResidentId?: string | null
   currentResident: string | null
   currentResidentNickname?: string | null
+  currentResidentEn?: { fullName?: string; nickname?: string } | null
 }
 
 const floors = [
@@ -36,14 +41,21 @@ export function RoomsPage() {
   const [isSaving, setIsSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [switchOpen, setSwitchOpen] = useState(false)
+  const [targetRoomId, setTargetRoomId] = useState('')
+  const [switching, setSwitching] = useState(false)
 
-  useEffect(() => {
+  const loadRooms = () => {
     setLoading(true)
     fetch('/api/rooms')
       .then((response) => response.json())
       .then((data) => setRooms(data.rooms ?? []))
       .catch(() => setError('Unable to load rooms.'))
       .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadRooms()
   }, [])
 
   const filteredRooms = useMemo(
@@ -62,7 +74,39 @@ export function RoomsPage() {
     setSelectedRoom(room)
     setRent(room.monthlyRent == null ? '' : String(room.monthlyRent))
     setStatus(room.status)
+    setSwitchOpen(false)
+    setTargetRoomId('')
     setError('')
+  }
+
+  const handleRoomSwitch = async () => {
+    if (!selectedRoom?.currentResidentId || !targetRoomId) return
+    const targetRoom = rooms.find((r) => r._id === targetRoomId)
+    setSwitching(true)
+    setError('')
+    try {
+      const res = await fetch(`/api/residents/${selectedRoom.currentResidentId}/shift-room`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetRoomId,
+          allowSwap: targetRoom?.status === 'occupied',
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setError(data.error ?? (isBn ? 'রুম পরিবর্তন করা যায়নি।' : 'Unable to switch room.'))
+      } else {
+        setSelectedRoom(null)
+        setSwitchOpen(false)
+        setTargetRoomId('')
+        loadRooms()
+      }
+    } catch {
+      setError(isBn ? 'নেটওয়ার্ক সমস্যা হয়েছে।' : 'Network error.')
+    } finally {
+      setSwitching(false)
+    }
   }
 
   const saveRoom = async (event: React.FormEvent) => {
@@ -169,13 +213,13 @@ export function RoomsPage() {
             <div className="flex items-start justify-between gap-1">
               <div className="min-w-0">
                 <p className="text-xs sm:text-xl font-bold tracking-tight text-slate-950 truncate">
-                  {room.status === 'occupied' && room.currentResidentNickname
-                    ? `(${room.currentResidentNickname} - ${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(room.roomNumber)})`
+                  {room.status === 'occupied' && pickLocalized(lang, room.currentResidentNickname, room.currentResidentEn?.nickname)
+                    ? `(${pickLocalized(lang, room.currentResidentNickname, room.currentResidentEn?.nickname)} - ${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(room.roomNumber)})`
                     : `${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(room.roomNumber)}`}
                 </p>
                 <p className="mt-0.5 text-[10.5px] sm:text-xs text-slate-500 truncate">
                   {isBn ? `${room.floor} তলা` : `F${room.floor}`}
-                  {room.currentResident ? ` · ${room.currentResident}` : ''}
+                  {room.currentResident ? ` · ${pickLocalized(lang, room.currentResident, room.currentResidentEn?.fullName)}` : ''}
                 </p>
               </div>
               <ChevronRight aria-hidden="true" className="size-3.5 sm:size-5 text-slate-300 transition group-hover:text-slate-700 shrink-0" />
@@ -249,11 +293,93 @@ export function RoomsPage() {
                   className="h-9 sm:h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm font-normal"
                 />
               </label>
-              <div className="rounded-xl bg-slate-50 p-3 text-xs sm:text-sm text-slate-500">
-                {isBn ? 'বর্তমান ভাড়াটিয়া:' : 'Current resident:'}{' '}
-                <span className="font-semibold text-slate-800">
-                  {selectedRoom.currentResident || (isBn ? 'কেউ নেই' : 'Not assigned')}
-                </span>
+              <div className="rounded-xl bg-slate-50 p-3 text-xs sm:text-sm text-slate-500 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    {isBn ? 'বর্তমান ভাড়াটিয়া:' : 'Current resident:'}{' '}
+                    <span className="font-semibold text-slate-800">
+                      {selectedRoom.currentResident
+                        ? pickLocalized(lang, selectedRoom.currentResident, selectedRoom.currentResidentEn?.fullName)
+                        : isBn
+                          ? 'কেউ নেই'
+                          : 'Not assigned'}
+                    </span>
+                  </div>
+                  {selectedRoom.currentResidentId && (
+                    <Link
+                      href={`/residents/${selectedRoom.currentResidentId}`}
+                      className="text-xs font-semibold text-indigo-600 hover:underline shrink-0"
+                    >
+                      {isBn ? 'প্রোফাইল →' : 'Profile →'}
+                    </Link>
+                  )}
+                </div>
+                {selectedRoom.currentResidentId && (
+                  <div className="pt-1 border-t border-slate-200/70">
+                    {!switchOpen ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setSwitchOpen(true)}
+                        className="w-full border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                      >
+                        <ArrowLeftRight className="size-3.5" />
+                        {isBn ? 'এই ভাড়াটিয়ার রুম পরিবর্তন / Swap করুন' : 'Switch / Swap resident room'}
+                      </Button>
+                    ) : (
+                      <div className="space-y-2">
+                        <select
+                          value={targetRoomId}
+                          onChange={(e) => setTargetRoomId(e.target.value)}
+                          className="h-9 w-full rounded-xl border border-indigo-200 bg-white px-2.5 text-xs text-slate-800"
+                        >
+                          <option value="">{isBn ? 'নতুন রুম নির্বাচন করুন' : 'Choose destination room'}</option>
+                          {rooms
+                            .filter((r) => r._id !== selectedRoom._id)
+                            .map((r) => (
+                              <option key={r._id} value={r._id}>
+                                {isBn ? `রুম ${formatRoomNumber(r.roomNumber)}` : `Room ${formatRoomNumber(r.roomNumber)}`}
+                                {r.status === 'occupied'
+                                  ? ` — ${pickLocalized(lang, r.currentResident, r.currentResidentEn?.fullName)} (Swap)`
+                                  : isBn
+                                    ? ' (খালি)'
+                                    : ' (Vacant)'}
+                              </option>
+                            ))}
+                        </select>
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            size="xs"
+                            disabled={!targetRoomId || switching}
+                            onClick={handleRoomSwitch}
+                            className="flex-1"
+                          >
+                            {switching
+                              ? isBn
+                                ? 'পরিবর্তন হচ্ছে...'
+                                : 'Switching...'
+                              : isBn
+                                ? 'নিশ্চিত করুন'
+                                : 'Confirm switch'}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            onClick={() => {
+                              setSwitchOpen(false)
+                              setTargetRoomId('')
+                            }}
+                          >
+                            {isBn ? 'বাতিল' : 'Cancel'}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               {error && <p className="text-xs sm:text-sm text-red-600">{error}</p>}
               <Button type="submit" disabled={isSaving} className="mt-1">

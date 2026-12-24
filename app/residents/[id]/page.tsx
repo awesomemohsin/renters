@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Eye,
   Pencil,
   RotateCcw,
@@ -181,6 +182,25 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
   const [editError, setEditError] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
 
+  // Room Change / Switch / Swap modal state
+  type RoomOption = {
+    _id: string
+    roomNumber: number
+    floor: number
+    status: 'occupied' | 'vacant'
+    monthlyRent: number | null
+    currentResident?: string | null
+  }
+  const [shiftOpen, setShiftOpen] = useState(false)
+  const [allRooms, setAllRooms] = useState<RoomOption[]>([])
+  const [loadingRooms, setLoadingRooms] = useState(false)
+  const [targetRoomId, setTargetRoomId] = useState('')
+  const [shiftDate, setShiftDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [shiftRent, setShiftRent] = useState('')
+  const [shiftNotes, setShiftNotes] = useState('')
+  const [shiftError, setShiftError] = useState('')
+  const [savingShift, setSavingShift] = useState(false)
+
   // Detailed payment view & controlled reversal state
   const [selectedPayment, setSelectedPayment] = useState<PaymentRecord | null>(null)
   const [reversingId, setReversingId] = useState<string | null>(null)
@@ -216,6 +236,66 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
     setEditForm(toEditForm(resident))
     setEditError('')
     setEditOpen(true)
+  }
+
+  const openShiftModal = async () => {
+    if (!resident) return
+    setShiftOpen(true)
+    setTargetRoomId('')
+    setShiftDate(new Date().toISOString().slice(0, 10))
+    setShiftRent(String(resident.monthlyRent ?? ''))
+    setShiftNotes('')
+    setShiftError('')
+    setLoadingRooms(true)
+    try {
+      const res = await fetch('/api/rooms')
+      const data = await res.json()
+      if (res.ok && Array.isArray(data.rooms)) {
+        setAllRooms(data.rooms)
+      }
+    } finally {
+      setLoadingRooms(false)
+    }
+  }
+
+  const handleSelectShiftRoom = (roomId: string) => {
+    setTargetRoomId(roomId)
+    const found = allRooms.find((r) => r._id === roomId)
+    if (found && found.monthlyRent != null) {
+      setShiftRent(String(found.monthlyRent))
+    }
+  }
+
+  const saveShiftRoom = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!resident || !targetRoomId) return
+    const targetRoom = allRooms.find((r) => r._id === targetRoomId)
+    setSavingShift(true)
+    setShiftError('')
+    try {
+      const res = await fetch(`/api/residents/${resident._id}/shift-room`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetRoomId,
+          shiftDate,
+          newMonthlyRent: shiftRent ? Number(shiftRent) : undefined,
+          notes: shiftNotes,
+          allowSwap: targetRoom?.status === 'occupied',
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setShiftError(data.error || (lang === 'bn' ? 'রুম পরিবর্তন করা যায়নি।' : 'Unable to switch room.'))
+      } else {
+        setShiftOpen(false)
+        await loadProfile(resident._id)
+      }
+    } catch {
+      setShiftError(lang === 'bn' ? 'নেটওয়ার্ক সমস্যা হয়েছে।' : 'Network error.')
+    } finally {
+      setSavingShift(false)
+    }
   }
 
   const updateField = (key: keyof EditForm, value: string) => {
@@ -397,7 +477,9 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               </div>
             )}
             <div>
-              <p className="text-[11px] sm:text-xs text-slate-500">Resident profile</p>
+              <p className="text-[11px] sm:text-xs text-slate-500">
+                {lang === 'bn' ? 'ভাড়াটিয়ার প্রোফাইল' : 'Resident profile'}
+              </p>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">{displayName}</h1>
                 {displayNickname && (
@@ -407,18 +489,29 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                 )}
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
-                {resident.status === 'active' ? 'Active resident' : 'Historical resident record'}
+                {resident.status === 'active'
+                  ? lang === 'bn'
+                    ? 'বর্তমান ভাড়াটিয়া'
+                    : 'Active resident'
+                  : lang === 'bn'
+                    ? 'পুরনো ভাড়াটিয়ার রেকর্ড'
+                    : 'Historical resident record'}
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center shrink-0">
-            <Button variant="outline" size="sm" onClick={openEdit} className="w-full sm:w-auto text-xs sm:text-sm">
-              <Pencil data-icon="inline-start" className="size-3.5" /> Edit profile
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button variant="outline" size="sm" onClick={openEdit} className="text-xs sm:text-sm">
+              <Pencil data-icon="inline-start" className="size-3.5" /> {lang === 'bn' ? 'এডিট' : 'Edit profile'}
             </Button>
             {resident.status === 'active' && (
-              <Button variant="outline" size="sm" onClick={vacate} disabled={busy} className="w-full sm:w-auto text-xs sm:text-sm">
-                {busy ? 'Vacating...' : 'Vacate room'}
-              </Button>
+              <>
+                <Button variant="outline" size="sm" onClick={openShiftModal} className="text-xs sm:text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50">
+                  <ArrowLeftRight data-icon="inline-start" className="size-3.5" /> {lang === 'bn' ? 'রুম পরিবর্তন' : 'Switch room'}
+                </Button>
+                <Button variant="outline" size="sm" onClick={vacate} disabled={busy} className="text-xs sm:text-sm">
+                  {busy ? (lang === 'bn' ? 'খালি হচ্ছে...' : 'Vacating...') : lang === 'bn' ? 'রুম খালি করুন' : 'Vacate room'}
+                </Button>
+              </>
             )}
           </div>
         </div>
@@ -434,8 +527,8 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               </h2>
               <p className="text-[11px] text-slate-500">
                 {lang === 'bn'
-                  ? 'ক্যামেরা বা গ্যালারি থেকে ছবি আপলোড, পরিবর্তন বা ডিলিট করুন (ডিলিট করলে স্টোরেজ থেকেও মুছে যাবে)।'
-                  : 'Upload via camera or gallery, replace, or delete images (deleting also removes the file from Vercel Blob).'}
+                  ? 'ছবি ও ডকুমেন্ট আপলোড, পরিবর্তন বা মুছে ফেলুন।'
+                  : 'Upload, replace, or remove photos and documents.'}
               </p>
             </div>
             {resident.status === 'inactive' && (
@@ -482,7 +575,9 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
 
         <div className="mt-4 sm:mt-6 grid gap-4 sm:gap-6 lg:grid-cols-[1.2fr_0.8fr]">
           <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs">
-            <h2 className="text-sm sm:text-base font-semibold text-slate-950">Personal details</h2>
+            <h2 className="text-sm sm:text-base font-semibold text-slate-950">
+              {lang === 'bn' ? 'ব্যক্তিগত তথ্য' : 'Personal details'}
+            </h2>
             <div className="mt-4 sm:mt-5 grid grid-cols-2 gap-x-3 sm:gap-x-6 gap-y-3 sm:gap-y-4">
               {fields.map(([label, value]) => {
                 const isPhoneField =
@@ -498,7 +593,9 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                         <PhoneActions phone={value} />
                       </div>
                     ) : (
-                      <p className="mt-0.5 text-xs sm:text-sm text-slate-800 break-words">{value || 'Not provided'}</p>
+                      <p className="mt-0.5 text-xs sm:text-sm text-slate-800 break-words">
+                        {value || (lang === 'bn' ? 'দেওয়া হয়নি' : 'Not provided')}
+                      </p>
                     )}
                   </div>
                 )
@@ -507,49 +604,94 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs">
-            <h2 className="text-sm sm:text-base font-semibold text-slate-950">Rental details</h2>
+            <h2 className="text-sm sm:text-base font-semibold text-slate-950">
+              {lang === 'bn' ? 'ভাড়ার তথ্য' : 'Rental details'}
+            </h2>
             <dl className="mt-4 sm:mt-5 flex flex-col gap-3 sm:gap-4 text-xs sm:text-sm">
               <div>
                 <dt className="text-xs uppercase tracking-wide text-slate-400">
-                  {resident.status === 'active' ? 'Assigned room' : 'Previous room'}
+                  {resident.status === 'active'
+                    ? lang === 'bn'
+                      ? 'বর্তমান রুম'
+                      : 'Assigned room'
+                    : lang === 'bn'
+                      ? 'আগের রুম'
+                      : 'Previous room'}
                 </dt>
                 <dd className="mt-1 text-slate-800">
                   {resident.roomId
-                    ? `Room ${formatRoomNumber(resident.roomId.roomNumber)}${resident.status === 'inactive' ? ' (Vacated)' : ''
-                    }`
-                    : 'Vacated'}
+                    ? `${lang === 'bn' ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)}${
+                        resident.status === 'inactive'
+                          ? lang === 'bn'
+                            ? ' (খালি)'
+                            : ' (Vacated)'
+                          : ''
+                      }`
+                    : lang === 'bn'
+                      ? 'খালি'
+                      : 'Vacated'}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">Floor</dt>
-                <dd className="mt-1 text-slate-800">{resident.roomId ? `Floor ${resident.roomId.floor}` : '—'}</dd>
+                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                  {lang === 'bn' ? 'ফ্লোর' : 'Floor'}
+                </dt>
+                <dd className="mt-1 text-slate-800">
+                  {resident.roomId ? (lang === 'bn' ? `${resident.roomId.floor} তলা` : `Floor ${resident.roomId.floor}`) : '—'}
+                </dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">Monthly rent</dt>
+                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                  {lang === 'bn' ? 'মাসিক ভাড়া' : 'Monthly rent'}
+                </dt>
                 <dd className="mt-1 text-slate-800">{formatCurrency(resident.monthlyRent)}</dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">Advance credit balance</dt>
+                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                  {lang === 'bn' ? 'অগ্রিম ব্যালেন্স' : 'Advance credit balance'}
+                </dt>
                 <dd className="mt-1 font-medium text-emerald-700">{formatCurrency(resident.advanceBalance ?? 0)}</dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">Move-in date</dt>
+                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                  {lang === 'bn' ? 'ওঠার তারিখ' : 'Move-in date'}
+                </dt>
                 <dd className="mt-1 text-slate-800">{resident.moveInDate}</dd>
               </div>
               {(resident.status === 'inactive' || resident.moveOutDate) && (
                 <div>
-                  <dt className="text-xs uppercase tracking-wide text-slate-400">Move-out date</dt>
-                  <dd className="mt-1 text-slate-800">{resident.moveOutDate || 'Not recorded'}</dd>
+                  <dt className="text-xs uppercase tracking-wide text-slate-400">
+                    {lang === 'bn' ? 'ছেড়ে যাওয়ার তারিখ' : 'Move-out date'}
+                  </dt>
+                  <dd className="mt-1 text-slate-800">
+                    {resident.moveOutDate || (lang === 'bn' ? 'রেকর্ড নেই' : 'Not recorded')}
+                  </dd>
                 </div>
               )}
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">Security deposit</dt>
-                <dd className="mt-1 text-slate-800">{formatCurrency(resident.securityDeposit)}</dd>
+                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                  {lang === 'bn' ? 'জামানত / অ্যাডভান্স' : 'Security deposit'}
+                </dt>
+                <dd className="mt-1 text-slate-800">
+                  {resident.securityDeposit != null
+                    ? formatCurrency(resident.securityDeposit)
+                    : lang === 'bn'
+                      ? 'দেওয়া হয়নি'
+                      : 'Not set'}
+                </dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">Current status</dt>
+                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                  {lang === 'bn' ? 'বর্তমান অবস্থা' : 'Current status'}
+                </dt>
                 <dd className={`mt-1 font-medium ${resident.status === 'active' ? 'text-emerald-600' : 'text-slate-500'}`}>
-                  {resident.status === 'active' ? 'Active' : 'Inactive'}
+                  {resident.status === 'active'
+                    ? lang === 'bn'
+                      ? 'চালু'
+                      : 'Active'
+                    : lang === 'bn'
+                      ? 'ছেড়ে দিয়েছে'
+                      : 'Inactive'}
                 </dd>
               </div>
             </dl>
@@ -687,18 +829,21 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
           )}
         </section>
 
-        {/* Payment History Section (Command 06 Section 8) */}
-        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6">
+        {/* Payment History Section */}
+        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-semibold text-slate-950">Payment History</h2>
+              <h2 className="font-semibold text-slate-950">
+                {lang === 'bn' ? 'পেমেন্টের ইতিহাস' : 'Payment History'}
+              </h2>
               <p className="mt-1 text-xs text-slate-500">
-                Permanent record of all payments and manual allocations for {resident.fullName}. Payment records are
-                never deleted; reversals preserve the full audit trail.
+                {lang === 'bn'
+                  ? `${displayName}-এর সকল জমা ও বিলের স্থায়ী রেকর্ড।`
+                  : `All payment records for ${displayName}.`}
               </p>
             </div>
             <Link href="/monthly-records" className="text-xs font-medium text-slate-600 underline hover:text-slate-950">
-              Open Monthly Billing Workspace →
+              {lang === 'bn' ? 'মাসিক বিল পেজে যান →' : 'Open Monthly Bills →'}
             </Link>
           </div>
 
@@ -758,7 +903,9 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               </div>
             ))}
             {payments.length === 0 && (
-              <p className="py-6 text-center text-xs text-slate-400">No payments recorded yet.</p>
+              <p className="py-6 text-center text-xs text-slate-400">
+                {lang === 'bn' ? 'এখনো কোনো পেমেন্ট রেকর্ড নেই।' : 'No payments recorded yet.'}
+              </p>
             )}
           </div>
 
@@ -766,17 +913,17 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
             <table className="w-full min-w-[900px] text-left text-xs">
               <thead className="border-b border-slate-100 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-400">
                 <tr>
-                  <th className="px-3 py-3">Payment Date</th>
-                  <th className="px-3 py-3">Billing Month</th>
-                  <th className="px-3 py-3">Amount Received</th>
-                  <th className="px-3 py-3">Rent Alloc.</th>
-                  <th className="px-3 py-3">Electricity Alloc.</th>
-                  <th className="px-3 py-3">WiFi Alloc.</th>
-                  <th className="px-3 py-3">Other Allocations</th>
-                  <th className="px-3 py-3">Payment Method</th>
-                  <th className="px-3 py-3">Transaction Ref.</th>
-                  <th className="px-3 py-3">Status</th>
-                  <th className="px-3 py-3 text-right">Actions</th>
+                  <th className="px-3 py-3">{lang === 'bn' ? 'তারিখ' : 'Payment Date'}</th>
+                  <th className="px-3 py-3">{lang === 'bn' ? 'বিলের মাস' : 'Billing Month'}</th>
+                  <th className="px-3 py-3">{lang === 'bn' ? 'মোট জমা' : 'Amount Received'}</th>
+                  <th className="px-3 py-3">{lang === 'bn' ? 'ভাড়া' : 'Rent'}</th>
+                  <th className="px-3 py-3">{lang === 'bn' ? 'বিদ্যুৎ' : 'Electricity'}</th>
+                  <th className="px-3 py-3">{lang === 'bn' ? 'ওয়াইফাই' : 'WiFi'}</th>
+                  <th className="px-3 py-3">{lang === 'bn' ? 'অন্যান্য' : 'Other'}</th>
+                  <th className="px-3 py-3">{lang === 'bn' ? 'মাধ্যম' : 'Method'}</th>
+                  <th className="px-3 py-3">{lang === 'bn' ? 'রেফারেন্স' : 'Ref.'}</th>
+                  <th className="px-3 py-3">{lang === 'bn' ? 'অবস্থা' : 'Status'}</th>
+                  <th className="px-3 py-3 text-right">{lang === 'bn' ? 'অ্যাকশন' : 'Actions'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -844,7 +991,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                 {payments.length === 0 && (
                   <tr>
                     <td colSpan={11} className="px-4 py-10 text-center text-xs text-slate-400">
-                      No payment records found for this resident yet.
+                      {lang === 'bn' ? 'এখনো কোনো পেমেন্ট রেকর্ড নেই।' : 'No payment records found for this resident yet.'}
                     </td>
                   </tr>
                 )}
@@ -877,13 +1024,6 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
               </Button>
             </div>
           )}
-        </section>
-
-        <section className="mt-6 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6">
-          <h2 className="font-semibold">Documents</h2>
-          <p className="mt-2 text-sm text-slate-500">
-            Document uploads are unavailable until a storage provider is configured. No files are stored in MongoDB.
-          </p>
         </section>
 
         {/* Detailed Payment Modal */}
@@ -1003,7 +1143,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                   </label>
                 ))}
                 <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                  Monthly rent *
+                  {lang === 'bn' ? 'মাসিক ভাড়া (৳) *' : 'Monthly rent *'}
                   <input
                     required
                     min="0"
@@ -1014,18 +1154,18 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                  Rent cycle
+                  {lang === 'bn' ? 'ভাড়ার ধরন' : 'Rent cycle'}
                   <select
                     value={editForm.rentPaymentType}
                     onChange={(e) => updateField('rentPaymentType', e.target.value)}
                     className="h-8.5 sm:h-10 rounded-xl border border-slate-200 bg-white px-2 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
                   >
-                    <option value="running">Running (চলতি মাস)</option>
-                    <option value="postpaid">Postpaid (মাস শেষে)</option>
+                    <option value="running">{lang === 'bn' ? 'চলতি মাস (অগ্রিম)' : 'Running (current month)'}</option>
+                    <option value="postpaid">{lang === 'bn' ? 'মাস শেষে (থাকার পর)' : 'Postpaid (after stay)'}</option>
                   </select>
                 </label>
                 <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                  WiFi charge
+                  {lang === 'bn' ? 'ওয়াইফাই বিল (৳)' : 'WiFi charge'}
                   <input
                     min="0"
                     type="number"
@@ -1035,7 +1175,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
-                  Security deposit
+                  {lang === 'bn' ? 'জামানত / অ্যাডভান্স (৳)' : 'Security deposit'}
                   <input
                     min="0"
                     type="number"
@@ -1055,10 +1195,16 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                   </span>
                   <div className="flex gap-2">
                     <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
-                      Cancel
+                      {lang === 'bn' ? 'বাতিল' : 'Cancel'}
                     </Button>
                     <Button type="submit" disabled={savingEdit}>
-                      {savingEdit ? 'Saving...' : 'Save changes'}
+                      {savingEdit
+                        ? lang === 'bn'
+                          ? 'সেভ হচ্ছে...'
+                          : 'Saving...'
+                        : lang === 'bn'
+                          ? 'সেভ করুন'
+                          : 'Save changes'}
                     </Button>
                   </div>
                 </div>
@@ -1066,6 +1212,152 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
             </div>
           </div>
         )}
+
+        {shiftOpen && resident.status === 'active' && (() => {
+          const currentRoomId = resident.roomId?._id
+          const otherRooms = allRooms.filter((r) => r._id !== currentRoomId)
+          const vacantRooms = otherRooms.filter((r) => r.status === 'vacant')
+          const occupiedRooms = otherRooms.filter((r) => r.status === 'occupied')
+          const selectedTarget = allRooms.find((r) => r._id === targetRoomId)
+          return (
+            <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center overflow-y-auto bg-slate-950/40 backdrop-blur-xs p-2 sm:p-4">
+              <div
+                role="dialog"
+                aria-modal="true"
+                className="my-auto w-full max-w-md rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-indigo-100"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-semibold text-indigo-600">
+                      {lang === 'bn' ? 'রুম পরিবর্তন / অদলবদল' : 'Change or Swap Room'}
+                    </p>
+                    <h3 className="text-base sm:text-xl font-bold text-slate-950">
+                      {displayName}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {resident.roomId
+                        ? lang === 'bn'
+                          ? `বর্তমান রুম: রুম ${formatRoomNumber(resident.roomId.roomNumber)} (${resident.roomId.floor} তলা)`
+                          : `Current: Room ${formatRoomNumber(resident.roomId.roomNumber)} (Floor ${resident.roomId.floor})`
+                        : ''}
+                    </p>
+                  </div>
+                  <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setShiftOpen(false)}>
+                    <X />
+                  </Button>
+                </div>
+
+                <form onSubmit={saveShiftRoom} className="mt-4 space-y-3">
+                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700">
+                    {lang === 'bn' ? 'নতুন রুম নির্বাচন করুন *' : 'Select destination room *'}
+                    <select
+                      required
+                      disabled={loadingRooms}
+                      value={targetRoomId}
+                      onChange={(e) => handleSelectShiftRoom(e.target.value)}
+                      className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="">
+                        {loadingRooms
+                          ? lang === 'bn'
+                            ? 'রুম লোড হচ্ছে...'
+                            : 'Loading rooms...'
+                          : lang === 'bn'
+                            ? 'রুম বাছুন'
+                            : 'Choose a room'}
+                      </option>
+                      {vacantRooms.length > 0 && (
+                        <optgroup label={lang === 'bn' ? 'খালি রুম (সরাসরি শিফট)' : 'Vacant rooms (Direct move)'}>
+                          {vacantRooms.map((r) => (
+                            <option key={r._id} value={r._id}>
+                              {lang === 'bn'
+                                ? `রুম ${formatRoomNumber(r.roomNumber)} · ${r.floor} তলা (খালি)`
+                                : `Room ${formatRoomNumber(r.roomNumber)} · Floor ${r.floor} (Vacant)`}
+                              {r.monthlyRent != null ? ` — ${formatCurrency(r.monthlyRent)}` : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {occupiedRooms.length > 0 && (
+                        <optgroup label={lang === 'bn' ? 'ভাড়া আছে (রুম অদলবদল / Swap)' : 'Occupied rooms (Swap residents)'}>
+                          {occupiedRooms.map((r) => (
+                            <option key={r._id} value={r._id}>
+                              {lang === 'bn'
+                                ? `রুম ${formatRoomNumber(r.roomNumber)} · ${r.currentResident || 'ভাড়াটিয়া'} (Swap)`
+                                : `Room ${formatRoomNumber(r.roomNumber)} · ${r.currentResident || 'Occupied'} (Swap)`}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </label>
+
+                  {selectedTarget?.status === 'occupied' && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      {lang === 'bn'
+                        ? `রুম ${formatRoomNumber(selectedTarget.roomNumber)}-এর ভাড়াটিয়া (${selectedTarget.currentResident || ''}) এবং ${displayName}-এর রুম একে অপরের সাথে অদলবদল (Swap) হয়ে যাবে।`
+                        : `Room ${formatRoomNumber(selectedTarget.roomNumber)} (${selectedTarget.currentResident || ''}) and ${displayName} will swap rooms atomically.`}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700">
+                      {lang === 'bn' ? 'পরিবর্তনের তারিখ' : 'Shift date'}
+                      <input
+                        type="date"
+                        value={shiftDate}
+                        onChange={(e) => setShiftDate(e.target.value)}
+                        className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700">
+                      {lang === 'bn' ? 'নতুন মাসিক ভাড়া (৳)' : 'New monthly rent (৳)'}
+                      <input
+                        type="number"
+                        min="0"
+                        value={shiftRent}
+                        onChange={(e) => setShiftRent(e.target.value)}
+                        className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700">
+                    {lang === 'bn' ? 'কারণ / নোট' : 'Reason / Note'}
+                    <input
+                      type="text"
+                      value={shiftNotes}
+                      onChange={(e) => setShiftNotes(e.target.value)}
+                      placeholder={lang === 'bn' ? 'যেমন: বড় রুমে শিফট / ভুল রুম সংশোধন' : 'e.g. Upgraded room / correction'}
+                      className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs sm:text-sm font-normal focus:border-indigo-500 focus:outline-none"
+                    />
+                  </label>
+
+                  {shiftError && <p className="text-xs font-medium text-red-600">{shiftError}</p>}
+
+                  <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                    <Button type="button" variant="outline" onClick={() => setShiftOpen(false)}>
+                      {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                    </Button>
+                    <Button type="submit" disabled={savingShift || !targetRoomId}>
+                      {savingShift
+                        ? lang === 'bn'
+                          ? 'পরিবর্তন হচ্ছে...'
+                          : 'Switching...'
+                        : selectedTarget?.status === 'occupied'
+                          ? lang === 'bn'
+                            ? 'রুম অদলবদল করুন'
+                            : 'Swap rooms'
+                          : lang === 'bn'
+                            ? 'রুম পরিবর্তন করুন'
+                            : 'Switch room'}
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )
+        })()}
       </main>
     </RentersShell>
   )
