@@ -1773,45 +1773,6 @@ export function DashboardPage() {
                           </div>
                         )}
 
-                        {/* Tenancy Actions: Shift Room & Vacate (Same Row) */}
-                        <div className="mt-5 pt-4 border-t border-slate-200/60 grid grid-cols-2 gap-2">
-                          {!showShiftModal && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowShiftModal(true)
-                                setShiftMessage(null)
-                                setShiftRent(
-                                  String(activeRoom.resident?.monthlyRent || activeRoom.monthlyRent || ''),
-                                )
-                              }}
-                              className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 py-2 px-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition shadow-xs"
-                            >
-                              <RefreshCw className="size-3.5 shrink-0" />
-                              <span>{lang === 'bn' ? 'রুম পরিবর্তন' : 'Shift Room'}</span>
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            disabled={vacatingRenter}
-                            onClick={handleVacateRenter}
-                            className={`flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 py-2 px-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50 ${
-                              showShiftModal ? 'col-span-2' : ''
-                            }`}
-                          >
-                            <UserMinus className="size-3.5 shrink-0" />
-                            <span>
-                              {vacatingRenter
-                                ? lang === 'bn'
-                                  ? 'খালি হচ্ছে...'
-                                  : 'Vacating...'
-                                : lang === 'bn'
-                                  ? 'রুম খালি করুন'
-                                  : 'Vacate Room'}
-                            </span>
-                          </button>
-                        </div>
                       </div>
                     </div>
                   ) : (

@@ -200,6 +200,8 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
   const [shiftNotes, setShiftNotes] = useState('')
   const [shiftError, setShiftError] = useState('')
   const [savingShift, setSavingShift] = useState(false)
+  const [confirmShiftStep, setConfirmShiftStep] = useState(false)
+  const [vacateConfirmOpen, setVacateConfirmOpen] = useState(false)
 
   // Detailed payment view & controlled reversal state
   const [selectedPayment, setSelectedPayment] = useState<PaymentRecord | null>(null)
@@ -241,6 +243,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
   const openShiftModal = async () => {
     if (!resident) return
     setShiftOpen(true)
+    setConfirmShiftStep(false)
     setTargetRoomId('')
     setShiftDate(new Date().toISOString().slice(0, 10))
     setShiftRent(String(resident.monthlyRent ?? ''))
@@ -269,6 +272,10 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
   const saveShiftRoom = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!resident || !targetRoomId) return
+    if (!confirmShiftStep) {
+      setConfirmShiftStep(true)
+      return
+    }
     const targetRoom = allRooms.find((r) => r._id === targetRoomId)
     setSavingShift(true)
     setShiftError('')
@@ -287,12 +294,15 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
       const data = await res.json()
       if (!res.ok) {
         setShiftError(data.error || (lang === 'bn' ? 'রুম পরিবর্তন করা যায়নি।' : 'Unable to switch room.'))
+        setConfirmShiftStep(false)
       } else {
         setShiftOpen(false)
+        setConfirmShiftStep(false)
         await loadProfile(resident._id)
       }
     } catch {
       setShiftError(lang === 'bn' ? 'নেটওয়ার্ক সমস্যা হয়েছে।' : 'Network error.')
+      setConfirmShiftStep(false)
     } finally {
       setSavingShift(false)
     }
@@ -330,7 +340,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
   }
 
   const vacate = async () => {
-    if (!resident || !window.confirm(`Vacate ${resident.fullName}? This will preserve the historical record and deactivate active WiFi configurations.`)) return
+    if (!resident) return
     setBusy(true)
     setError('')
     const r = await fetch(`/api/residents/${resident._id}`, {
@@ -408,29 +418,37 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
 
   const displayName = getResidentName(lang, resident)
   const displayNickname = getResidentNickname(lang, resident)
-  const fields: [string, string | undefined][] = [
+  const fields: [string, string | undefined, boolean?][] = [
     [lang === 'bn' ? 'ডাকনাম' : 'Nickname', displayNickname],
+    [lang === 'bn' ? 'মোবাইল নাম্বার' : 'Phone', resident.phone],
+    [lang === 'bn' ? 'এনআইডি (NID)' : 'NID number', resident.nidNumber],
+    [lang === 'bn' ? 'জন্ম তারিখ' : 'Date of birth', resident.dateOfBirth],
+    [lang === 'bn' ? 'ফোন IMEI' : 'Phone IMEI', resident.phoneImei],
     [
-      lang === 'bn' ? 'ভাড়ার ধরন' : 'Rent payment cycle',
+      lang === 'bn' ? 'ভাড়ার ধরন' : 'Rent cycle',
       resident.rentPaymentType === 'postpaid'
-        ? 'After 1 Month Stay (মাস শেষে)'
-        : 'Running Month (চলতি মাস)',
+        ? lang === 'bn'
+          ? 'মাস শেষে (১ মাস পর)'
+          : 'Postpaid (after stay)'
+        : lang === 'bn'
+          ? 'চলতি মাস (অগ্রিম)'
+          : 'Running (current month)',
     ],
+    [lang === 'bn' ? 'পিতার নাম' : "Father's name", pickLocalized(lang, resident.fatherName, resident.en?.fatherName)],
+    [lang === 'bn' ? 'মাতার নাম' : "Mother's name", pickLocalized(lang, resident.motherName, resident.en?.motherName)],
     [lang === 'bn' ? 'স্বামী/স্ত্রীর নাম' : 'Spouse name', pickLocalized(lang, resident.spouseName, resident.en?.spouseName)],
+    [lang === 'bn' ? 'স্বামী/স্ত্রীর মোবাইল' : 'Spouse phone', resident.alternativePhone],
     ...(resident.partnerNid
       ? [[lang === 'bn' ? 'স্বামী/স্ত্রীর এনআইডি' : 'Spouse NID', resident.partnerNid] as [string, string]]
       : []),
     ...(resident.spouseDateOfBirth
       ? [[lang === 'bn' ? 'স্বামী/স্ত্রীর জন্ম তারিখ' : 'Spouse DOB', resident.spouseDateOfBirth] as [string, string]]
       : []),
-    [lang === 'bn' ? 'পিতার নাম' : "Father's name", pickLocalized(lang, resident.fatherName, resident.en?.fatherName)],
-    [lang === 'bn' ? 'মাতার নাম' : "Mother's name", pickLocalized(lang, resident.motherName, resident.en?.motherName)],
-    [lang === 'bn' ? 'মোবাইল নাম্বার' : 'Phone', resident.phone],
-    [lang === 'bn' ? 'স্বামী/স্ত্রীর মোবাইল' : 'Spouse phone', resident.alternativePhone],
-    [lang === 'bn' ? 'ফোন IMEI' : 'Phone IMEI', resident.phoneImei],
-    [lang === 'bn' ? 'এনআইডি (NID)' : 'NID number', resident.nidNumber],
-    [lang === 'bn' ? 'জন্ম তারিখ' : 'Date of birth', resident.dateOfBirth],
-    [lang === 'bn' ? 'স্থায়ী ঠিকানা' : 'Permanent address', pickLocalized(lang, resident.permanentAddress, resident.en?.permanentAddress)],
+    [
+      lang === 'bn' ? 'স্থায়ী ঠিকানা' : 'Permanent address',
+      pickLocalized(lang, resident.permanentAddress, resident.en?.permanentAddress),
+      true,
+    ],
   ]
 
   const updateResidentPhoto = async (
@@ -457,62 +475,47 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
   }
 
   return (
-    <RentersShell currentPath="/residents" title="Resident profile">
-      <main className="mx-auto max-w-5xl px-3.5 py-5 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-        <Link href="/residents" className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-slate-500 hover:text-slate-900">
-          <ArrowLeft className="size-3.5 sm:size-4" /> Back to residents
+    <RentersShell currentPath="/residents" title={lang === 'bn' ? 'ভাড়াটিয়ার প্রোফাইল' : 'Resident profile'}>
+      <main className="mx-auto max-w-5xl px-3 py-3 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+        <Link href="/residents" className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900">
+          <ArrowLeft className="size-3.5" /> {lang === 'bn' ? 'ভাড়াটিয়া তালিকায় ফিরুন' : 'Back to residents'}
         </Link>
 
-        <div className="mt-4 sm:mt-6 flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:pb-6 md:flex-row md:items-end">
-          <div className="flex items-center gap-3 sm:gap-4">
-            {resident.profilePhoto?.url ? (
-              <img
-                src={resident.profilePhoto.url}
-                alt={resident.fullName}
-                className="size-12 sm:size-16 rounded-2xl object-cover border border-indigo-200 shadow-xs shrink-0"
-              />
-            ) : (
-              <div className="flex size-12 sm:size-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 shrink-0">
-                <UserRound className="size-6 sm:size-7" />
-              </div>
-            )}
-            <div>
-              <p className="text-[11px] sm:text-xs text-slate-500">
-                {lang === 'bn' ? 'ভাড়াটিয়ার প্রোফাইল' : 'Resident profile'}
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">{displayName}</h1>
-                {displayNickname && (
-                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
-                    {displayNickname}
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {resident.status === 'active'
-                  ? lang === 'bn'
-                    ? 'বর্তমান ভাড়াটিয়া'
-                    : 'Active resident'
-                  : lang === 'bn'
-                    ? 'পুরনো ভাড়াটিয়ার রেকর্ড'
-                    : 'Historical resident record'}
-              </p>
+        <div className="mt-2.5 sm:mt-4 flex items-center gap-3 border-b border-slate-200 pb-3 sm:pb-4">
+          {resident.profilePhoto?.url ? (
+            <img
+              src={resident.profilePhoto.url}
+              alt={displayName}
+              className="size-11 sm:size-14 rounded-2xl object-cover border border-indigo-200 shadow-xs shrink-0"
+            />
+          ) : (
+            <div className="flex size-11 sm:size-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 shrink-0">
+              <UserRound className="size-5 sm:size-6" />
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button variant="outline" size="sm" onClick={openEdit} className="text-xs sm:text-sm">
-              <Pencil data-icon="inline-start" className="size-3.5" /> {lang === 'bn' ? 'এডিট' : 'Edit profile'}
-            </Button>
-            {resident.status === 'active' && (
-              <>
-                <Button variant="outline" size="sm" onClick={openShiftModal} className="text-xs sm:text-sm border-indigo-200 text-indigo-700 hover:bg-indigo-50">
-                  <ArrowLeftRight data-icon="inline-start" className="size-3.5" /> {lang === 'bn' ? 'রুম পরিবর্তন' : 'Switch room'}
-                </Button>
-                <Button variant="outline" size="sm" onClick={vacate} disabled={busy} className="text-xs sm:text-sm">
-                  {busy ? (lang === 'bn' ? 'খালি হচ্ছে...' : 'Vacating...') : lang === 'bn' ? 'রুম খালি করুন' : 'Vacate room'}
-                </Button>
-              </>
-            )}
+          )}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-slate-950 truncate">{displayName}</h1>
+              {displayNickname && (
+                <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                  {displayNickname}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] sm:text-xs text-slate-500">
+              {resident.roomId
+                ? `${lang === 'bn' ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)} · ${
+                    lang === 'bn' ? `${resident.roomId.floor} তলা` : `Floor ${resident.roomId.floor}`
+                  } · `
+                : ''}
+              {resident.status === 'active'
+                ? lang === 'bn'
+                  ? 'বর্তমান ভাড়াটিয়া'
+                  : 'Active resident'
+                : lang === 'bn'
+                  ? 'পুরনো ভাড়াটিয়ার রেকর্ড'
+                  : 'Historical resident record'}
+            </p>
           </div>
         </div>
 
@@ -575,18 +578,23 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
 
         <div className="mt-4 sm:mt-6 grid gap-4 sm:gap-6 lg:grid-cols-[1.2fr_0.8fr]">
           <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs">
-            <h2 className="text-sm sm:text-base font-semibold text-slate-950">
-              {lang === 'bn' ? 'ব্যক্তিগত তথ্য' : 'Personal details'}
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-semibold text-slate-950">
+                {lang === 'bn' ? 'ব্যক্তিগত তথ্য' : 'Personal details'}
+              </h2>
+              <Button variant="outline" size="xs" onClick={openEdit} className="text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50">
+                <Pencil data-icon="inline-start" className="size-3" /> {lang === 'bn' ? 'এডিট' : 'Edit'}
+              </Button>
+            </div>
             <div className="mt-4 sm:mt-5 grid grid-cols-2 gap-x-3 sm:gap-x-6 gap-y-3 sm:gap-y-4">
-              {fields.map(([label, value]) => {
+              {fields.map(([label, value, fullRow]) => {
                 const isPhoneField =
                   label === 'Phone' ||
                   label === 'মোবাইল নাম্বার' ||
                   label === 'Spouse phone' ||
                   label === 'স্বামী/স্ত্রীর মোবাইল'
                 return (
-                  <div key={label}>
+                  <div key={label} className={fullRow ? 'col-span-2' : ''}>
                     <p className="text-[10px] sm:text-[11px] uppercase tracking-wide text-slate-400">{label}</p>
                     {isPhoneField && value ? (
                       <div className="mt-0.5">
@@ -604,12 +612,32 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs">
-            <h2 className="text-sm sm:text-base font-semibold text-slate-950">
-              {lang === 'bn' ? 'ভাড়ার তথ্য' : 'Rental details'}
-            </h2>
-            <dl className="mt-4 sm:mt-5 flex flex-col gap-3 sm:gap-4 text-xs sm:text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-semibold text-slate-950">
+                {lang === 'bn' ? 'ভাড়ার তথ্য' : 'Rental details'}
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  resident.status === 'active'
+                    ? 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                    : 'bg-slate-100 border border-slate-200 text-slate-600'
+                }`}
+              >
+                <span
+                  className={`size-1.5 rounded-full ${resident.status === 'active' ? 'bg-emerald-500' : 'bg-slate-400'}`}
+                />
+                {resident.status === 'active'
+                  ? lang === 'bn'
+                    ? 'চালু'
+                    : 'Active'
+                  : lang === 'bn'
+                    ? 'ছেড়ে দিয়েছে'
+                    : 'Inactive'}
+              </span>
+            </div>
+            <dl className="mt-3 sm:mt-4 grid grid-cols-3 gap-x-2.5 sm:gap-x-4 gap-y-2.5 sm:gap-y-3 text-xs sm:text-sm">
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                <dt className="text-[10px] sm:text-[11px] uppercase tracking-wide text-slate-400">
                   {resident.status === 'active'
                     ? lang === 'bn'
                       ? 'বর্তমান রুম'
@@ -618,7 +646,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                       ? 'আগের রুম'
                       : 'Previous room'}
                 </dt>
-                <dd className="mt-1 text-slate-800">
+                <dd className="mt-0.5 font-semibold text-slate-800">
                   {resident.roomId
                     ? `${lang === 'bn' ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)}${
                         resident.status === 'inactive'
@@ -633,46 +661,46 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                 </dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                <dt className="text-[10px] sm:text-[11px] uppercase tracking-wide text-slate-400">
                   {lang === 'bn' ? 'ফ্লোর' : 'Floor'}
                 </dt>
-                <dd className="mt-1 text-slate-800">
+                <dd className="mt-0.5 font-semibold text-slate-800">
                   {resident.roomId ? (lang === 'bn' ? `${resident.roomId.floor} তলা` : `Floor ${resident.roomId.floor}`) : '—'}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                <dt className="text-[10px] sm:text-[11px] uppercase tracking-wide text-slate-400">
                   {lang === 'bn' ? 'মাসিক ভাড়া' : 'Monthly rent'}
                 </dt>
-                <dd className="mt-1 text-slate-800">{formatCurrency(resident.monthlyRent)}</dd>
+                <dd className="mt-0.5 font-semibold text-slate-800">{formatCurrency(resident.monthlyRent)}</dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">
-                  {lang === 'bn' ? 'অগ্রিম ব্যালেন্স' : 'Advance credit balance'}
+                <dt className="text-[10px] sm:text-[11px] uppercase tracking-wide text-slate-400">
+                  {lang === 'bn' ? 'অগ্রিম ব্যালেন্স' : 'Advance credit'}
                 </dt>
-                <dd className="mt-1 font-medium text-emerald-700">{formatCurrency(resident.advanceBalance ?? 0)}</dd>
+                <dd className="mt-0.5 font-semibold text-emerald-700">{formatCurrency(resident.advanceBalance ?? 0)}</dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                <dt className="text-[10px] sm:text-[11px] uppercase tracking-wide text-slate-400">
                   {lang === 'bn' ? 'ওঠার তারিখ' : 'Move-in date'}
                 </dt>
-                <dd className="mt-1 text-slate-800">{resident.moveInDate}</dd>
+                <dd className="mt-0.5 text-slate-800">{resident.moveInDate}</dd>
               </div>
               {(resident.status === 'inactive' || resident.moveOutDate) && (
                 <div>
-                  <dt className="text-xs uppercase tracking-wide text-slate-400">
+                  <dt className="text-[10px] sm:text-[11px] uppercase tracking-wide text-slate-400">
                     {lang === 'bn' ? 'ছেড়ে যাওয়ার তারিখ' : 'Move-out date'}
                   </dt>
-                  <dd className="mt-1 text-slate-800">
+                  <dd className="mt-0.5 text-slate-800">
                     {resident.moveOutDate || (lang === 'bn' ? 'রেকর্ড নেই' : 'Not recorded')}
                   </dd>
                 </div>
               )}
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                <dt className="text-[10px] sm:text-[11px] uppercase tracking-wide text-slate-400">
                   {lang === 'bn' ? 'জামানত / অ্যাডভান্স' : 'Security deposit'}
                 </dt>
-                <dd className="mt-1 text-slate-800">
+                <dd className="mt-0.5 font-semibold text-slate-800">
                   {resident.securityDeposit != null
                     ? formatCurrency(resident.securityDeposit)
                     : lang === 'bn'
@@ -680,21 +708,37 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                       : 'Not set'}
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">
-                  {lang === 'bn' ? 'বর্তমান অবস্থা' : 'Current status'}
-                </dt>
-                <dd className={`mt-1 font-medium ${resident.status === 'active' ? 'text-emerald-600' : 'text-slate-500'}`}>
-                  {resident.status === 'active'
-                    ? lang === 'bn'
-                      ? 'চালু'
-                      : 'Active'
-                    : lang === 'bn'
-                      ? 'ছেড়ে দিয়েছে'
-                      : 'Inactive'}
-                </dd>
-              </div>
             </dl>
+            {resident.status === 'active' && (
+              <div className="mt-4 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={openShiftModal}
+                  className="w-full text-xs border-indigo-200 bg-indigo-50/70 text-indigo-700 hover:bg-indigo-100"
+                >
+                  <ArrowLeftRight data-icon="inline-start" className="size-3.5" />
+                  {lang === 'bn' ? 'রুম পরিবর্তন' : 'Switch room'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setVacateConfirmOpen(true)}
+                  className="w-full text-xs border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:text-rose-800"
+                >
+                  {busy
+                    ? lang === 'bn'
+                      ? 'খালি হচ্ছে...'
+                      : 'Vacating...'
+                    : lang === 'bn'
+                      ? 'রুম খালি করুন'
+                      : 'Vacate room'}
+                </Button>
+              </div>
+            )}
           </section>
         </div>
 
@@ -1104,19 +1148,19 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
 
         {/* Edit Resident Profile Modal */}
         {editOpen && editForm && (
-          <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/30 p-4 sm:items-center">
+          <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/40 backdrop-blur-xs p-2 sm:p-4 sm:items-center">
             <div
               role="dialog"
               aria-modal="true"
               aria-labelledby="edit-resident-title"
-              className="my-8 w-full max-w-3xl rounded-2xl bg-white p-6 shadow-xl sm:p-8"
+              className="my-auto w-full max-w-3xl lg:max-w-5xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-3.5 sm:p-6 lg:p-7 shadow-2xl border border-indigo-100"
             >
               <div className="flex items-start justify-between">
                 <div>
-                  <p className="text-xs font-semibold text-indigo-600">
+                  <p className="text-[11px] font-semibold text-indigo-600">
                     {lang === 'bn' ? 'ভাড়াটিয়ার তথ্য' : 'Resident record'}
                   </p>
-                  <h3 id="edit-resident-title" className="text-lg sm:text-2xl font-bold">
+                  <h3 id="edit-resident-title" className="text-base sm:text-2xl font-bold tracking-tight text-slate-950">
                     {lang === 'bn' ? 'ভাড়াটিয়ার প্রোফাইল এডিট করুন' : 'Edit resident profile'}
                   </h3>
                 </div>
@@ -1125,7 +1169,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                 </Button>
               </div>
 
-              <form onSubmit={saveEdit} className="mt-4 grid grid-cols-2 gap-2 sm:gap-4">
+              <form onSubmit={saveEdit} className="mt-3 sm:mt-5 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
                 {editFields.map(([key, bnLabel, enLabel]) => (
                   <label key={key} className="flex flex-col gap-1 text-[11px] sm:text-xs font-semibold text-slate-700">
                     {lang === 'bn' ? bnLabel : enLabel}
@@ -1185,9 +1229,9 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
                   />
                 </label>
 
-                {editError && <p className="col-span-2 text-xs sm:text-sm text-red-600">{editError}</p>}
+                {editError && <p className="col-span-2 lg:col-span-4 text-xs sm:text-sm text-red-600">{editError}</p>}
 
-                <div className="col-span-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <div className="col-span-2 lg:col-span-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
                   <span className="text-xs text-slate-400">
                     {resident.roomId
                       ? `Room ${formatRoomNumber(resident.roomId.roomNumber)} · Floor ${resident.roomId.floor}`
@@ -1335,22 +1379,54 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
 
                   {shiftError && <p className="text-xs font-medium text-red-600">{shiftError}</p>}
 
+                  {confirmShiftStep && selectedTarget && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-900 font-medium">
+                      {selectedTarget.status === 'occupied'
+                        ? lang === 'bn'
+                          ? `নিশ্চিত করুন: ${displayName} (রুম ${formatRoomNumber(resident.roomId?.roomNumber ?? 0)}) এবং ${selectedTarget.currentResident || ''} (রুম ${formatRoomNumber(selectedTarget.roomNumber)}) এর রুম অদলবদল করবেন?`
+                          : `Confirm swap between ${displayName} and Room ${formatRoomNumber(selectedTarget.roomNumber)}?`
+                        : lang === 'bn'
+                          ? `নিশ্চিত করুন: ${displayName}-কে রুম ${formatRoomNumber(selectedTarget.roomNumber)}-এ পরিবর্তন করতে চান?`
+                          : `Confirm moving ${displayName} to Room ${formatRoomNumber(selectedTarget.roomNumber)}?`}
+                    </div>
+                  )}
+
                   <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                    <Button type="button" variant="outline" onClick={() => setShiftOpen(false)}>
-                      {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        if (confirmShiftStep) {
+                          setConfirmShiftStep(false)
+                        } else {
+                          setShiftOpen(false)
+                        }
+                      }}
+                    >
+                      {confirmShiftStep
+                        ? lang === 'bn'
+                          ? 'ফিরে যান'
+                          : 'Back'
+                        : lang === 'bn'
+                          ? 'বাতিল'
+                          : 'Cancel'}
                     </Button>
                     <Button type="submit" disabled={savingShift || !targetRoomId}>
                       {savingShift
                         ? lang === 'bn'
                           ? 'পরিবর্তন হচ্ছে...'
                           : 'Switching...'
-                        : selectedTarget?.status === 'occupied'
+                        : confirmShiftStep
                           ? lang === 'bn'
-                            ? 'রুম অদলবদল করুন'
-                            : 'Swap rooms'
-                          : lang === 'bn'
-                            ? 'রুম পরিবর্তন করুন'
-                            : 'Switch room'}
+                            ? 'হ্যাঁ, নিশ্চিত করুন'
+                            : 'Yes, Confirm'
+                          : selectedTarget?.status === 'occupied'
+                            ? lang === 'bn'
+                              ? 'রুম অদলবদল করুন'
+                              : 'Swap rooms'
+                            : lang === 'bn'
+                              ? 'রুম পরিবর্তন করুন'
+                              : 'Switch room'}
                     </Button>
                   </div>
                 </form>
@@ -1358,6 +1434,62 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
             </div>
           )
         })()}
+
+        {/* Vacate Room Confirmation Modal */}
+        {vacateConfirmOpen && resident.status === 'active' && (
+          <div
+            role="presentation"
+            onClick={() => !busy && setVacateConfirmOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-4"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl border border-rose-100 space-y-4"
+            >
+              <div>
+                <h3 className="text-base font-bold text-slate-950">
+                  {lang === 'bn' ? 'রুম খালি নিশ্চিত করুন' : 'Confirm Vacate Room'}
+                </h3>
+                <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
+                  {lang === 'bn'
+                    ? `আপনি কি নিশ্চিতভাবে ${displayName}-কে ${resident.roomId ? `রুম ${formatRoomNumber(resident.roomId.roomNumber)}` : 'এই রুম'} থেকে খালি করতে চান? তাদের সকল পুরনো হিসাব ও ছবি সংরক্ষিত থাকবে।`
+                    : `Are you sure you want to vacate ${displayName} from ${resident.roomId ? `Room ${formatRoomNumber(resident.roomId.roomNumber)}` : 'this room'}? All past records and photos will be preserved.`}
+                </p>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setVacateConfirmOpen(false)}
+                >
+                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy}
+                  onClick={async () => {
+                    await vacate()
+                    setVacateConfirmOpen(false)
+                  }}
+                  className="bg-rose-600 text-white hover:bg-rose-700"
+                >
+                  {busy
+                    ? lang === 'bn'
+                      ? 'খালি হচ্ছে...'
+                      : 'Vacating...'
+                    : lang === 'bn'
+                      ? 'হ্যাঁ, রুম খালি করুন'
+                      : 'Yes, Vacate Room'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     </RentersShell>
   )
