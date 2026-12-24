@@ -11,7 +11,8 @@ const bdtNumberFormatter = new Intl.NumberFormat('en-US', {
 
 export function formatCurrency(amount?: number | null, fallback = 'Not set'): string {
   if (amount == null || !Number.isFinite(amount)) return fallback
-  const whole = amount >= 0 ? Math.ceil(amount - 1e-9) : Math.floor(amount + 1e-9)
+  const raw = amount > 0 ? Math.ceil(amount - 1e-9) : amount < 0 ? Math.floor(amount + 1e-9) : 0
+  const whole = raw === 0 ? 0 : raw
   return `৳${bdtNumberFormatter.format(whole)}`
 }
 
