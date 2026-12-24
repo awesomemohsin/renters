@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   AlertCircle,
@@ -51,7 +52,7 @@ import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { QuickCollectModal, type QuickActionMode } from '@/components/quick-collect-modal'
-import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
+import { getResidentName, getResidentNickname, pickLocalized, type ResidentEnFields } from '@/lib/resident-i18n'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 
 type PastResident = {
@@ -128,8 +129,12 @@ type RoomSummary = {
   } | null
   wifi: {
     hasConfig: boolean
+    subscriberId?: string
     status: string
     monthlyCharge: number
+    previousDue?: number
+    paidThisMonth?: number
+    remainingDue?: number
     deviceCount: number
   } | null
   bill: {
@@ -150,6 +155,8 @@ type RoomSummary = {
     remainingDue: number
     previousOutstanding: number
     previousOutstandingPaid?: number
+    previousRentDue?: number
+    previousElectricityDue?: number
   } | null
 }
 
@@ -192,6 +199,7 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selectedFloor, setSelectedFloor] = useState(0)
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; title: string } | null>(null)
   const [statusFilter, setStatusFilter] = useState<'all' | 'occupied' | 'vacant' | 'needs_reading' | 'has_due'>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -200,7 +208,8 @@ export function DashboardPage() {
 
   // Active drawer room
   const [activeRoom, setActiveRoom] = useState<RoomSummary | null>(null)
-  const [drawerTab, setDrawerTab] = useState<'renter' | 'electricity' | 'wifi' | 'bill' | 'payment'>('renter')
+  const [drawerTab, setDrawerTab] = useState<'renter' | 'rent' | 'electricity' | 'wifi'>('renter')
+  const [drawerRemainingAction, setDrawerRemainingAction] = useState<'due' | 'adjustment'>('due')
 
   // --- Renter Form State (Add Renter) ---
   const [renterName, setRenterName] = useState('')
@@ -336,19 +345,90 @@ export function DashboardPage() {
     setShiftRent(room.resident?.monthlyRent ? String(room.resident.monthlyRent) : '')
     setShiftNotes('')
     setShiftMessage(null)
+    setDrawerRemainingAction('due')
 
-    if (defaultTab) {
-      setDrawerTab(defaultTab)
-    } else if (room.status === 'vacant') {
-      setDrawerTab('renter')
-    } else if (!room.reading) {
-      setDrawerTab('electricity')
-    } else if (!room.bill) {
-      setDrawerTab('bill')
-    } else if (room.bill.remainingDue > 0) {
-      setDrawerTab('payment')
-    } else {
-      setDrawerTab('renter')
+    setDrawerTab(defaultTab ?? 'renter')
+  }
+
+  const handleDrawerCollect = async (e: React.FormEvent, category: 'rent' | 'electricity' | 'wifi') => {
+    e.preventDefault()
+    if (!activeRoom || !activeRoom.resident) return
+    const numAmt = Number(payAmount)
+    if (!Number.isFinite(numAmt) || numAmt <= 0) {
+      setPaymentMessage({
+        text: lang === 'bn' ? 'সঠিক টাকার পরিমাণ লিখুন।' : 'Enter a valid amount.',
+        isError: true,
+      })
+      return
+    }
+    setSavingPayment(true)
+    setPaymentMessage(null)
+    try {
+      let res: Response
+      if (category === 'wifi') {
+        if (!activeRoom.wifi?.subscriberId) {
+          setPaymentMessage({
+            text: lang === 'bn' ? 'এই রুমে ওয়াইফাই সংযোগ নেই।' : 'No WiFi subscription found.',
+            isError: true,
+          })
+          setSavingPayment(false)
+          return
+        }
+        res = await fetch('/api/wifi/subscribers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'collect_payment',
+            id: activeRoom.wifi.subscriberId,
+            billingMonth: selectedMonth,
+            amount: numAmt,
+            method: payMethod === 'cash' ? 'Cash' : payMethod === 'bkash' ? 'bKash' : payMethod === 'nagad' ? 'Nagad' : 'Bank',
+            paidDate: payDate,
+            notes: payRef.trim(),
+            remainingAction: drawerRemainingAction,
+          }),
+        })
+      } else {
+        res = await fetch('/api/monthly-bills/payments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'quick_collect',
+            roomId: activeRoom._id,
+            residentId: activeRoom.resident._id,
+            billingMonth: selectedMonth,
+            category,
+            amount: numAmt,
+            paymentMethod: payMethod,
+            paymentDate: payDate,
+            notes: payRef.trim(),
+            remainingAction: drawerRemainingAction,
+          }),
+        })
+      }
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setPaymentMessage({
+          text: json.error || (lang === 'bn' ? 'জমা সেভ করা যায়নি।' : 'Failed to record payment.'),
+          isError: true,
+        })
+      } else {
+        setPaymentMessage({
+          text: lang === 'bn' ? `৳${numAmt.toLocaleString()} সফলভাবে জমা হয়েছে!` : `Recorded ৳${numAmt.toLocaleString()}!`,
+          isError: false,
+        })
+        setPayAmount('')
+        setPayRef('')
+        setDrawerRemainingAction('due')
+        await loadDashboard(selectedMonth)
+      }
+    } catch {
+      setPaymentMessage({
+        text: lang === 'bn' ? 'নেটওয়ার্ক সমস্যা হয়েছে।' : 'Network error.',
+        isError: true,
+      })
+    } finally {
+      setSavingPayment(false)
     }
   }
 
@@ -1073,7 +1153,7 @@ export function DashboardPage() {
             <div
               key={room.roomNumber}
               onClick={() => handleOpenRoom(room)}
-              className={`group relative flex flex-col justify-between rounded-2xl sm:rounded-3xl border p-2.5 sm:p-4 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer ${
+              className={`group relative flex flex-col justify-between rounded-2xl sm:rounded-3xl border p-2 sm:p-4 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer ${
                 isOccupied
                   ? room.bill && room.bill.remainingDue > 0
                     ? 'border-rose-200/90 bg-gradient-to-b from-white to-rose-50/35 hover:border-rose-300'
@@ -1128,7 +1208,7 @@ export function DashboardPage() {
                 </div>
 
                 {/* Resident Details */}
-                <div className="mt-2 sm:mt-3 pb-1.5 sm:pb-2.5 border-b border-slate-100">
+                <div className="mt-1.5 sm:mt-3 pb-1 sm:pb-2.5 border-b border-slate-100">
                   {isOccupied && room.resident ? (
                     <div>
                       <p className="text-xs font-semibold text-slate-800 leading-snug">{getResidentName(lang, room.resident)}</p>
@@ -1151,20 +1231,31 @@ export function DashboardPage() {
                   )}
                 </div>
 
-                {/* Compact Vital Metrics — Complete Unclipped Labels */}
-                <div className="mt-1.5 sm:mt-2.5 space-y-1 sm:space-y-1.5">
+                {/* Compact Vital Metrics — Rent Left, Electricity (unit/bill) Right on Mobile */}
+                <div className="mt-1.5 sm:mt-2.5 grid grid-cols-[auto_1fr] sm:grid-cols-1 gap-1 sm:gap-1.5">
+                  {/* Rent */}
+                  <div className="flex items-center justify-between gap-1 rounded-lg sm:rounded-xl bg-indigo-50/60 border border-indigo-100/80 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10.5px] sm:text-xs">
+                    <span className="flex items-center gap-1 font-semibold text-indigo-900">
+                      <Home className="size-3 text-indigo-500 shrink-0" />
+                      <span className="hidden sm:inline">{lang === 'bn' ? 'ভাড়া' : 'Rent'}</span>
+                    </span>
+                    <span className="font-bold text-slate-900 shrink-0">
+                      {room.monthlyRent ? `৳${room.monthlyRent.toLocaleString()}` : '—'}
+                    </span>
+                  </div>
+
                   {/* Electricity */}
-                  <div className="flex items-center justify-between gap-1 rounded-lg sm:rounded-xl bg-amber-50/70 border border-amber-100/80 px-2 py-1 text-[11px] sm:text-xs">
-                    <span className="flex items-center gap-1 font-semibold text-amber-900">
+                  <div className="flex items-center justify-between gap-1 rounded-lg sm:rounded-xl bg-amber-50/70 border border-amber-100/80 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10.5px] sm:text-xs min-w-0">
+                    <span className="flex items-center gap-1 font-semibold text-amber-900 shrink-0">
                       <Zap className="size-3 text-amber-500 shrink-0" />
-                      <span>{t('electricityLabel')}</span>
+                      <span className="hidden sm:inline">{t('electricityLabel')}</span>
                     </span>
                     {hasReading ? (
-                      <span className="font-bold text-slate-900 shrink-0">
+                      <span className="font-bold text-slate-900 truncate">
                         {room.reading?.consumption}u
                         {room.electricityAllocation ? (
-                          <span className="hidden sm:inline text-amber-700 font-normal">
-                            {' '}(৳{room.electricityAllocation.finalElectricityAmount})
+                          <span className="text-amber-700 font-semibold">
+                            /{room.electricityAllocation.finalElectricityAmount}
                           </span>
                         ) : null}
                       </span>
@@ -1176,22 +1267,11 @@ export function DashboardPage() {
                       <span className="text-[10.5px] text-slate-400 shrink-0">0u</span>
                     )}
                   </div>
-
-                  {/* Rent */}
-                  <div className="flex items-center justify-between gap-1 rounded-lg sm:rounded-xl bg-indigo-50/60 border border-indigo-100/80 px-2 py-1 text-[11px] sm:text-xs">
-                    <span className="flex items-center gap-1 font-semibold text-indigo-900">
-                      <Home className="size-3 text-indigo-500 shrink-0" />
-                      <span>{lang === 'bn' ? 'ভাড়া' : 'Rent'}</span>
-                    </span>
-                    <span className="font-bold text-slate-900 shrink-0">
-                      {room.monthlyRent ? `৳${room.monthlyRent.toLocaleString()}` : '—'}
-                    </span>
-                  </div>
                 </div>
               </div>
 
               {/* Bottom Card Footer: Total Bill & Status */}
-              <div className="mt-2 sm:mt-3 pt-1.5 sm:pt-2.5 border-t border-slate-100">
+              <div className="mt-1.5 sm:mt-3 pt-1 sm:pt-2.5 border-t border-slate-100">
                 <div className="flex items-center justify-between gap-1">
                   <div>
                     <span className="hidden sm:block text-[10px] uppercase font-bold tracking-wider text-slate-400">
@@ -1262,12 +1342,17 @@ export function DashboardPage() {
                   )}
                   <div>
                     <h3 className="text-base sm:text-xl font-bold text-slate-900">
-                      {activeRoom.resident?.nickname
-                        ? `(${activeRoom.resident.nickname} - Room ${formatRoomNumber(activeRoom.roomNumber)})`
-                        : `Room ${formatRoomNumber(activeRoom.roomNumber)}`}
+                      {getResidentNickname(lang, activeRoom.resident)
+                        ? `(${getResidentNickname(lang, activeRoom.resident)} - ${lang === 'bn' ? 'রুম' : 'Room'} ${formatRoomNumber(activeRoom.roomNumber)})`
+                        : `${lang === 'bn' ? 'রুম' : 'Room'} ${formatRoomNumber(activeRoom.roomNumber)}`}
                     </h3>
                     <p className="text-[11px] sm:text-xs text-slate-500 truncate max-w-[170px] sm:max-w-none">
-                      Floor {activeRoom.floor} · {activeRoom.resident ? getResidentName(lang, activeRoom.resident) : 'Vacant Room'}
+                      {lang === 'bn' ? `${activeRoom.floor} তলা` : `Floor ${activeRoom.floor}`} ·{' '}
+                      {activeRoom.resident
+                        ? getResidentName(lang, activeRoom.resident)
+                        : lang === 'bn'
+                          ? 'খালি রুম'
+                          : 'Vacant Room'}
                     </p>
                   </div>
                   <span
@@ -1277,7 +1362,13 @@ export function DashboardPage() {
                         : 'bg-slate-100 text-slate-600'
                     }`}
                   >
-                    {activeRoom.status === 'occupied' ? 'Occupied' : 'Vacant'}
+                    {activeRoom.status === 'occupied'
+                      ? lang === 'bn'
+                        ? 'ভাড়া আছে'
+                        : 'Occupied'
+                      : lang === 'bn'
+                        ? 'খালি'
+                        : 'Vacant'}
                   </span>
                 </div>
               </div>
@@ -1291,11 +1382,14 @@ export function DashboardPage() {
               </button>
             </div>
 
-            {/* Quick Action Navigation Tabs (Claude Pill Style) */}
+            {/* Quick Action Navigation Tabs */}
             <div className="flex items-center gap-1 border-b border-slate-100 bg-white px-3 sm:px-6 py-2 overflow-x-auto scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none]">
               <button
                 type="button"
-                onClick={() => setDrawerTab('renter')}
+                onClick={() => {
+                  setDrawerTab('renter')
+                  setPaymentMessage(null)
+                }}
                 className={`flex items-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs font-semibold whitespace-nowrap transition ${
                   drawerTab === 'renter'
                     ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25'
@@ -1307,7 +1401,29 @@ export function DashboardPage() {
 
               <button
                 type="button"
-                onClick={() => setDrawerTab('electricity')}
+                onClick={() => {
+                  setDrawerTab('rent')
+                  setPayAmount('')
+                  setPaymentMessage(null)
+                  setDrawerRemainingAction('due')
+                }}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs font-semibold whitespace-nowrap transition ${
+                  drawerTab === 'rent'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Banknote className="size-3.5" /> {lang === 'bn' ? 'ভাড়া' : 'Rent'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerTab('electricity')
+                  setPayAmount('')
+                  setPaymentMessage(null)
+                  setDrawerRemainingAction('due')
+                }}
                 className={`flex items-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs font-semibold whitespace-nowrap transition ${
                   drawerTab === 'electricity'
                     ? 'bg-amber-500 text-white shadow-xs'
@@ -1319,26 +1435,19 @@ export function DashboardPage() {
 
               <button
                 type="button"
-                onClick={() => setDrawerTab('bill')}
+                onClick={() => {
+                  setDrawerTab('wifi')
+                  setPayAmount('')
+                  setPaymentMessage(null)
+                  setDrawerRemainingAction('due')
+                }}
                 className={`flex items-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs font-semibold whitespace-nowrap transition ${
-                  drawerTab === 'bill'
-                    ? 'bg-indigo-600 text-white shadow-xs'
+                  drawerTab === 'wifi'
+                    ? 'bg-sky-600 text-white shadow-xs'
                     : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <CircleDollarSign className="size-3.5" /> {t('tabBill')}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDrawerTab('payment')}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs font-semibold whitespace-nowrap transition ${
-                  drawerTab === 'payment'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <CreditCard className="size-3.5" /> Pay
+                <Wifi className="size-3.5" /> {lang === 'bn' ? 'ওয়াইফাই' : 'WiFi'}
               </button>
             </div>
 
@@ -1353,11 +1462,22 @@ export function DashboardPage() {
                       <div className="rounded-3xl border border-slate-200/80 bg-slate-50/50 p-5">
                         <div className="flex items-start gap-4">
                           {activeRoom.resident.photoUrl ? (
-                            <img
-                              src={activeRoom.resident.photoUrl}
-                              alt={activeRoom.resident.fullName}
-                              className="size-20 rounded-2xl object-cover border-2 border-white shadow-md"
-                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightboxImage({
+                                  src: activeRoom.resident!.photoUrl,
+                                  title: getResidentName(lang, activeRoom.resident),
+                                })
+                              }
+                              className="group relative shrink-0 overflow-hidden rounded-2xl border-2 border-white shadow-md focus:outline-none"
+                            >
+                              <img
+                                src={activeRoom.resident.photoUrl}
+                                alt={getResidentName(lang, activeRoom.resident)}
+                                className="size-20 object-cover transition group-hover:scale-105"
+                              />
+                            </button>
                           ) : (
                             <div className="flex size-20 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white font-bold text-xl shadow-sm">
                               {activeRoom.resident.fullName.charAt(0)}
@@ -1377,85 +1497,76 @@ export function DashboardPage() {
                             <div className="mt-0.5">
                               <PhoneActions phone={activeRoom.resident.phone} />
                             </div>
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                                NID: {activeRoom.resident.nidNumber || 'Not specified'}
-                              </span>
-                              <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-500">
-                                In: {activeRoom.resident.moveInDate || 'Active'}
-                              </span>
-                            </div>
+                            {(activeRoom.resident.partnerName || activeRoom.resident.partnerPhone) && (
+                              <div className="mt-1.5 pt-1.5 border-t border-slate-200/70 space-y-0.5">
+                                {activeRoom.resident.partnerName && (
+                                  <p className="text-[11px] text-slate-600">
+                                    <span className="text-slate-400">{lang === 'bn' ? 'স্বামী/স্ত্রী:' : 'Spouse:'}</span>{' '}
+                                    <span className="font-semibold text-slate-800">
+                                      {pickLocalized(lang, activeRoom.resident.partnerName, activeRoom.resident.en?.spouseName)}
+                                    </span>
+                                  </p>
+                                )}
+                                {activeRoom.resident.partnerPhone && (
+                                  <PhoneActions phone={activeRoom.resident.partnerPhone} compact />
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
 
-                        {/* Dynamic 1-Tap Rent Payment Cycle Toggle */}
-                        <div className="mt-4 pt-3.5 border-t border-slate-200/60">
-                          <div className="flex items-center justify-between gap-2 mb-1.5">
-                            <span className="text-[11px] font-bold text-slate-700">
-                              {lang === 'bn' ? 'ভাড়া পরিশোধের ধরন (যেকোনো সময় পরিবর্তনযোগ্য)' : 'Rent Payment Cycle (Changeable Anytime)'}
-                            </span>
-                            {updatingRentType && <span className="text-[10px] text-indigo-600 font-semibold">Saving...</span>}
-                          </div>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <button
-                              type="button"
-                              disabled={updatingRentType}
-                              onClick={() => handleToggleRentType('running')}
-                              className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
-                                (activeRoom.resident.rentPaymentType ?? 'running') === 'running'
-                                  ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              {lang === 'bn' ? 'চলতি মাস (Running)' : 'Running Month'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={updatingRentType}
-                              onClick={() => handleToggleRentType('postpaid')}
-                              className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
-                                activeRoom.resident.rentPaymentType === 'postpaid'
-                                  ? 'border-amber-600 bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-xs'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              {lang === 'bn' ? 'মাস শেষে (১ মাস পর)' : 'After 1 Mo Stay'}
-                            </button>
-                          </div>
+                        <div className="mt-3 grid grid-cols-2 gap-2">
+                          <a
+                            href={`tel:${(activeRoom.resident.phone || '').replace(/[^\d+]/g, '')}`}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition shadow-xs"
+                          >
+                            <Phone className="size-3.5 shrink-0" />
+                            <span>{lang === 'bn' ? 'কল করুন' : 'Call Now'}</span>
+                          </a>
+                          <Link
+                            href={`/residents/${activeRoom.resident._id}`}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition shadow-xs"
+                          >
+                            {lang === 'bn' ? 'সম্পূর্ণ প্রোফাইল →' : 'Full Profile →'}
+                          </Link>
                         </div>
 
                         {/* Additional Renter Details */}
                         <div className="mt-4 pt-4 border-t border-slate-200/60 grid grid-cols-2 gap-3 text-xs">
-                          <div>
-                            <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
-                              Partner Name
-                            </span>
-                            <span className="font-semibold text-slate-800">
-                              {activeRoom.resident.partnerName || 'None'}
-                            </span>
+                          <div className="space-y-2.5">
+                            <div>
+                              <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                                {lang === 'bn' ? 'এনআইডি (NID)' : 'NID Number'}
+                              </span>
+                              <span className="font-semibold text-slate-800 font-mono">
+                                {activeRoom.resident.nidNumber || (lang === 'bn' ? 'নেই' : 'None')}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                                {lang === 'bn' ? 'ওঠার তারিখ' : 'Move-in Date'}
+                              </span>
+                              <span className="font-semibold text-slate-800 font-mono">
+                                {activeRoom.resident.moveInDate || (lang === 'bn' ? 'নেই' : 'None')}
+                              </span>
+                            </div>
+                            {activeRoom.resident.partnerNid && (
+                              <div>
+                                <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                                  {lang === 'bn' ? 'স্বামী/স্ত্রীর এনআইডি' : 'Spouse NID'}
+                                </span>
+                                <span className="font-semibold text-slate-800 font-mono">
+                                  {activeRoom.resident.partnerNid}
+                                </span>
+                              </div>
+                            )}
                           </div>
                           <div>
                             <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
-                              Partner Mobile
+                              {lang === 'bn' ? 'স্থায়ী ঠিকানা' : 'Permanent Address'}
                             </span>
-                            <span className="font-semibold text-slate-800 font-mono">
-                              {activeRoom.resident.partnerPhone || 'None'}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
-                              Partner NID
-                            </span>
-                            <span className="font-semibold text-slate-800 font-mono">
-                              {activeRoom.resident.partnerNid || 'None'}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
-                              Permanent Address
-                            </span>
-                            <span className="font-semibold text-slate-800 truncate block">
-                              {activeRoom.resident.permanentAddress || 'None provided'}
+                            <span className="font-semibold text-slate-800 break-words block">
+                              {pickLocalized(lang, activeRoom.resident.permanentAddress, activeRoom.resident.en?.permanentAddress) || (lang === 'bn' ? 'দেওয়া হয়নি' : 'None provided')}
                             </span>
                           </div>
                         </div>
@@ -1463,48 +1574,60 @@ export function DashboardPage() {
                         {/* Document Previews (NID Front & Back) */}
                         <div className="mt-4 pt-4 border-t border-slate-200/60">
                           <span className="text-slate-500 block text-xs font-bold mb-2">
-                            Uploaded Documents (Vercel Blob)
+                            {lang === 'bn' ? 'আপলোড করা ডকুমেন্ট' : 'Uploaded Documents'}
                           </span>
                           <div className="grid grid-cols-2 gap-3">
                             <div>
-                              <p className="text-[10px] text-slate-400 mb-1">NID Front</p>
+                              <p className="text-[10px] text-slate-400 mb-1">
+                                {lang === 'bn' ? 'NID (সামনে)' : 'NID Front'}
+                              </p>
                               {activeRoom.resident.nidFrontUrl ? (
-                                <a
-                                  href={activeRoom.resident.nidFrontUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="group relative block overflow-hidden rounded-xl border border-slate-200 bg-white"
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLightboxImage({
+                                      src: activeRoom.resident!.nidFrontUrl,
+                                      title: lang === 'bn' ? 'NID (সামনে)' : 'NID Front',
+                                    })
+                                  }
+                                  className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 bg-white"
                                 >
                                   <img
                                     src={activeRoom.resident.nidFrontUrl}
                                     alt="NID Front"
                                     className="h-24 w-full object-cover group-hover:scale-105 transition"
                                   />
-                                </a>
+                                </button>
                               ) : (
                                 <div className="flex h-20 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-white text-xs text-slate-400">
-                                  No NID Front
+                                  {lang === 'bn' ? 'ছবি নেই' : 'No NID Front'}
                                 </div>
                               )}
                             </div>
                             <div>
-                              <p className="text-[10px] text-slate-400 mb-1">NID Back</p>
+                              <p className="text-[10px] text-slate-400 mb-1">
+                                {lang === 'bn' ? 'NID (পেছনে)' : 'NID Back'}
+                              </p>
                               {activeRoom.resident.nidBackUrl ? (
-                                <a
-                                  href={activeRoom.resident.nidBackUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="group relative block overflow-hidden rounded-xl border border-slate-200 bg-white"
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLightboxImage({
+                                      src: activeRoom.resident!.nidBackUrl,
+                                      title: lang === 'bn' ? 'NID (পেছনে)' : 'NID Back',
+                                    })
+                                  }
+                                  className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 bg-white"
                                 >
                                   <img
                                     src={activeRoom.resident.nidBackUrl}
                                     alt="NID Back"
                                     className="h-24 w-full object-cover group-hover:scale-105 transition"
                                   />
-                                </a>
+                                </button>
                               ) : (
                                 <div className="flex h-20 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-white text-xs text-slate-400">
-                                  No NID Back
+                                  {lang === 'bn' ? 'ছবি নেই' : 'No NID Back'}
                                 </div>
                               )}
                             </div>
@@ -1650,8 +1773,8 @@ export function DashboardPage() {
                           </div>
                         )}
 
-                        {/* Tenancy Actions: Shift Room & Vacate */}
-                        <div className="mt-5 pt-4 border-t border-slate-200/60 space-y-2.5">
+                        {/* Tenancy Actions: Shift Room & Vacate (Same Row) */}
+                        <div className="mt-5 pt-4 border-t border-slate-200/60 grid grid-cols-2 gap-2">
                           {!showShiftModal && (
                             <button
                               type="button"
@@ -1662,10 +1785,10 @@ export function DashboardPage() {
                                   String(activeRoom.resident?.monthlyRent || activeRoom.monthlyRent || ''),
                                 )
                               }}
-                              className="w-full flex items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/80 py-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition shadow-xs"
+                              className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 py-2 px-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition shadow-xs"
                             >
-                              <RefreshCw className="size-3.5" />
-                              <span>Shift / Transfer Room</span>
+                              <RefreshCw className="size-3.5 shrink-0" />
+                              <span>{lang === 'bn' ? 'রুম পরিবর্তন' : 'Shift Room'}</span>
                             </button>
                           )}
 
@@ -1673,297 +1796,50 @@ export function DashboardPage() {
                             type="button"
                             disabled={vacatingRenter}
                             onClick={handleVacateRenter}
-                            className="w-full flex items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50/80 py-2 text-xs font-medium text-rose-700 hover:bg-rose-100 transition disabled:opacity-50"
+                            className={`flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 py-2 px-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50 ${
+                              showShiftModal ? 'col-span-2' : ''
+                            }`}
                           >
-                            <UserMinus className="size-3.5" />
-                            {vacatingRenter ? 'Vacating Renter...' : 'Vacate Current Renter (Move Out)'}
+                            <UserMinus className="size-3.5 shrink-0" />
+                            <span>
+                              {vacatingRenter
+                                ? lang === 'bn'
+                                  ? 'খালি হচ্ছে...'
+                                  : 'Vacating...'
+                                : lang === 'bn'
+                                  ? 'রুম খালি করুন'
+                                  : 'Vacate Room'}
+                            </span>
                           </button>
                         </div>
                       </div>
                     </div>
                   ) : (
-                    /* If Room is Vacant: Show "Add New Renter" Form */
-                    <form onSubmit={handleAddRenter} className="space-y-4">
-                      <div className="rounded-2xl border border-indigo-200/70 bg-indigo-50/50 p-4">
-                        <div className="flex items-center gap-2 text-xs font-bold text-indigo-900">
-                          <UserPlus className="size-4 text-indigo-600" />
-                          <span>Assign New Renter to Room {formatRoomNumber(activeRoom.roomNumber)}</span>
-                        </div>
-                        <p className="mt-1 text-xs text-indigo-700/80 leading-relaxed">
-                          Fill in the renter details below. Photo and NID will be uploaded directly to Vercel Blob.
+                    /* If Room is Vacant: Direct link to the unified Add Resident form with this room pre-selected */
+                    <div className="rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/40 p-5 text-center space-y-3">
+                      <div className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600">
+                        <UserPlus className="size-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-slate-900">
+                          {lang === 'bn'
+                            ? `রুম ${formatRoomNumber(activeRoom.roomNumber)} বর্তমানে খালি আছে`
+                            : `Room ${formatRoomNumber(activeRoom.roomNumber)} is currently vacant`}
+                        </h4>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {lang === 'bn'
+                            ? 'নতুন ভাড়াটিয়া যোগ করতে নিচের বাটনে ক্লিক করুন (NID/জন্ম নিবন্ধন স্ক্যানসহ)।'
+                            : 'Add a new resident for this room using the main resident form.'}
                         </p>
                       </div>
-
-                      {/* Renter & Spouse Photos (Camera + Gallery + Vercel Blob) */}
-                      <div className="grid grid-cols-2 gap-2">
-                        <PhotoUploadField
-                          label={lang === 'bn' ? 'ভাড়াটিয়ার ছবি' : 'Renter Photo'}
-                          photoType="renter-photo"
-                          roomNumber={activeRoom.roomNumber}
-                          residentName={renterName}
-                          value={renterPhotoUrl || null}
-                          deleteBlobImmediatelyOnRemove
-                          onChange={(url) => setRenterPhotoUrl(url ?? '')}
-                        />
-                        <PhotoUploadField
-                          label={lang === 'bn' ? 'স্ত্রী/স্বামীর ছবি' : 'Spouse Photo'}
-                          photoType="spouse-photo"
-                          roomNumber={activeRoom.roomNumber}
-                          residentName={renterName}
-                          value={spousePhotoUrl || null}
-                          deleteBlobImmediatelyOnRemove
-                          onChange={(url) => setSpousePhotoUrl(url ?? '')}
-                        />
-                      </div>
-
-                      {/* Mandatory Fields */}
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold text-slate-800 mb-1">
-                            Renter Full Name *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={renterName}
-                            onChange={(e) => setRenterName(e.target.value)}
-                            placeholder="e.g. Kazi Nazrul Islam"
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-slate-950 focus:outline-none"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-slate-800 mb-1">
-                            Nickname
-                          </label>
-                          <input
-                            type="text"
-                            value={renterNickname}
-                            onChange={(e) => setRenterNickname(e.target.value)}
-                            placeholder="e.g. Nazrul"
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-slate-950 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold text-slate-800 mb-1">
-                            Mobile Number *
-                          </label>
-                          <input
-                            type="tel"
-                            required
-                            value={renterPhone}
-                            onChange={(e) => setRenterPhone(e.target.value)}
-                            placeholder="017XXXXXXXX"
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 font-mono focus:border-slate-950 focus:outline-none"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-slate-800 mb-1">
-                            {lang === 'bn' ? 'এনআইডি (NID)' : 'National ID (NID)'}
-                          </label>
-                          <input
-                            type="text"
-                            value={renterNid}
-                            onChange={(e) => setRenterNid(e.target.value)}
-                            placeholder={lang === 'bn' ? 'NID নাম্বার' : 'NID number'}
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 font-mono focus:border-slate-950 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div className="col-span-2">
-                          <label className="block text-xs font-bold text-slate-800 mb-1">
-                            {lang === 'bn' ? 'ভাড়া পরিশোধের ধরন' : 'Rent Payment Cycle'}
-                          </label>
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setRenterRentType('running')}
-                              className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                                renterRentType === 'running'
-                                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              {lang === 'bn' ? 'চলতি মাস (Running)' : 'Running Month'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setRenterRentType('postpaid')}
-                              className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                                renterRentType === 'postpaid'
-                                  ? 'border-amber-500 bg-amber-500 text-white shadow-xs'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              {lang === 'bn' ? 'মাস শেষে (১ মাস পর)' : 'After 1 Mo Stay'}
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="col-span-2">
-                          <label className="block text-xs font-bold text-slate-800 mb-1">
-                            Monthly Rent (BDT) *
-                          </label>
-                          <input
-                            type="number"
-                            required
-                            min="0"
-                            value={renterRent}
-                            onChange={(e) => setRenterRent(e.target.value)}
-                            placeholder="e.g. 12000"
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-slate-950 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Optional Partner & Address Fields */}
-                      <div className="pt-2 border-t border-slate-100">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
-                          Optional Information (Partner & Address)
-                        </p>
-
-                        <div className="grid grid-cols-3 gap-2.5">
-                          <div>
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                              Partner Name
-                            </label>
-                            <input
-                              type="text"
-                              value={partnerName}
-                              onChange={(e) => setPartnerName(e.target.value)}
-                              placeholder="Spouse / Partner"
-                              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-950 focus:outline-none"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                              Partner Phone
-                            </label>
-                            <input
-                              type="tel"
-                              value={partnerPhone}
-                              onChange={(e) => setPartnerPhone(e.target.value)}
-                              placeholder="Mobile"
-                              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 font-mono focus:border-slate-950 focus:outline-none"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                              Partner NID
-                            </label>
-                            <input
-                              type="text"
-                              value={partnerNid}
-                              onChange={(e) => setPartnerNid(e.target.value)}
-                              placeholder="Partner NID"
-                              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 font-mono focus:border-slate-950 focus:outline-none"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="mt-3">
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                            Renter Permanent Address
-                          </label>
-                          <input
-                            type="text"
-                            value={permanentAddress}
-                            onChange={(e) => setPermanentAddress(e.target.value)}
-                            placeholder="Village, Upazila, District"
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-slate-950 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Optional Document Uploads (NID Front / Back) */}
-                      <div className="pt-2 border-t border-slate-100">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                          Optional Document Uploads (Vercel Blob)
-                        </p>
-                        <input
-                          ref={nidFrontInputRef}
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => onDocSelected(e, 'front')}
-                        />
-                        <input
-                          ref={nidBackInputRef}
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => onDocSelected(e, 'back')}
-                        />
-
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            {nidFrontUrl ? (
-                              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs">
-                                <img src={nidFrontUrl} alt="NID Front" className="size-10 rounded-lg object-cover" />
-                                <span className="font-medium text-slate-700 truncate">NID Front ✓</span>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={uploadingDoc === 'front'}
-                                onClick={() => nidFrontInputRef.current?.click()}
-                                className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                              >
-                                <Upload className="size-3.5" />
-                                {uploadingDoc === 'front' ? 'Uploading...' : 'Upload NID Front'}
-                              </button>
-                            )}
-                          </div>
-
-                          <div>
-                            {nidBackUrl ? (
-                              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs">
-                                <img src={nidBackUrl} alt="NID Back" className="size-10 rounded-lg object-cover" />
-                                <span className="font-medium text-slate-700 truncate">NID Back ✓</span>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={uploadingDoc === 'back'}
-                                onClick={() => nidBackInputRef.current?.click()}
-                                className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                              >
-                                <Upload className="size-3.5" />
-                                {uploadingDoc === 'back' ? 'Uploading...' : 'Upload NID Back'}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {renterMessage && (
-                        <div
-                          className={`rounded-xl p-3 text-xs font-medium ${
-                            renterMessage.isError
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          }`}
-                        >
-                          {renterMessage.text}
-                        </div>
-                      )}
-
-                      <button
-                        type="submit"
-                        disabled={savingRenter}
-                        className="w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 py-3 text-sm font-bold text-white shadow-md shadow-indigo-500/25 hover:from-indigo-700 hover:to-violet-700 hover:-translate-y-0.5 transition-all disabled:opacity-50"
+                      <Link
+                        href={`/residents?addRoom=${activeRoom._id}`}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:from-indigo-700 hover:to-violet-700 transition"
                       >
-                        {savingRenter ? 'Adding Renter...' : 'Add Renter & Assign to Room'}
-                      </button>
-                    </form>
+                        <UserPlus className="size-4" />
+                        {lang === 'bn' ? 'নতুন ভাড়াটিয়া যোগ করুন' : 'Add New Resident'}
+                      </Link>
+                    </div>
                   )}
 
                   {/* Room Past Renters History */}
@@ -1971,7 +1847,9 @@ export function DashboardPage() {
                     <div className="flex items-center gap-2 mb-3">
                       <History className="size-4 text-slate-400" />
                       <h5 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                        Past Renters History ({activeRoom.pastResidents?.length || 0})
+                        {lang === 'bn'
+                          ? `আগের ভাড়াটিয়াদের ইতিহাস (${activeRoom.pastResidents?.length || 0})`
+                          : `Past Renters History (${activeRoom.pastResidents?.length || 0})`}
                       </h5>
                     </div>
 
@@ -2000,490 +1878,346 @@ export function DashboardPage() {
                               </div>
                             </div>
                             <div className="text-right text-[11px] text-slate-500">
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5">Vacated</span>
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5">
+                                {lang === 'bn' ? 'ছেড়ে দিয়েছে' : 'Vacated'}
+                              </span>
                               <p className="mt-1 text-[10px] text-slate-400 font-mono">
-                                {pr.moveInDate} → {pr.moveOutDate || 'Vacated'}
+                                {pr.moveInDate} → {pr.moveOutDate || (lang === 'bn' ? 'ছেড়ে দিয়েছে' : 'Vacated')}
                               </p>
                             </div>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-xs text-slate-400 italic">No previous renters on record for this room.</p>
+                      <p className="text-xs text-slate-400 italic">
+                        {lang === 'bn'
+                          ? 'এই রুমে আগের কোনো ভাড়াটিয়ার রেকর্ড নেই।'
+                          : 'No previous renters on record for this room.'}
+                      </p>
                     )}
                   </div>
                 </div>
               )}
 
-              {/* TAB 1: ELECTRICITY */}
-              {drawerTab === 'electricity' && (
-                <form onSubmit={handleSaveReading} className="space-y-5">
-                  <div className="rounded-2xl border border-amber-200/70 bg-amber-50/50 p-4">
-                    <div className="flex items-center gap-2 text-xs font-bold text-amber-800">
-                      <Zap className="size-4 text-amber-600" />
-                      <span>Sub-Meter #{activeRoom.subMeter?.meterNumber || '01'} ({selectedMonth})</span>
+              {/* TABS 1-3: COMPACT RENT / ELECTRICITY / WIFI DETAILS & COLLECTION */}
+              {(drawerTab === 'rent' || drawerTab === 'electricity' || drawerTab === 'wifi') && (() => {
+                const isRent = drawerTab === 'rent'
+                const isElec = drawerTab === 'electricity'
+                const isWifi = drawerTab === 'wifi'
+
+                if (!activeRoom.resident) {
+                  return (
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-xs text-slate-500">
+                      {lang === 'bn' ? 'এই রুমটি বর্তমানে খালি আছে।' : 'This room is currently vacant.'}
                     </div>
-                    <p className="mt-1 text-xs text-amber-700/80 leading-relaxed">
-                      Enter the current reading on the room sub-meter. The consumption will be calculated automatically.
-                    </p>
-                  </div>
+                  )
+                }
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">
-                        Previous Reading
-                      </label>
-                      <input
-                        type="number"
-                        disabled
-                        value={readingPrev}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700"
-                      />
-                      <span className="text-[10px] text-slate-400">Baseline / Last month</span>
+                if (isWifi && !activeRoom.wifi?.hasConfig) {
+                  return (
+                    <div className="rounded-2xl border border-dashed border-sky-200 bg-sky-50/40 p-5 text-center space-y-3">
+                      <Wifi className="mx-auto size-6 text-sky-500" />
+                      <p className="text-xs font-semibold text-slate-700">
+                        {lang === 'bn'
+                          ? 'এই রুমে এখনো কোনো ওয়াইফাই সংযোগ যোগ করা হয়নি।'
+                          : 'No WiFi subscription is configured for this room.'}
+                      </p>
+                      <Link
+                        href="/wifi"
+                        className="inline-flex items-center justify-center rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white hover:bg-sky-700 transition"
+                      >
+                        {lang === 'bn' ? 'ওয়াইফাই পেজে যান →' : 'Go to WiFi Page →'}
+                      </Link>
                     </div>
+                  )
+                }
 
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-800 mb-1">
-                        Current Reading *
-                      </label>
-                      <input
-                        type="number"
-                        required
-                        autoFocus
-                        min={readingPrev}
-                        value={readingCurr}
-                        onChange={(e) => setReadingCurr(e.target.value)}
-                        placeholder={`>= ${readingPrev}`}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-950 focus:outline-none focus:ring-1 focus:ring-slate-950"
-                      />
-                      <span className="text-[10px] text-slate-400">Meter dial value</span>
-                    </div>
-                  </div>
+                const thisMonthBill = isRent
+                  ? activeRoom.bill?.monthlyRent ?? activeRoom.monthlyRent ?? 0
+                  : isElec
+                    ? activeRoom.bill?.totalElectricity ?? activeRoom.electricityAllocation?.finalElectricityAmount ?? 0
+                    : activeRoom.wifi?.monthlyCharge ?? 0
 
-                  {/* Live Calculation Preview */}
-                  {readingCurr !== '' && Number(readingCurr) >= readingPrev && (
-                    <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 text-amber-950 p-3.5">
-                      <div>
-                        <div className="text-xs font-medium text-amber-700">Units Consumed</div>
-                        <div className="text-lg font-extrabold text-amber-900">
-                          {Number(readingCurr) - readingPrev} kWh
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-xs font-medium text-amber-700">Additional +৳1/unit</div>
-                        <div className="text-xs font-bold text-orange-700">
-                          +৳{Number(readingCurr) - readingPrev} charge
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                const prevDue = isRent
+                  ? activeRoom.bill?.previousRentDue ?? 0
+                  : isElec
+                    ? activeRoom.bill?.previousElectricityDue ?? 0
+                    : activeRoom.wifi?.previousDue ?? 0
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Reading Date
-                    </label>
-                    <input
-                      type="date"
-                      value={readingDate}
-                      onChange={(e) => setReadingDate(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-slate-950 focus:outline-none"
-                    />
-                  </div>
+                const paidThisMonth = isRent
+                  ? activeRoom.bill?.rentPaid ?? 0
+                  : isElec
+                    ? activeRoom.bill?.electricityPaid ?? 0
+                    : activeRoom.wifi?.paidThisMonth ?? 0
 
-                  {readingMessage && (
-                    <div
-                      className={`rounded-xl p-3 text-xs font-medium ${
-                        readingMessage.isError
-                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      }`}
-                    >
-                      {readingMessage.text}
-                    </div>
-                  )}
+                const totalDue = isWifi
+                  ? activeRoom.wifi?.remainingDue ?? Math.max(0, thisMonthBill + prevDue - paidThisMonth)
+                  : Math.max(0, thisMonthBill + prevDue - paidThisMonth)
 
-                  <button
-                    type="submit"
-                    disabled={savingReading}
-                    className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3 text-sm font-bold text-white shadow-md shadow-amber-500/25 hover:from-amber-600 hover:to-orange-600 hover:-translate-y-0.5 transition-all disabled:opacity-50"
-                  >
-                    {savingReading ? 'Saving Reading...' : 'Save Meter Reading'}
-                  </button>
-                </form>
-              )}
+                const numPay = Number(payAmount)
+                const showPartialAction = numPay > 0 && totalDue > 0 && numPay < totalDue
 
-              {/* TAB 2: WIFI */}
-              {drawerTab === 'wifi' && (
-                <form onSubmit={handleSaveWifi} className="space-y-5">
-                  <div className="rounded-2xl border border-sky-200/70 bg-sky-50/50 p-4">
-                    <div className="flex items-center gap-2 text-xs font-bold text-sky-800">
-                      <Wifi className="size-4 text-sky-600" />
-                      <span>WiFi Subscription for {activeRoom.resident?.fullName || 'Resident'}</span>
-                    </div>
-                    <p className="mt-1 text-xs text-sky-700/80 leading-relaxed">
-                      Configure the monthly WiFi fee for this resident. Devices registered: {activeRoom.wifi?.deviceCount || 0}.
-                    </p>
-                  </div>
+                const accent = isRent
+                  ? {
+                      box: 'border-emerald-200/80 bg-emerald-50/40',
+                      title: 'text-emerald-900',
+                      btn: 'bg-emerald-600 hover:bg-emerald-700',
+                    }
+                  : isElec
+                    ? {
+                        box: 'border-amber-200/80 bg-amber-50/40',
+                        title: 'text-amber-900',
+                        btn: 'bg-amber-500 hover:bg-amber-600',
+                      }
+                    : {
+                        box: 'border-sky-200/80 bg-sky-50/40',
+                        title: 'text-sky-900',
+                        btn: 'bg-sky-600 hover:bg-sky-700',
+                      }
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Monthly WiFi Fee (BDT)
-                    </label>
-                    <div className="relative">
-                      <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-sm font-bold text-slate-400">
-                        ৳
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="10"
-                        value={wifiFee}
-                        onChange={(e) => setWifiFee(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-8 pr-3 text-sm font-bold text-slate-900 focus:border-slate-950 focus:outline-none"
-                      />
-                    </div>
-                  </div>
+                const units = activeRoom.bill?.electricityUnits ?? activeRoom.reading?.consumption ?? 0
 
-                  {wifiMessage && (
-                    <div
-                      className={`rounded-xl p-3 text-xs font-medium ${
-                        wifiMessage.isError
-                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      }`}
-                    >
-                      {wifiMessage.text}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={savingWifi || !activeRoom.resident}
-                    className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-md shadow-sky-500/25 hover:from-sky-600 hover:to-blue-700 hover:-translate-y-0.5 transition-all disabled:opacity-50"
-                  >
-                    {savingWifi ? 'Saving...' : 'Update WiFi Package'}
-                  </button>
-                </form>
-              )}
-
-              {/* TAB 3: BILL BREAKDOWN */}
-              {drawerTab === 'bill' && (
-                <div className="space-y-5">
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-800">
-                        Monthly Statement: {selectedMonth}
-                      </span>
-                      {activeRoom.bill ? (
+                return (
+                  <div className="space-y-3.5">
+                    {/* Compact Breakdown Card */}
+                    <div className={`rounded-2xl border p-3.5 space-y-2.5 ${accent.box}`}>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className={`font-bold ${accent.title}`}>
+                          {isRent
+                            ? lang === 'bn'
+                              ? `মাসিক ভাড়া (${selectedMonth})`
+                              : `Monthly Rent (${selectedMonth})`
+                            : isElec
+                              ? lang === 'bn'
+                                ? `বিদ্যুৎ বিল (${selectedMonth})`
+                                : `Electricity Bill (${selectedMonth})`
+                              : lang === 'bn'
+                                ? `ওয়াইফাই বিল (${selectedMonth})`
+                                : `WiFi Bill (${selectedMonth})`}
+                        </span>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                            activeRoom.bill.status === 'paid'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            totalDue <= 0
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-rose-100 text-rose-700'
                           }`}
                         >
-                          {activeRoom.bill.status === 'paid' ? 'PAID' : 'DUE'}
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                          NOT GENERATED
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Breakdown items */}
-                    <div className="mt-4 space-y-2.5 text-xs">
-                      <div className="flex justify-between text-slate-600">
-                        <span>Base Rent</span>
-                        <span className="font-semibold text-slate-900">
-                          ৳{(activeRoom.bill?.monthlyRent ?? activeRoom.monthlyRent ?? 0).toLocaleString()}
+                          {totalDue <= 0
+                            ? lang === 'bn'
+                              ? 'পরিশোধিত'
+                              : 'Paid'
+                            : lang === 'bn'
+                              ? 'বকেয়া আছে'
+                              : 'Due'}
                         </span>
                       </div>
 
-                      <div className="flex justify-between text-slate-600">
-                        <span>Electricity ({activeRoom.bill?.electricityUnits ?? activeRoom.reading?.consumption ?? 0} units)</span>
-                        <span className="font-semibold text-slate-900">
-                          ৳{(activeRoom.bill?.totalElectricity ?? activeRoom.electricityAllocation?.finalElectricityAmount ?? 0).toLocaleString()}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between text-slate-600">
-                        <span>WiFi Charges</span>
-                        <span className="font-semibold text-slate-900">
-                          ৳{(activeRoom.bill?.wifiCharge ?? activeRoom.wifi?.monthlyCharge ?? 0).toLocaleString()}
-                        </span>
-                      </div>
-
-                      {Boolean(activeRoom.bill?.previousOutstanding) && (
-                        <div className="flex justify-between text-rose-600 font-medium">
-                          <span>Past Outstanding Due</span>
-                          <span>+৳{activeRoom.bill?.previousOutstanding.toLocaleString()}</span>
+                      {isElec && (
+                        <div className="flex items-center justify-between rounded-xl bg-white/90 border border-amber-200/60 px-3 py-2 text-xs">
+                          <span className="text-slate-600 font-medium">
+                            {lang === 'bn' ? 'ব্যবহৃত ইউনিট' : 'Units Used'}
+                            {activeRoom.reading ? (
+                              <span className="ml-1.5 text-[10px] text-slate-400 font-mono">
+                                ({activeRoom.reading.previousReading} → {activeRoom.reading.currentReading})
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="font-extrabold text-amber-800">{units} kWh</span>
                         </div>
                       )}
 
-                      <div className="border-t border-slate-200 pt-2 flex justify-between text-sm font-bold text-slate-900">
-                        <span>Total Payable</span>
-                        <span>
-                          ৳{(
-                            activeRoom.bill?.totalPayable ??
-                            (activeRoom.monthlyRent || 0) +
-                              (activeRoom.electricityAllocation?.finalElectricityAmount || 0) +
-                              (activeRoom.wifi?.monthlyCharge || 0)
-                          ).toLocaleString()}
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-xl bg-white/90 border border-slate-200/60 px-2.5 py-2">
+                          <span className="block text-[10px] text-slate-500">
+                            {isRent
+                              ? lang === 'bn'
+                                ? 'প্রতি মাসের ভাড়া'
+                                : 'Monthly Rent'
+                              : isElec
+                                ? lang === 'bn'
+                                  ? 'এই মাসের বিল'
+                                  : 'Month Bill'
+                                : lang === 'bn'
+                                  ? 'প্রতি মাসের বিল'
+                                  : 'Monthly WiFi'}
+                          </span>
+                          <span className="font-bold text-slate-900">৳{thisMonthBill.toLocaleString()}</span>
+                        </div>
+                        <div className="rounded-xl bg-white/90 border border-slate-200/60 px-2.5 py-2">
+                          <span className="block text-[10px] text-slate-500">
+                            {lang === 'bn' ? 'আগের বকেয়া' : 'Previous Due'}
+                          </span>
+                          <span className="font-bold text-amber-700">৳{prevDue.toLocaleString()}</span>
+                        </div>
+                        <div className="rounded-xl bg-white/90 border border-slate-200/60 px-2.5 py-2">
+                          <span className="block text-[10px] text-slate-500">
+                            {lang === 'bn' ? 'এই মাসে জমা' : 'Paid'}
+                          </span>
+                          <span className="font-bold text-emerald-700">৳{paidThisMonth.toLocaleString()}</span>
+                        </div>
+                        <div className="rounded-xl bg-white/90 border border-slate-200/60 px-2.5 py-2">
+                          <span className="block text-[10px] text-slate-500">
+                            {lang === 'bn' ? 'মোট বকেয়া' : 'Total Due'}
+                          </span>
+                          <span className="font-extrabold text-rose-600">৳{totalDue.toLocaleString()}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Ultra-Compact Collection Form */}
+                    <form onSubmit={(e) => handleDrawerCollect(e, drawerTab)} className="space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-slate-700">
+                          {isRent
+                            ? lang === 'bn'
+                              ? 'ভাড়া আদায় (৳)'
+                              : 'Collect Rent (৳)'
+                            : isElec
+                              ? lang === 'bn'
+                                ? 'বিদ্যুৎ বিল আদায় (৳)'
+                                : 'Collect Electricity (৳)'
+                              : lang === 'bn'
+                                ? 'ওয়াইফাই বিল আদায় (৳)'
+                                : 'Collect WiFi (৳)'}
                         </span>
+                        {totalDue > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setPayAmount(String(totalDue))}
+                            className="font-semibold text-indigo-600 hover:underline"
+                          >
+                            {lang === 'bn' ? `পূর্ণ: ৳${totalDue.toLocaleString()}` : `Full: ৳${totalDue.toLocaleString()}`}
+                          </button>
+                        ) : (
+                          <span className="text-[10px] font-medium text-emerald-700">
+                            {lang === 'bn' ? 'অগ্রিম জমাও করা যাবে' : 'Advance accepted'}
+                          </span>
+                        )}
                       </div>
 
-                      {activeRoom.bill && (
-                        <>
-                          <div className="flex justify-between text-emerald-600 font-medium">
-                            <span>Amount Paid</span>
-                            <span>-৳{activeRoom.bill.totalPaid.toLocaleString()}</span>
-                          </div>
-                          <div className="flex justify-between text-sm font-bold text-rose-600 pt-1 border-t border-dashed border-slate-200">
-                            <span>Remaining Balance</span>
-                            <span>৳{activeRoom.bill.remainingDue.toLocaleString()}</span>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {billMessage && (
-                    <div
-                      className={`rounded-xl p-3 text-xs font-medium ${
-                        billMessage.isError
-                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      }`}
-                    >
-                      {billMessage.text}
-                    </div>
-                  )}
-
-                  {activeRoom.resident ? (
-                    <button
-                      type="button"
-                      disabled={generatingBill}
-                      onClick={handleGenerateBill}
-                      className="w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 py-3 text-sm font-bold text-white shadow-md shadow-indigo-500/25 hover:from-indigo-700 hover:to-violet-700 hover:-translate-y-0.5 transition-all disabled:opacity-50"
-                    >
-                      {generatingBill
-                        ? 'Generating...'
-                        : activeRoom.bill
-                        ? 'Recalculate & Refresh Bill'
-                        : 'Generate Monthly Bill'}
-                    </button>
-                  ) : (
-                    <div className="rounded-xl bg-slate-100 p-3 text-center text-xs text-slate-500">
-                      Cannot generate bill for a vacant room.
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 4: COLLECT PAYMENT & ADVANCE DEPOSIT */}
-              {drawerTab === 'payment' && (
-                <div className="space-y-4">
-                  {/* Balance & Advance Overview */}
-                  <div className="rounded-2xl border border-emerald-200/70 bg-emerald-50/50 p-4 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-1.5 font-bold text-emerald-900">
-                        <CreditCard className="size-4 text-emerald-600" />
-                        <span>Payment & Advance Balance</span>
-                      </div>
-                      <span className="text-[11px] text-emerald-700 font-mono">
-                        {selectedMonth}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-emerald-200/60">
-                      <div className="bg-white/80 rounded-xl p-2.5 border border-emerald-200/50">
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider block">Bill Remaining Due</span>
-                        <span className="text-sm font-bold text-rose-600">
-                          ৳{activeRoom.bill?.remainingDue.toLocaleString() || '0'}
-                        </span>
-                      </div>
-                      <div className="bg-white/80 rounded-xl p-2.5 border border-emerald-200/50">
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider block">Renter Advance Credit</span>
-                        <span className="text-sm font-bold text-emerald-700">
-                          ৳{(activeRoom.resident?.advanceBalance || 0).toLocaleString()}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Quick-Apply Advance Balance if Available */}
-                  {Boolean(
-                    activeRoom.resident?.advanceBalance &&
-                      activeRoom.resident.advanceBalance > 0 &&
-                      activeRoom.bill &&
-                      activeRoom.bill.remainingDue > 0,
-                  ) && (
-                    <div className="flex items-center justify-between rounded-2xl bg-emerald-50 border border-emerald-200 p-3">
-                      <div>
-                        <span className="text-xs font-bold text-emerald-900 block">
-                          Apply Advance Credit
-                        </span>
-                        <span className="text-[11px] text-emerald-700/90">
-                          Deduct up to ৳
-                          {Math.min(
-                            activeRoom.resident?.advanceBalance || 0,
-                            activeRoom.bill?.remainingDue || 0,
-                          ).toLocaleString()}{' '}
-                          from renter balance
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={applyingAdvance}
-                        onClick={() => handleApplyAdvance()}
-                        className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition disabled:opacity-50"
-                      >
-                        {applyingAdvance ? 'Applying...' : 'Apply Credit Now'}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Payment Type Selector */}
-                  <div className="flex rounded-2xl bg-slate-100 p-1 text-xs font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPayMode('bill')
-                        if (activeRoom.bill && activeRoom.bill.remainingDue > 0) {
-                          setPayAmount(String(activeRoom.bill.remainingDue))
-                        }
-                      }}
-                      className={`flex-1 rounded-xl py-2 transition text-center ${
-                        payMode === 'bill'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-500 hover:text-slate-800'
-                      }`}
-                    >
-                      📄 Regular Bill Payment
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPayMode('advance')
-                        setPayAmount('')
-                      }}
-                      className={`flex-1 rounded-xl py-2 transition text-center ${
-                        payMode === 'advance'
-                          ? 'bg-white text-emerald-700 shadow-xs'
-                          : 'text-slate-500 hover:text-slate-800'
-                      }`}
-                    >
-                      💰 Advance Payment Deposit
-                    </button>
-                  </div>
-
-                  {/* Payment Form */}
-                  <form onSubmit={handleRecordPayment} className="space-y-4">
-                    {payMode === 'advance' ? (
-                      <div className="rounded-xl bg-amber-50 border border-amber-200/80 p-2.5 text-[11px] text-amber-800 leading-relaxed">
-                        Recording an <strong>Advance Payment</strong> deposits the money directly into this renter&apos;s advance credit account. You can apply it towards future bills anytime.
-                      </div>
-                    ) : (
-                      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 text-[11px] text-slate-600 leading-relaxed">
-                        Recording a <strong>Bill Payment</strong> clears current/previous dues. Any amount exceeding total outstanding is automatically stored in the renter&apos;s Advance Balance.
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {payMode === 'advance' ? 'Advance Amount (BDT) *' : 'Amount Received (BDT) *'}
-                      </label>
-                      <div className="relative">
-                        <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-sm font-bold text-slate-400">
-                          ৳
-                        </span>
-                        <input
-                          type="number"
-                          min="1"
-                          step="1"
-                          required
-                          value={payAmount}
-                          onChange={(e) => setPayAmount(e.target.value)}
-                          placeholder="Enter payment amount"
-                          className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-8 pr-3 text-sm font-bold text-slate-900 focus:border-slate-950 focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Payment Method
-                        </label>
+                      <div className="grid grid-cols-[1fr_112px] gap-1.5">
+                        <div className="relative">
+                          <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-xs font-bold text-slate-400">
+                            ৳
+                          </span>
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            required
+                            value={payAmount}
+                            onChange={(e) => setPayAmount(e.target.value)}
+                            placeholder="0"
+                            className="h-8.5 w-full rounded-xl border border-slate-300 bg-white pl-6 pr-2.5 text-sm font-bold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                          />
+                        </div>
                         <select
                           value={payMethod}
                           onChange={(e) => setPayMethod(e.target.value as typeof payMethod)}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-slate-950 focus:outline-none"
+                          className="h-8.5 rounded-xl border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
                         >
-                          <option value="cash">Cash</option>
-                          <option value="bkash">bKash</option>
-                          <option value="nagad">Nagad</option>
-                          <option value="bank_transfer">Bank Transfer</option>
+                          <option value="cash">{lang === 'bn' ? 'নগদ' : 'Cash'}</option>
+                          <option value="bkash">{lang === 'bn' ? 'বিকাশ' : 'bKash'}</option>
+                          <option value="nagad">{lang === 'bn' ? 'নগদ অ্যাপ' : 'Nagad'}</option>
+                          <option value="bank_transfer">{lang === 'bn' ? 'ব্যাংক' : 'Bank'}</option>
                         </select>
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Date Received
-                        </label>
+                      {numPay > totalDue && (
+                        <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-700">
+                          {lang === 'bn'
+                            ? `অতিরিক্ত ৳${(numPay - totalDue).toLocaleString()} অগ্রিম হিসেবে জমা হবে।`
+                            : `Extra ৳${(numPay - totalDue).toLocaleString()} will be saved as advance.`}
+                        </p>
+                      )}
+
+                      {showPartialAction && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-2.5 py-1.5">
+                          <span className="text-[10.5px] font-semibold text-amber-900 truncate">
+                            {lang === 'bn'
+                              ? `বাকি ৳${(totalDue - numPay).toLocaleString()}:`
+                              : `Left ৳${(totalDue - numPay).toLocaleString()}:`}
+                          </span>
+                          <div className="flex gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setDrawerRemainingAction('due')}
+                              className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
+                                drawerRemainingAction === 'due'
+                                  ? 'border-amber-600 bg-amber-600 text-white'
+                                  : 'border-amber-200 bg-white text-amber-800'
+                              }`}
+                            >
+                              {lang === 'bn' ? 'বকেয়া' : 'Due'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDrawerRemainingAction('adjustment')}
+                              className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
+                                drawerRemainingAction === 'adjustment'
+                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                  : 'border-slate-200 bg-white text-slate-700'
+                              }`}
+                            >
+                              {lang === 'bn' ? 'ডিসকাউন্ট' : 'Adj'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-1.5">
                         <input
                           type="date"
                           value={payDate}
                           onChange={(e) => setPayDate(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-slate-950 focus:outline-none"
+                          className="h-8.5 rounded-xl border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={payRef}
+                          onChange={(e) => setPayRef(e.target.value)}
+                          placeholder={lang === 'bn' ? 'নোট / রেফারেন্স' : 'Note / Ref'}
+                          className="h-8.5 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
                         />
                       </div>
-                    </div>
 
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Reference / Note
-                      </label>
-                      <input
-                        type="text"
-                        value={payRef}
-                        onChange={(e) => setPayRef(e.target.value)}
-                        placeholder="e.g. TrxID / Advance deposit for next month"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
-                      />
-                    </div>
+                      {paymentMessage && (
+                        <div
+                          className={`rounded-xl px-2.5 py-1.5 text-xs font-medium ${
+                            paymentMessage.isError
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          }`}
+                        >
+                          {paymentMessage.text}
+                        </div>
+                      )}
 
-                    {paymentMessage && (
-                      <div
-                        className={`rounded-xl p-3 text-xs font-medium ${
-                          paymentMessage.isError
-                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        }`}
+                      <button
+                        type="submit"
+                        disabled={savingPayment}
+                        className={`w-full rounded-xl py-2 text-xs font-bold text-white shadow-xs transition disabled:opacity-50 ${accent.btn}`}
                       >
-                        {paymentMessage.text}
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={savingPayment || !activeRoom.resident || (payMode === 'bill' && !activeRoom.bill)}
-                      className={`w-full rounded-xl py-3 text-sm font-bold text-white shadow-md transition-all hover:-translate-y-0.5 disabled:opacity-50 ${
-                        payMode === 'advance'
-                          ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/25 hover:from-emerald-600 hover:to-teal-700'
-                          : 'bg-gradient-to-r from-indigo-600 to-violet-600 shadow-indigo-500/25 hover:from-indigo-700 hover:to-violet-700'
-                      }`}
-                    >
-                      {savingPayment
-                        ? 'Recording...'
-                        : payMode === 'advance'
-                        ? 'Deposit Advance Payment Now'
-                        : 'Record Bill Payment Now'}
-                    </button>
-                  </form>
-                </div>
-              )}
+                        {savingPayment
+                          ? lang === 'bn'
+                            ? 'সেভ হচ্ছে...'
+                            : 'Saving...'
+                          : isRent
+                            ? lang === 'bn'
+                              ? 'ভাড়া জমা নিন'
+                              : 'Collect Rent'
+                            : isElec
+                              ? lang === 'bn'
+                                ? 'বিদ্যুৎ বিল জমা নিন'
+                                : 'Collect Electricity Bill'
+                              : lang === 'bn'
+                                ? 'ওয়াইফাই বিল জমা নিন'
+                                : 'Collect WiFi Bill'}
+                      </button>
+                    </form>
+                  </div>
+                )
+              })()}
             </div>
           </div>
         </div>
@@ -2496,6 +2230,39 @@ export function DashboardPage() {
           onClose={() => setQuickAction(null)}
           onCompleted={() => loadDashboard(selectedMonth)}
         />
+      )}
+
+      {/* Fullscreen Image Lightbox Modal */}
+      {lightboxImage && (
+        <div
+          role="presentation"
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 backdrop-blur-xs p-3 sm:p-6"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-h-[92vh] max-w-3xl w-full overflow-hidden rounded-2xl bg-white p-2.5 sm:p-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between px-1 pb-2">
+              <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">{lightboxImage.title}</span>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setLightboxImage(null)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <img
+              src={lightboxImage.src}
+              alt={lightboxImage.title}
+              className="max-h-[82vh] w-auto max-w-full rounded-xl object-contain mx-auto"
+            />
+          </div>
+        </div>
       )}
     </div>
   )

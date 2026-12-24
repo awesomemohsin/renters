@@ -9,6 +9,12 @@ import { WiFiSubscriber } from '@/models/wifi-subscriber'
 import { MonthlyBill } from '@/models/monthly-bill'
 import { Payment } from '@/models/payment'
 import { getPreviousBillingMonth, isValidBillingMonth } from '@/lib/electricity-calculations'
+import { computeWiFiSubscriberLedger, type WiFiSubscriberLedgerInput } from '@/lib/wifi-billing'
+
+const ceilTaka = (v: unknown) => {
+  const n = Number(v ?? 0)
+  return !Number.isFinite(n) || n <= 0 ? 0 : Math.ceil(n - 1e-9)
+}
 
 export async function GET(request: Request) {
   try {
@@ -34,7 +40,7 @@ export async function GET(request: Request) {
     ] = await Promise.all([
       Room.find().select('roomNumber floor status monthlyRent currentResident currentResidentNickname').sort({ roomNumber: 1 }).lean(),
       Resident.find()
-        .select('fullName nickname en phone email nidNumber profilePhoto partnerName spouseName partnerPhone partnerNid permanentAddress nidFront nidBack moveInDate moveOutDate rentPaymentType advanceBalance monthlyRent roomId status')
+        .select('fullName nickname en phone alternativePhone email nidNumber profilePhoto partnerName spouseName partnerPhone partnerNid permanentAddress nidFront nidBack moveInDate moveOutDate rentPaymentType advanceBalance monthlyRent roomId status')
         .sort({ createdAt: -1 })
         .lean(),
       SubMeter.find().select('roomId roomNumber meterNumber initialReading').sort({ roomNumber: 1 }).lean(),
@@ -49,7 +55,9 @@ export async function GET(request: Request) {
       MonthlyElectricityAllocation.find({ billingMonth })
         .select('roomId consumption mainMeterShare additionalCharge finalElectricityAmount status')
         .lean(),
-      WiFiSubscriber.find({ status: 'active' }).select('roomNumber monthlyCharge deviceCount').lean(),
+      WiFiSubscriber.find({ status: 'active' })
+        .select('roomNumber monthlyCharge deviceCount startMonth endMonth createdAt status chargeHistory payments adjustments')
+        .lean(),
       MonthlyBill.find({ billingMonth }).select('-revisionHistory').lean(),
       MonthlySubMeterReading.distinct('billingMonth'),
       MonthlyBill.distinct('billingMonth'),
@@ -84,10 +92,33 @@ export async function GET(request: Request) {
     const subMeterByRoomId = new Map(subMeters.map((s) => [String(s.roomId), s]))
     const readingByRoomId = new Map(readings.map((r) => [String(r.roomId), r]))
     const allocByRoomId = new Map(allocations.map((a) => [String(a.roomId), a]))
-    const wifiByRoomNumber = new Map<number, { monthlyCharge: number; deviceCount: number; count: number }>()
+    const wifiByRoomNumber = new Map<
+      number,
+      {
+        subscriberId: string
+        monthlyCharge: number
+        previousDue: number
+        paidThisMonth: number
+        remainingDue: number
+        deviceCount: number
+        count: number
+      }
+    >()
     for (const sub of wifiSubscribers) {
-      const cur = wifiByRoomNumber.get(sub.roomNumber) ?? { monthlyCharge: 0, deviceCount: 0, count: 0 }
-      cur.monthlyCharge += Number(sub.monthlyCharge ?? 0)
+      const state = computeWiFiSubscriberLedger(sub as unknown as WiFiSubscriberLedgerInput, billingMonth)
+      const cur = wifiByRoomNumber.get(sub.roomNumber) ?? {
+        subscriberId: String(sub._id),
+        monthlyCharge: 0,
+        previousDue: 0,
+        paidThisMonth: 0,
+        remainingDue: 0,
+        deviceCount: 0,
+        count: 0,
+      }
+      cur.monthlyCharge += ceilTaka(state.monthCharge || sub.monthlyCharge)
+      cur.previousDue += ceilTaka(state.previousDue)
+      cur.paidThisMonth += ceilTaka(state.paidForMonth)
+      cur.remainingDue += ceilTaka(state.dueForMonth)
       cur.deviceCount += Number(sub.deviceCount ?? 1)
       cur.count += 1
       wifiByRoomNumber.set(sub.roomNumber, cur)
@@ -121,8 +152,12 @@ export async function GET(request: Request) {
       const wifiInfo = roomWifi
         ? {
             hasConfig: true,
+            subscriberId: roomWifi.subscriberId,
             status: 'active',
             monthlyCharge: roomWifi.monthlyCharge,
+            previousDue: roomWifi.previousDue,
+            paidThisMonth: roomWifi.paidThisMonth,
+            remainingDue: roomWifi.remainingDue,
             deviceCount: roomWifi.deviceCount,
           }
         : null
@@ -159,8 +194,8 @@ export async function GET(request: Request) {
               email: resident.email,
               nidNumber: resident.nidNumber || '',
               photoUrl: resident.profilePhoto?.url || '',
-              partnerName: resident.partnerName || resident.spouseName || '',
-              partnerPhone: resident.partnerPhone || '',
+              partnerName: resident.spouseName || resident.partnerName || '',
+              partnerPhone: resident.alternativePhone || resident.partnerPhone || '',
               partnerNid: resident.partnerNid || '',
               permanentAddress: resident.permanentAddress || '',
               nidFrontUrl: resident.nidFront?.url || '',
@@ -207,9 +242,9 @@ export async function GET(request: Request) {
         electricityAllocation: allocation
           ? {
               status: allocation.status,
-              mainMeterShare: allocation.mainMeterShare,
-              additionalCharge: allocation.additionalCharge,
-              finalElectricityAmount: allocation.finalElectricityAmount,
+              mainMeterShare: ceilTaka(allocation.mainMeterShare),
+              additionalCharge: ceilTaka(allocation.additionalCharge),
+              finalElectricityAmount: ceilTaka(allocation.finalElectricityAmount),
             }
           : null,
         wifi: wifiInfo,
@@ -218,20 +253,36 @@ export async function GET(request: Request) {
               _id: String(bill._id),
               billingMonth: bill.billingMonth,
               status: bill.status,
-              monthlyRent: bill.monthlyRent,
+              monthlyRent: ceilTaka(bill.monthlyRent),
               rentPaymentType: bill.rentPaymentType === 'postpaid' ? 'postpaid' : 'running',
               rentForMonth: bill.rentForMonth || bill.billingMonth,
-              rentPaid: Number(bill.rentPaid ?? 0),
+              rentPaid: ceilTaka(bill.rentPaid),
               electricityUnits: bill.electricityUnits,
-              totalElectricity: bill.totalElectricity,
-              electricityPaid: Number(bill.electricityPaid ?? 0),
-              wifiCharge: bill.wifiCharge,
-              wifiPaid: Number(bill.wifiPaid ?? 0),
-              totalPayable: bill.totalPayable,
-              totalPaid: bill.totalPaid,
-              remainingDue: bill.remainingDue,
-              previousOutstanding: bill.previousOutstanding,
-              previousOutstandingPaid: Number(bill.previousOutstandingPaid ?? 0),
+              totalElectricity: ceilTaka(bill.totalElectricity),
+              electricityPaid: ceilTaka(bill.electricityPaid),
+              wifiCharge: ceilTaka(bill.wifiCharge),
+              wifiPaid: ceilTaka(bill.wifiPaid),
+              totalPayable: ceilTaka(bill.totalPayable),
+              totalPaid: ceilTaka(bill.totalPaid),
+              remainingDue: ceilTaka(bill.remainingDue),
+              previousOutstanding: ceilTaka(bill.previousOutstanding),
+              previousOutstandingPaid: ceilTaka(bill.previousOutstandingPaid),
+              previousRentDue: ceilTaka(
+                Array.isArray(bill.previousOutstandingBreakdown)
+                  ? bill.previousOutstandingBreakdown.reduce(
+                      (s: number, p: { unpaidRent?: number }) => s + Number(p.unpaidRent ?? 0),
+                      0,
+                    )
+                  : 0,
+              ),
+              previousElectricityDue: ceilTaka(
+                Array.isArray(bill.previousOutstandingBreakdown)
+                  ? bill.previousOutstandingBreakdown.reduce(
+                      (s: number, p: { unpaidElectricity?: number }) => s + Number(p.unpaidElectricity ?? 0),
+                      0,
+                    )
+                  : 0,
+              ),
             }
           : null,
       }
