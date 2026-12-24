@@ -166,6 +166,24 @@ export function ResidentsPage() {
     load()
   }, [])
 
+  useEffect(() => {
+    if (!loadedOnce || rooms.length === 0) return
+    const params = new URLSearchParams(window.location.search)
+    const addRoomId = params.get('addRoom')
+    if (addRoomId) {
+      const target = rooms.find((r) => r._id === addRoomId && r.status === 'vacant')
+      if (target) {
+        setForm((current) => ({
+          ...current,
+          roomId: target._id,
+          monthlyRent: target.monthlyRent != null ? String(target.monthlyRent) : current.monthlyRent,
+        }))
+        setOpen(true)
+        window.history.replaceState({}, '', '/residents')
+      }
+    }
+  }, [loadedOnce, rooms])
+
   const filteredResidents = useMemo(() => {
     const q = search.trim().toLowerCase()
     const fl = Number(floor || 0)
@@ -767,13 +785,15 @@ export function ResidentsPage() {
                     <span className="font-bold text-slate-950 text-xs truncate">
                       {resident.roomId
                         ? displayNick
-                          ? `(${displayNick} - Room ${formatRoomNumber(resident.roomId.roomNumber)})`
-                          : `Room ${formatRoomNumber(resident.roomId.roomNumber)}`
-                        : 'Vacated'}
+                          ? `(${displayNick} - ${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)})`
+                          : `${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)}`
+                        : isBn
+                          ? 'ছেড়ে দিয়েছে'
+                          : 'Vacated'}
                     </span>
                     {resident.roomId && (
                       <span className="text-[10px] font-medium text-slate-400 shrink-0">
-                        F{resident.roomId.floor}
+                        {isBn ? `${resident.roomId.floor} তলা` : `F${resident.roomId.floor}`}
                       </span>
                     )}
                   </div>
@@ -795,28 +815,34 @@ export function ResidentsPage() {
                       : 'border border-slate-200 bg-slate-50 text-slate-500'
                   }`}
                 >
-                  {resident.status === 'active' ? 'Active' : 'Inactive'}
+                  {resident.status === 'active'
+                    ? isBn
+                      ? 'চালু'
+                      : 'Active'
+                    : isBn
+                      ? 'ছেড়ে দিয়েছে'
+                      : 'Inactive'}
                 </span>
               </div>
 
               {/* Compact 4-Column Breakdown Strip */}
               <div className="grid grid-cols-4 gap-1 py-1.5 text-center bg-slate-50/70 rounded-lg my-1.5 px-1">
                 <div>
-                  <p className="text-[9px] text-slate-400">Rent</p>
+                  <p className="text-[9px] text-slate-400">{isBn ? 'ভাড়া' : 'Rent'}</p>
                   <p className="text-[11px] font-semibold text-slate-800">{formatCurrency(resident.monthlyRent)}</p>
                 </div>
                 <div>
-                  <p className="text-[9px] text-slate-400">Elec</p>
+                  <p className="text-[9px] text-slate-400">{isBn ? 'বিদ্যুৎ' : 'Elec'}</p>
                   <p className="text-[11px] font-semibold text-slate-800">{bs ? formatCurrency(bs.electricityDue) : '—'}</p>
                 </div>
                 <div>
-                  <p className="text-[9px] text-slate-400">WiFi</p>
+                  <p className="text-[9px] text-slate-400">{isBn ? 'ওয়াইফাই' : 'WiFi'}</p>
                   <p className="text-[11px] font-semibold text-slate-800">
                     {bs ? formatCurrency(bs.wifiDue) : formatCurrency(resident.wifiCharge ?? 0)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[9px] text-slate-400">Due</p>
+                  <p className="text-[9px] text-slate-400">{isBn ? 'বকেয়া' : 'Due'}</p>
                   <p className="text-[11px] font-bold text-rose-600">{bs ? formatCurrency(bs.remainingDue) : '—'}</p>
                 </div>
               </div>
@@ -826,25 +852,28 @@ export function ResidentsPage() {
                 <p className="text-[10.5px] text-slate-500 truncate">
                   {bs ? (
                     <>
-                      Bill: <span className="font-semibold text-slate-800">{formatCurrency(bs.totalPayable)}</span>
-                      {' · '}Paid: <span className="font-semibold text-emerald-700">{formatCurrency(bs.totalPaid)}</span>
+                      {isBn ? 'বিল:' : 'Bill:'}{' '}
+                      <span className="font-semibold text-slate-800">{formatCurrency(bs.totalPayable)}</span>
+                      {' · '}
+                      {isBn ? 'জমা:' : 'Paid:'}{' '}
+                      <span className="font-semibold text-emerald-700">{formatCurrency(bs.totalPaid)}</span>
                     </>
                   ) : (
-                    <span className="text-slate-400">No active bill</span>
+                    <span className="text-slate-400">{isBn ? 'বিল হয়নি' : 'No active bill'}</span>
                   )}
                 </p>
 
                 <div className="flex items-center gap-1 shrink-0">
                   {bs && !bs.isLocked && (
                     <Button size="xs" className="h-6.5 px-2 text-[11px]" onClick={() => openQuickCollect(resident)}>
-                      <CreditCard className="size-3" /> Collect
+                      <CreditCard className="size-3" /> {isBn ? 'আদায়' : 'Collect'}
                     </Button>
                   )}
                   <Link
                     href={`/residents/${resident._id}`}
                     className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-2xs hover:bg-slate-50"
                   >
-                    Profile
+                    {isBn ? 'প্রোফাইল' : 'Profile'}
                   </Link>
                 </div>
               </div>
@@ -865,17 +894,17 @@ export function ResidentsPage() {
           <table className="w-full min-w-[1000px] text-left text-xs sm:text-sm">
             <thead className="border-b border-slate-100 bg-slate-50 text-[11px] sm:text-xs uppercase tracking-wide text-slate-400">
               <tr>
-                <th className="px-3.5 py-3">Room</th>
-                <th className="px-3.5 py-3">Resident name</th>
-                <th className="px-3.5 py-3">Monthly rent</th>
-                <th className="px-3.5 py-3">Electricity due</th>
-                <th className="px-3.5 py-3">WiFi due</th>
-                <th className="px-3.5 py-3">Prev. outstanding</th>
-                <th className="px-3.5 py-3">Total payable</th>
-                <th className="px-3.5 py-3">Total paid</th>
-                <th className="px-3.5 py-3">Remaining due</th>
-                <th className="px-3.5 py-3">Status</th>
-                <th className="px-3.5 py-3 text-right">Actions</th>
+                <th className="px-3.5 py-3">{isBn ? 'রুম' : 'Room'}</th>
+                <th className="px-3.5 py-3">{isBn ? 'ভাড়াটিয়ার নাম' : 'Resident name'}</th>
+                <th className="px-3.5 py-3">{isBn ? 'মাসিক ভাড়া' : 'Monthly rent'}</th>
+                <th className="px-3.5 py-3">{isBn ? 'বিদ্যুৎ বাকি' : 'Electricity due'}</th>
+                <th className="px-3.5 py-3">{isBn ? 'ওয়াইফাই বাকি' : 'WiFi due'}</th>
+                <th className="px-3.5 py-3">{isBn ? 'আগের বকেয়া' : 'Prev. due'}</th>
+                <th className="px-3.5 py-3">{isBn ? 'মোট বিল' : 'Total payable'}</th>
+                <th className="px-3.5 py-3">{isBn ? 'মোট জমা' : 'Total paid'}</th>
+                <th className="px-3.5 py-3">{isBn ? 'মোট বকেয়া' : 'Remaining due'}</th>
+                <th className="px-3.5 py-3">{isBn ? 'অবস্থা' : 'Status'}</th>
+                <th className="px-3.5 py-3 text-right">{isBn ? 'অ্যাকশন' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -889,12 +918,14 @@ export function ResidentsPage() {
                       {resident.roomId
                         ? `${
                             displayNick
-                              ? `(${displayNick} - Room ${formatRoomNumber(resident.roomId.roomNumber)})`
-                              : `Room ${formatRoomNumber(resident.roomId.roomNumber)}`
-                          }${resident.status === 'inactive' ? ' (Vacated)' : ''}`
-                        : 'Vacated'}
+                              ? `(${displayNick} - ${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)})`
+                              : `${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)}`
+                          }${resident.status === 'inactive' ? (isBn ? ' (ছেড়ে দিয়েছে)' : ' (Vacated)') : ''}`
+                        : isBn
+                          ? 'ছেড়ে দিয়েছে'
+                          : 'Vacated'}
                       <p className="mt-0.5 text-[11px] font-normal text-slate-400">
-                        {resident.roomId ? `Floor ${resident.roomId.floor}` : '—'}
+                        {resident.roomId ? (isBn ? `${resident.roomId.floor} তলা` : `Floor ${resident.roomId.floor}`) : '—'}
                       </p>
                     </td>
                     <td className="px-3.5 py-3">
@@ -924,7 +955,11 @@ export function ResidentsPage() {
                       )}
                     </td>
                     <td className="px-3.5 py-3 font-semibold text-slate-900">
-                      {bs ? formatCurrency(bs.totalPayable) : <span className="font-normal text-slate-400">No bill</span>}
+                      {bs ? (
+                        formatCurrency(bs.totalPayable)
+                      ) : (
+                        <span className="font-normal text-slate-400">{isBn ? 'বিল হয়নি' : 'No bill'}</span>
+                      )}
                     </td>
                     <td className="px-3.5 py-3 font-medium text-emerald-700">
                       {bs ? formatCurrency(bs.totalPaid) : <span className="font-normal text-slate-400">—</span>}
@@ -934,21 +969,27 @@ export function ResidentsPage() {
                     </td>
                     <td className="px-3.5 py-3">
                       <span className={resident.status === 'active' ? 'text-emerald-600 font-medium' : 'text-slate-400'}>
-                        {resident.status === 'active' ? 'Active' : 'Inactive'}
+                        {resident.status === 'active'
+                          ? isBn
+                            ? 'চালু'
+                            : 'Active'
+                          : isBn
+                            ? 'ছেড়ে দিয়েছে'
+                            : 'Inactive'}
                       </span>
                     </td>
                     <td className="px-3.5 py-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         {bs && !bs.isLocked && (
                           <Button size="xs" onClick={() => openQuickCollect(resident)}>
-                            <CreditCard className="size-3" /> Collect
+                            <CreditCard className="size-3" /> {isBn ? 'আদায়' : 'Collect'}
                           </Button>
                         )}
                         <Link
                           href={`/residents/${resident._id}`}
                           className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900"
                         >
-                          Profile
+                          {isBn ? 'প্রোফাইল' : 'Profile'}
                         </Link>
                       </div>
                     </td>
