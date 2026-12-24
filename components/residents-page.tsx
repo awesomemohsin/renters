@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import Link from 'next/link'
-import { Camera, CreditCard, Loader2, Search, Sparkles, UserPlus, UserRound, X } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Camera, CreditCard, Home, Loader2, Search, Sparkles, UserPlus, UserRound, X } from 'lucide-react'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
 import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
@@ -105,6 +105,7 @@ const formFields: [keyof typeof empty, string, string][] = [
 ]
 
 export function ResidentsPage() {
+  const router = useRouter()
   const { lang } = useLanguage()
   const isBn = lang === 'bn'
   const [residents, setResidents] = useState<Resident[]>([])
@@ -187,15 +188,22 @@ export function ResidentsPage() {
   const filteredResidents = useMemo(() => {
     const q = search.trim().toLowerCase()
     const fl = Number(floor || 0)
-    return residents.filter((r) => {
-      if (status !== 'all' && r.status !== status) return false
-      if (fl && r.roomId?.floor !== fl) return false
-      if (q) {
-        const hay = `${r.fullName} ${r.nickname || ''} ${r.en?.fullName || ''} ${r.en?.nickname || ''} ${r.phone} ${r.roomId?.roomNumber ?? ''}`.toLowerCase()
-        if (!hay.includes(q)) return false
-      }
-      return true
-    })
+    return residents
+      .filter((r) => {
+        if (status !== 'all' && r.status !== status) return false
+        if (fl && r.roomId?.floor !== fl) return false
+        if (q) {
+          const hay = `${r.fullName} ${r.nickname || ''} ${r.en?.fullName || ''} ${r.en?.nickname || ''} ${r.phone} ${r.roomId?.roomNumber ?? ''}`.toLowerCase()
+          if (!hay.includes(q)) return false
+        }
+        return true
+      })
+      .sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'active' ? -1 : 1
+        const ra = a.roomId?.roomNumber ?? 999
+        const rb = b.roomId?.roomNumber ?? 999
+        return ra - rb
+      })
   }, [residents, search, floor, status])
 
   const available = useMemo(() => rooms.filter((room) => room.status === 'vacant'), [rooms])
@@ -729,283 +737,176 @@ export function ResidentsPage() {
         })}
       </section>
 
-      <div className="mt-2.5 sm:mt-5 flex items-center gap-1.5 sm:gap-2.5">
-        <label className="relative flex-1 min-w-0">
-          <Search aria-hidden="true" className="absolute left-2.5 top-2 sm:top-2.5 size-3.5 sm:size-4 text-slate-400" />
-          <input
-            aria-label="Search residents"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isBn ? 'নাম বা ফোন খুঁজুন...' : 'Search name/phone...'}
-            className="h-8 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-7 sm:pl-9 pr-2 text-[11px] sm:text-sm outline-none focus:border-slate-400"
-          />
-        </label>
-        <select
-          aria-label="Filter by floor"
-          value={floor}
-          onChange={(e) => setFloor(e.target.value)}
-          className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
-        >
-          <option value="0">{isBn ? 'সব তলা' : 'Floors'}</option>
-          {[1, 2, 3, 4, 5].map((f) => (
-            <option key={f} value={f}>
-              {isBn ? `${f} তলা` : `F${f}`}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter by status"
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-3 text-[11px] sm:text-sm shrink-0"
-        >
-          <option value="all">{isBn ? 'সব' : 'All'}</option>
-          <option value="active">{isBn ? 'সক্রিয়' : 'Active'}</option>
-          <option value="inactive">{isBn ? 'ছেড়ে দিয়েছে' : 'Inactive'}</option>
-        </select>
+      {/* Floor Filter Pills (Same as Home) */}
+      <div className="mt-2.5 sm:mt-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="grid grid-cols-6 sm:flex items-center gap-1 sm:gap-1.5">
+          {[0, 1, 2, 3, 4, 5].map((fl) => {
+            const active = Number(floor) === fl
+            return (
+              <button
+                key={fl}
+                type="button"
+                onClick={() => setFloor(String(fl))}
+                className={`h-7 sm:h-8 rounded-full px-1 sm:px-3 text-[11px] sm:text-xs font-semibold transition text-center whitespace-nowrap ${
+                  active
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {fl === 0 ? (isBn ? 'সব' : 'All') : isBn ? `${fl} তলা` : `F${fl}`}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <label className="relative flex-1 sm:w-64 min-w-0">
+            <Search aria-hidden="true" className="absolute left-2.5 top-2 sm:top-2.5 size-3.5 sm:size-4 text-slate-400" />
+            <input
+              aria-label="Search residents"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={isBn ? 'রুম, নাম বা ফোন খুঁজুন...' : 'Search room, name or phone...'}
+              className="h-8 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-7 sm:pl-9 pr-2 text-[11px] sm:text-sm outline-none focus:border-indigo-400"
+            />
+          </label>
+          <select
+            aria-label="Filter by status"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-2 sm:px-3 text-[11px] sm:text-sm shrink-0"
+          >
+            <option value="all">{isBn ? 'সব' : 'All'}</option>
+            <option value="active">{isBn ? 'চালু' : 'Active'}</option>
+            <option value="inactive">{isBn ? 'ছেড়ে দিয়েছে' : 'Inactive'}</option>
+          </select>
+        </div>
       </div>
 
       {error && !open && <p className="mt-2 text-xs sm:text-sm text-red-600">{error}</p>}
 
-      {/* Mobile & Tablet Compact Card View (No Side-Scrolling!) */}
-      <div className="mt-2.5 space-y-2 lg:hidden">
+      {/* Home-Style Compact 2-Col Mobile / 3-4 Col Desktop Resident Cards (Sorted Serial by Room No.) */}
+      <div className="mt-3 sm:mt-5 grid grid-cols-2 gap-2 sm:gap-3.5 lg:grid-cols-3 xl:grid-cols-4">
         {filteredResidents.map((resident) => {
           const bs = resident.billingSummary
           const displayName = getResidentName(lang, resident)
           const displayNick = getResidentNickname(lang, resident)
+          const isActive = resident.status === 'active'
+          const hasDue = Boolean(bs && bs.remainingDue > 0)
+
           return (
-            <article
+            <div
               key={resident._id}
-              className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs transition hover:border-slate-300"
+              onClick={() => router.push(`/residents/${resident._id}`)}
+              className={`group relative flex flex-col justify-between rounded-2xl sm:rounded-3xl border p-2 sm:p-3.5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer ${
+                isActive
+                  ? hasDue
+                    ? 'border-rose-200/90 bg-gradient-to-b from-white to-rose-50/35 hover:border-rose-300'
+                    : 'border-emerald-200/90 bg-gradient-to-b from-white to-emerald-50/35 hover:border-emerald-300'
+                  : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 opacity-85'
+              }`}
             >
-              {/* Header: Room badge + Resident Name & Status */}
-              <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-100">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-bold text-slate-950 text-xs truncate">
-                      {resident.roomId
-                        ? displayNick
-                          ? `(${displayNick} - ${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)})`
-                          : `${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)}`
-                        : isBn
-                          ? 'ছেড়ে দিয়েছে'
-                          : 'Vacated'}
-                    </span>
-                    {resident.roomId && (
-                      <span className="text-[10px] font-medium text-slate-400 shrink-0">
-                        {isBn ? `${resident.roomId.floor} তলা` : `F${resident.roomId.floor}`}
-                      </span>
+              <div>
+                {/* Header: Photo + Room + Floor + Status */}
+                <div className="flex items-start justify-between gap-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {resident.profilePhoto?.url ? (
+                      <img
+                        src={resident.profilePhoto.url}
+                        alt={displayName}
+                        className="size-8 sm:size-10 rounded-xl sm:rounded-2xl object-cover border-2 border-indigo-100 shadow-xs shrink-0"
+                      />
+                    ) : (
+                      <div
+                        className={`flex size-8 sm:size-10 items-center justify-center rounded-xl sm:rounded-2xl font-bold text-xs shadow-xs shrink-0 ${
+                          isActive
+                            ? 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {resident.roomId ? formatRoomNumber(resident.roomId.roomNumber) : '—'}
+                      </div>
                     )}
+                    <div className="min-w-0">
+                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug truncate">
+                        {resident.roomId
+                          ? `${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)}`
+                          : isBn
+                            ? 'খালি'
+                            : 'Vacated'}
+                      </h3>
+                      <p className="text-[10.5px] text-slate-500">
+                        {resident.roomId ? (isBn ? `${resident.roomId.floor} তলা` : `Floor ${resident.roomId.floor}`) : '—'}
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 mt-0.5 text-[11px]">
-                    <Link
-                      href={`/residents/${resident._id}`}
-                      className="font-medium text-slate-800 hover:underline truncate"
-                    >
-                      {displayName}
-                    </Link>
-                    <span className="text-slate-300">·</span>
-                    <PhoneActions phone={resident.phone} compact className="shrink-0" />
-                  </div>
-                </div>
-                <span
-                  className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium shrink-0 ${
-                    resident.status === 'active'
-                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
-                      : 'border border-slate-200 bg-slate-50 text-slate-500'
-                  }`}
-                >
-                  {resident.status === 'active'
-                    ? isBn
-                      ? 'চালু'
-                      : 'Active'
-                    : isBn
-                      ? 'ছেড়ে দিয়েছে'
-                      : 'Inactive'}
-                </span>
-              </div>
 
-              {/* Compact 4-Column Breakdown Strip */}
-              <div className="grid grid-cols-4 gap-1 py-1.5 text-center bg-slate-50/70 rounded-lg my-1.5 px-1">
-                <div>
-                  <p className="text-[9px] text-slate-400">{isBn ? 'ভাড়া' : 'Rent'}</p>
-                  <p className="text-[11px] font-semibold text-slate-800">{formatCurrency(resident.monthlyRent)}</p>
-                </div>
-                <div>
-                  <p className="text-[9px] text-slate-400">{isBn ? 'বিদ্যুৎ' : 'Elec'}</p>
-                  <p className="text-[11px] font-semibold text-slate-800">{bs ? formatCurrency(bs.electricityDue) : '—'}</p>
-                </div>
-                <div>
-                  <p className="text-[9px] text-slate-400">{isBn ? 'ওয়াইফাই' : 'WiFi'}</p>
-                  <p className="text-[11px] font-semibold text-slate-800">
-                    {bs ? formatCurrency(bs.wifiDue) : formatCurrency(resident.wifiCharge ?? 0)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[9px] text-slate-400">{isBn ? 'বকেয়া' : 'Due'}</p>
-                  <p className="text-[11px] font-bold text-rose-600">{bs ? formatCurrency(bs.remainingDue) : '—'}</p>
-                </div>
-              </div>
-
-              {/* Compact Footer Row */}
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[10.5px] text-slate-500 truncate">
-                  {bs ? (
-                    <>
-                      {isBn ? 'বিল:' : 'Bill:'}{' '}
-                      <span className="font-semibold text-slate-800">{formatCurrency(bs.totalPayable)}</span>
-                      {' · '}
-                      {isBn ? 'জমা:' : 'Paid:'}{' '}
-                      <span className="font-semibold text-emerald-700">{formatCurrency(bs.totalPaid)}</span>
-                    </>
-                  ) : (
-                    <span className="text-slate-400">{isBn ? 'বিল হয়নি' : 'No active bill'}</span>
-                  )}
-                </p>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  {bs && !bs.isLocked && (
-                    <Button size="xs" className="h-6.5 px-2 text-[11px]" onClick={() => openQuickCollect(resident)}>
-                      <CreditCard className="size-3" /> {isBn ? 'আদায়' : 'Collect'}
-                    </Button>
-                  )}
-                  <Link
-                    href={`/residents/${resident._id}`}
-                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-2xs hover:bg-slate-50"
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-1.5 sm:px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                      isActive
+                        ? 'bg-emerald-100/90 text-emerald-800 border border-emerald-200'
+                        : 'bg-slate-100 text-slate-500 border border-slate-200'
+                    }`}
                   >
-                    {isBn ? 'প্রোফাইল' : 'Profile'}
-                  </Link>
+                    <span className={`size-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                    <span className="hidden sm:inline">
+                      {isActive ? (isBn ? 'চালু' : 'Active') : isBn ? 'ছেড়ে দিয়েছে' : 'Inactive'}
+                    </span>
+                  </span>
+                </div>
+
+                {/* Name + Direct Call/WhatsApp */}
+                <div className="mt-1.5 sm:mt-2.5 pb-1 sm:pb-2 border-b border-slate-100 space-y-0.5">
+                  <p className="text-xs font-semibold text-slate-900 leading-snug truncate">
+                    {displayName}
+                    {displayNick ? <span className="text-slate-400 font-normal"> ({displayNick})</span> : null}
+                  </p>
+                  <PhoneActions phone={resident.phone} compact />
+                </div>
+
+                {/* Compact 1-Row Rent & Due Strip */}
+                <div className="mt-1.5 grid grid-cols-2 gap-1 text-[10.5px] sm:text-xs">
+                  <div className="flex items-center justify-between gap-1 rounded-lg bg-indigo-50/70 border border-indigo-100/80 px-1.5 py-0.5">
+                    <Home className="size-3 text-indigo-500 shrink-0" />
+                    <span className="font-bold text-slate-900 truncate">{formatCurrency(resident.monthlyRent)}</span>
+                  </div>
+                  <div
+                    className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 py-0.5 ${
+                      hasDue
+                        ? 'bg-rose-50/80 border-rose-200/80 text-rose-700'
+                        : 'bg-emerald-50/70 border-emerald-100/80 text-emerald-700'
+                    }`}
+                  >
+                    <span className="text-[9.5px] font-semibold shrink-0">{isBn ? 'বকেয়া' : 'Due'}</span>
+                    <span className="font-bold truncate">{bs ? formatCurrency(bs.remainingDue) : '৳0'}</span>
+                  </div>
                 </div>
               </div>
-            </article>
+
+              {/* Optional Collect Action (only when an unlocked bill exists) */}
+              {bs && !bs.isLocked && (
+                <div className="mt-1.5 pt-1 border-t border-slate-100 flex justify-end">
+                  <Button
+                    size="xs"
+                    className="h-6 px-2 text-[10.5px]"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      openQuickCollect(resident)
+                    }}
+                  >
+                    <CreditCard className="size-3" /> {isBn ? 'আদায়' : 'Collect'}
+                  </Button>
+                </div>
+              )}
+            </div>
           )
         })}
 
-        {residents.length === 0 && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        {filteredResidents.length === 0 && (
+          <div className="col-span-2 lg:col-span-3 xl:col-span-4 rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
             {isBn ? 'কোনো ভাড়াটিয়া পাওয়া যায়নি।' : 'No residents found.'}
           </div>
         )}
-      </div>
-
-      {/* Desktop Table View */}
-      <div className="mt-4 sm:mt-5 hidden lg:block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1000px] text-left text-xs sm:text-sm">
-            <thead className="border-b border-slate-100 bg-slate-50 text-[11px] sm:text-xs uppercase tracking-wide text-slate-400">
-              <tr>
-                <th className="px-3.5 py-3">{isBn ? 'রুম' : 'Room'}</th>
-                <th className="px-3.5 py-3">{isBn ? 'ভাড়াটিয়ার নাম' : 'Resident name'}</th>
-                <th className="px-3.5 py-3">{isBn ? 'মাসিক ভাড়া' : 'Monthly rent'}</th>
-                <th className="px-3.5 py-3">{isBn ? 'বিদ্যুৎ বাকি' : 'Electricity due'}</th>
-                <th className="px-3.5 py-3">{isBn ? 'ওয়াইফাই বাকি' : 'WiFi due'}</th>
-                <th className="px-3.5 py-3">{isBn ? 'আগের বকেয়া' : 'Prev. due'}</th>
-                <th className="px-3.5 py-3">{isBn ? 'মোট বিল' : 'Total payable'}</th>
-                <th className="px-3.5 py-3">{isBn ? 'মোট জমা' : 'Total paid'}</th>
-                <th className="px-3.5 py-3">{isBn ? 'মোট বকেয়া' : 'Remaining due'}</th>
-                <th className="px-3.5 py-3">{isBn ? 'অবস্থা' : 'Status'}</th>
-                <th className="px-3.5 py-3 text-right">{isBn ? 'অ্যাকশন' : 'Actions'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredResidents.map((resident) => {
-                const bs = resident.billingSummary
-                const displayName = getResidentName(lang, resident)
-                const displayNick = getResidentNickname(lang, resident)
-                return (
-                  <tr key={resident._id} className="hover:bg-slate-50">
-                    <td className="px-3.5 py-3 font-medium text-slate-800">
-                      {resident.roomId
-                        ? `${
-                            displayNick
-                              ? `(${displayNick} - ${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)})`
-                              : `${isBn ? 'রুম' : 'Room'} ${formatRoomNumber(resident.roomId.roomNumber)}`
-                          }${resident.status === 'inactive' ? (isBn ? ' (ছেড়ে দিয়েছে)' : ' (Vacated)') : ''}`
-                        : isBn
-                          ? 'ছেড়ে দিয়েছে'
-                          : 'Vacated'}
-                      <p className="mt-0.5 text-[11px] font-normal text-slate-400">
-                        {resident.roomId ? (isBn ? `${resident.roomId.floor} তলা` : `Floor ${resident.roomId.floor}`) : '—'}
-                      </p>
-                    </td>
-                    <td className="px-3.5 py-3">
-                      <Link href={`/residents/${resident._id}`} className="font-medium text-slate-900 hover:underline">
-                        {displayName}
-                        {displayNick ? <span className="text-slate-400 font-normal"> ({displayNick})</span> : null}
-                      </Link>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
-                        <PhoneActions phone={resident.phone} compact />
-                        {bs ? <span>· Bill {bs.billingMonth}</span> : null}
-                      </div>
-                    </td>
-                    <td className="px-3.5 py-3 text-slate-700">{formatCurrency(resident.monthlyRent)}</td>
-                    <td className="px-3.5 py-3 text-slate-700">
-                      {bs ? formatCurrency(bs.electricityDue) : <span className="text-slate-400">—</span>}
-                    </td>
-                    <td className="px-3.5 py-3 text-slate-700">
-                      {bs ? formatCurrency(bs.wifiDue) : formatCurrency(resident.wifiCharge ?? 0)}
-                    </td>
-                    <td className="px-3.5 py-3 text-slate-700">
-                      {bs ? (
-                        <span className={bs.previousOutstanding > 0 ? 'font-medium text-amber-700' : 'text-slate-500'}>
-                          {formatCurrency(bs.previousOutstanding)}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td className="px-3.5 py-3 font-semibold text-slate-900">
-                      {bs ? (
-                        formatCurrency(bs.totalPayable)
-                      ) : (
-                        <span className="font-normal text-slate-400">{isBn ? 'বিল হয়নি' : 'No bill'}</span>
-                      )}
-                    </td>
-                    <td className="px-3.5 py-3 font-medium text-emerald-700">
-                      {bs ? formatCurrency(bs.totalPaid) : <span className="font-normal text-slate-400">—</span>}
-                    </td>
-                    <td className="px-3.5 py-3 font-semibold text-rose-600">
-                      {bs ? formatCurrency(bs.remainingDue) : <span className="font-normal text-slate-400">—</span>}
-                    </td>
-                    <td className="px-3.5 py-3">
-                      <span className={resident.status === 'active' ? 'text-emerald-600 font-medium' : 'text-slate-400'}>
-                        {resident.status === 'active'
-                          ? isBn
-                            ? 'চালু'
-                            : 'Active'
-                          : isBn
-                            ? 'ছেড়ে দিয়েছে'
-                            : 'Inactive'}
-                      </span>
-                    </td>
-                    <td className="px-3.5 py-3 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {bs && !bs.isLocked && (
-                          <Button size="xs" onClick={() => openQuickCollect(resident)}>
-                            <CreditCard className="size-3" /> {isBn ? 'আদায়' : 'Collect'}
-                          </Button>
-                        )}
-                        <Link
-                          href={`/residents/${resident._id}`}
-                          className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900"
-                        >
-                          {isBn ? 'প্রোফাইল' : 'Profile'}
-                        </Link>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-              {residents.length === 0 && (
-                <tr>
-                  <td colSpan={11} className="px-5 py-12 text-center text-xs sm:text-sm text-slate-500">
-                    No residents found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
       </div>
 
       {open && (
