@@ -855,18 +855,18 @@ export function MonthlyRecordsPage() {
           <table className="w-full min-w-[1080px] text-left text-sm">
             <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-400">
               <tr>
-                <th className="px-4 py-3.5">Room</th>
-                <th className="px-4 py-3.5">Resident</th>
-                <th className="px-4 py-3.5">Rent</th>
-                <th className="px-4 py-3.5">Electricity</th>
-                <th className="px-4 py-3.5">WiFi</th>
-                <th className="px-4 py-3.5">Other Charges</th>
-                <th className="px-4 py-3.5">Prev. Due</th>
-                <th className="px-4 py-3.5">Total Payable</th>
-                <th className="px-4 py-3.5">Paid</th>
-                <th className="px-4 py-3.5">Due</th>
-                <th className="px-4 py-3.5">Status</th>
-                <th className="px-4 py-3.5 text-right">Actions</th>
+                <th className="px-4 py-3.5">{isBn ? 'রুম' : 'Room'}</th>
+                <th className="px-4 py-3.5">{isBn ? 'ভাড়াটিয়া' : 'Resident'}</th>
+                <th className="px-4 py-3.5">{isBn ? 'ভাড়া' : 'Rent'}</th>
+                <th className="px-4 py-3.5">{isBn ? 'বিদ্যুৎ' : 'Electricity'}</th>
+                <th className="px-4 py-3.5">{isBn ? 'ওয়াইফাই' : 'WiFi'}</th>
+                <th className="px-4 py-3.5">{isBn ? 'অন্যান্য' : 'Other'}</th>
+                <th className="px-4 py-3.5">{isBn ? 'আগের বকেয়া' : 'Prev. Due'}</th>
+                <th className="px-4 py-3.5">{isBn ? 'মোট বিল' : 'Total Payable'}</th>
+                <th className="px-4 py-3.5">{isBn ? 'জমা' : 'Paid'}</th>
+                <th className="px-4 py-3.5">{isBn ? 'বকেয়া' : 'Due'}</th>
+                <th className="px-4 py-3.5">{isBn ? 'অবস্থা' : 'Status'}</th>
+                <th className="px-4 py-3.5 text-right">{isBn ? 'অ্যাকশন' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1303,7 +1303,9 @@ export function MonthlyRecordsPage() {
             {/* Category Breakdown & WiFi edit */}
             <div className="mt-6 grid gap-5 lg:grid-cols-2">
               <div className="rounded-xl border border-slate-200 p-4">
-                <h4 className="text-sm font-semibold text-slate-900">Core Charges & Category Balances</h4>
+                <h4 className="text-sm font-semibold text-slate-900">
+                  {isBn ? 'মূল বিল ও খাতভিত্তিক বকেয়া' : 'Core Charges & Category Balances'}
+                </h4>
                 <dl className="mt-3 divide-y divide-slate-100 text-xs">
                   <div className="flex items-center justify-between py-2.5">
                     <div>
@@ -1423,12 +1425,12 @@ export function MonthlyRecordsPage() {
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-slate-100 text-[11px] uppercase text-slate-400">
                         <tr>
-                          <th className="py-1.5">Origin Month</th>
-                          <th className="py-1.5">Rent</th>
-                          <th className="py-1.5">Elec.</th>
-                          <th className="py-1.5">WiFi</th>
-                          <th className="py-1.5">Other</th>
-                          <th className="py-1.5 text-right">Unpaid Total</th>
+                          <th className="py-1.5">{isBn ? 'আগের মাস' : 'Origin Month'}</th>
+                          <th className="py-1.5">{isBn ? 'ভাড়া' : 'Rent'}</th>
+                          <th className="py-1.5">{isBn ? 'বিদ্যুৎ' : 'Elec.'}</th>
+                          <th className="py-1.5">{isBn ? 'ওয়াইফাই' : 'WiFi'}</th>
+                          <th className="py-1.5">{isBn ? 'অন্যান্য' : 'Other'}</th>
+                          <th className="py-1.5 text-right">{isBn ? 'মোট বাকি' : 'Unpaid Total'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1539,7 +1541,9 @@ export function MonthlyRecordsPage() {
               {/* E. Discounts & Adjustments */}
               <div className="rounded-xl border border-slate-200 p-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-semibold text-slate-900">E. Discounts & Adjustments</h4>
+                  <h4 className="text-sm font-semibold text-slate-900">
+                    {isBn ? 'ডিসকাউন্ট ও অ্যাডজাস্টমেন্ট' : 'Discounts & Adjustments'}
+                  </h4>
                   <span className="text-xs text-slate-500">
                     +{formatCurrency(activeBill.totalPositiveAdjustments)} / -
                     {formatCurrency(activeBill.totalDiscounts + activeBill.totalNegativeAdjustments)}
@@ -1646,7 +1650,9 @@ export function MonthlyRecordsPage() {
 
             {/* Payments History for this Bill */}
             <div className="mt-5 rounded-xl border border-slate-200 p-4">
-              <h4 className="text-sm font-semibold text-slate-900">Payments Recorded on This Bill</h4>
+              <h4 className="text-sm font-semibold text-slate-900">
+                {isBn ? 'এই বিলে জমা হওয়া পেমেন্ট' : 'Payments Recorded on This Bill'}
+              </h4>
               {billPayments.length === 0 ? (
                 <p className="mt-2 text-xs text-slate-400">No payments recorded for this bill yet.</p>
               ) : (
@@ -1654,17 +1660,17 @@ export function MonthlyRecordsPage() {
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-100 text-[11px] uppercase text-slate-400">
                       <tr>
-                        <th className="py-2">Date</th>
-                        <th className="py-2">Amount</th>
-                        <th className="py-2">Method / Ref</th>
-                        <th className="py-2">Rent</th>
-                        <th className="py-2">Elec.</th>
-                        <th className="py-2">WiFi</th>
-                        <th className="py-2">Other</th>
-                        <th className="py-2">Prev. Due</th>
-                        <th className="py-2">Advance</th>
-                        <th className="py-2">Status</th>
-                        <th className="py-2 text-right">Action</th>
+                        <th className="py-2">{isBn ? 'তারিখ' : 'Date'}</th>
+                        <th className="py-2">{isBn ? 'টাকা' : 'Amount'}</th>
+                        <th className="py-2">{isBn ? 'মাধ্যম / নোট' : 'Method / Ref'}</th>
+                        <th className="py-2">{isBn ? 'ভাড়া' : 'Rent'}</th>
+                        <th className="py-2">{isBn ? 'বিদ্যুৎ' : 'Elec.'}</th>
+                        <th className="py-2">{isBn ? 'ওয়াইফাই' : 'WiFi'}</th>
+                        <th className="py-2">{isBn ? 'অন্যান্য' : 'Other'}</th>
+                        <th className="py-2">{isBn ? 'আগের বকেয়া' : 'Prev. Due'}</th>
+                        <th className="py-2">{isBn ? 'অগ্রিম' : 'Advance'}</th>
+                        <th className="py-2">{isBn ? 'অবস্থা' : 'Status'}</th>
+                        <th className="py-2 text-right">{isBn ? 'অ্যাকশন' : 'Action'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">

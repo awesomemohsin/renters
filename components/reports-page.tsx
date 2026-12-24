@@ -684,16 +684,16 @@ export function ReportsPage() {
             <table className="w-full text-sm text-left">
               <thead className="bg-muted text-xs text-muted-foreground uppercase border-b">
                 <tr>
-                  <th className="px-4 py-3 font-semibold">Month</th>
-                  <th className="px-4 py-3 font-semibold">Bills</th>
-                  <th className="px-4 py-3 font-semibold text-right">Rent Billed</th>
-                  <th className="px-4 py-3 font-semibold text-right">Rent Collected</th>
-                  <th className="px-4 py-3 font-semibold text-right">Elec Billed</th>
-                  <th className="px-4 py-3 font-semibold text-right">WiFi Billed</th>
-                  <th className="px-4 py-3 font-semibold text-right">Total Billed</th>
-                  <th className="px-4 py-3 font-semibold text-right">Total Collected</th>
-                  <th className="px-4 py-3 font-semibold text-right">Outstanding Due</th>
-                  <th className="px-4 py-3 font-semibold text-right">Rate</th>
+                  <th className="px-4 py-3 font-semibold">{isBn ? 'মাস' : 'Month'}</th>
+                  <th className="px-4 py-3 font-semibold">{isBn ? 'বিল সংখ্যা' : 'Bills'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{isBn ? 'ভাড়া বিল' : 'Rent Billed'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{isBn ? 'ভাড়া আদায়' : 'Rent Collected'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{isBn ? 'বিদ্যুৎ বিল' : 'Elec Billed'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{isBn ? 'ওয়াইফাই বিল' : 'WiFi Billed'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{isBn ? 'মোট বিল' : 'Total Billed'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{isBn ? 'মোট আদায়' : 'Total Collected'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{isBn ? 'মোট বকেয়া' : 'Outstanding Due'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{isBn ? 'আদায় হার' : 'Rate'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
