@@ -62,6 +62,7 @@ export type QuickRoomItem = {
     rentPaymentType?: 'running' | 'postpaid'
     rentForMonth?: string
     rentPaid?: number
+    electricityUnits?: number
     totalElectricity: number
     electricityPaid?: number
     wifiCharge: number
@@ -167,7 +168,7 @@ export function QuickCollectModal({
       }
       if (!q) return true
       const roomStr = `room ${r.roomNumber} ${formatRoomNumber(r.roomNumber)} ${t('roomPrefix')} ${r.roomNumber}`.toLowerCase()
-      const nameStr = `${r.resident?.fullName ?? ''} ${r.resident?.nickname ?? ''} ${r.resident?.phone ?? ''}`.toLowerCase()
+      const nameStr = `${r.resident?.fullName ?? ''} ${r.resident?.nickname ?? ''} ${r.resident?.en?.fullName ?? ''} ${r.resident?.en?.nickname ?? ''} ${r.resident?.phone ?? ''}`.toLowerCase()
       return roomStr.includes(q) || nameStr.includes(q)
     })
   }, [eligibleRooms, search, floorFilter, onlyDue, mode, t])
@@ -952,7 +953,11 @@ export function QuickCollectModal({
                 {t('qcNoOccupiedRooms')}
               </p>
             ) : (
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
+              <div
+                className={`grid gap-1.5 max-h-56 overflow-y-auto pr-0.5 ${
+                  floorFilter === 0 ? 'grid-cols-4' : 'grid-cols-3'
+                }`}
+              >
                 {filteredRooms.map((r) => {
                   const isSelected = selectedRoom?._id === r._id
                   const due = getCategoryDue(r, mode)
@@ -1047,11 +1052,11 @@ export function QuickCollectModal({
             <>
               {/* Quick Due Summary Strip */}
               {mode !== 'advance' && (
-                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3">
-                  {/* Rent Cycle Indicator Pill */}
+                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-2.5">
+                  {/* Rent Cycle Pill + Auto-bill Notice on Same Row */}
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10.5px] font-bold border ${
+                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold border shrink-0 ${
                         selectedRoom.resident?.rentPaymentType === 'postpaid'
                           ? 'bg-amber-50 text-amber-800 border-amber-200'
                           : 'bg-indigo-50 text-indigo-700 border-indigo-200'
@@ -1059,25 +1064,23 @@ export function QuickCollectModal({
                     >
                       {selectedRoom.resident?.rentPaymentType === 'postpaid'
                         ? lang === 'bn'
-                          ? 'মাস শেষে ভাড়া (আগের মাসের)'
-                          : 'After 1 Mo Stay (Postpaid)'
+                          ? 'মাস শেষে ভাড়া'
+                          : 'Postpaid Rent'
                         : lang === 'bn'
                           ? 'চলতি মাসের ভাড়া'
-                          : 'Running Month Rent'}
+                          : 'Running Rent'}
                     </span>
-                    {selectedRoom.bill?.rentForMonth && (
-                      <span className="text-[10.5px] font-semibold text-slate-500">
+                    {!selectedRoom.bill ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-700 truncate">
+                        <Sparkles className="size-3 shrink-0" />
+                        {lang === 'bn' ? 'অটো বিল তৈরি হবে' : 'Auto-creates bill'}
+                      </span>
+                    ) : selectedRoom.bill?.rentForMonth ? (
+                      <span className="text-[10px] font-semibold text-slate-500">
                         {lang === 'bn' ? 'ভাড়ার মাস:' : 'Rent for:'} {selectedRoom.bill.rentForMonth}
                       </span>
-                    )}
+                    ) : null}
                   </div>
-
-                  {!selectedRoom.bill && (
-                    <p className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-indigo-700">
-                      <Sparkles className="size-3.5 shrink-0" />
-                      {t('qcNoBillAutoCreate')}
-                    </p>
-                  )}
 
                   {/* Adjust from Resident Advance Balance (Any custom amount, e.g., 500 or 1000) */}
                   {(selectedRoom.resident?.advanceBalance ?? 0) > 0 && categoryDue > 0 && (
@@ -1117,32 +1120,76 @@ export function QuickCollectModal({
                       </div>
                     </div>
                   )}
-                  <div className="grid grid-cols-3 gap-1.5 text-center">
-                    <div className="rounded-xl bg-white p-2 border border-slate-100">
-                      <p className="text-[10px] text-slate-400">{t('qcRentDue')}</p>
-                      <p className="text-xs font-bold text-slate-900 mt-0.5">
-                        ৳{getCategoryDue(selectedRoom, 'rent').toLocaleString()}
-                      </p>
+                  {mode === 'rent' ? (
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="rounded-xl bg-white p-2 border border-slate-100">
+                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'মাসিক ভাড়া' : 'Monthly Rent'}</p>
+                        <p className="text-xs font-bold text-slate-900 mt-0.5">
+                          ৳{(selectedRoom.bill?.monthlyRent ?? selectedRoom.monthlyRent ?? 0).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white p-2 border border-slate-100">
+                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'জমা হয়েছে' : 'Paid'}</p>
+                        <p className="text-xs font-bold text-emerald-700 mt-0.5">
+                          ৳{(selectedRoom.bill?.rentPaid ?? 0).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white p-2 border border-rose-100">
+                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'ভাড়া বাকি' : 'Rent Due'}</p>
+                        <p className="text-xs font-bold text-rose-600 mt-0.5">
+                          ৳{getCategoryDue(selectedRoom, 'rent').toLocaleString()}
+                        </p>
+                      </div>
                     </div>
-                    <div className="rounded-xl bg-white p-2 border border-slate-100">
-                      <p className="text-[10px] text-slate-400">{t('qcElecDue')}</p>
-                      <p className="text-xs font-bold text-amber-700 mt-0.5">
-                        ৳{getCategoryDue(selectedRoom, 'electricity').toLocaleString()}
-                      </p>
+                  ) : mode === 'electricity' ? (
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="rounded-xl bg-white p-2 border border-slate-100">
+                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'ইউনিট' : 'Units'}</p>
+                        <p className="text-xs font-bold text-slate-900 mt-0.5">
+                          {selectedRoom.bill?.electricityUnits ?? selectedRoom.reading?.consumption ?? 0}u
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white p-2 border border-slate-100">
+                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'জমা হয়েছে' : 'Paid'}</p>
+                        <p className="text-xs font-bold text-emerald-700 mt-0.5">
+                          ৳{(selectedRoom.bill?.electricityPaid ?? 0).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white p-2 border border-amber-100">
+                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'বিদ্যুৎ বাকি' : 'Elec Due'}</p>
+                        <p className="text-xs font-bold text-amber-700 mt-0.5">
+                          ৳{getCategoryDue(selectedRoom, 'electricity').toLocaleString()}
+                        </p>
+                      </div>
                     </div>
-                    <div className="rounded-xl bg-white p-2 border border-slate-100">
-                      <p className="text-[10px] text-slate-400">{t('qcFullDue')}</p>
-                      <p className="text-xs font-bold text-rose-600 mt-0.5">
-                        ৳{getCategoryDue(selectedRoom, 'all').toLocaleString()}
-                      </p>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="rounded-xl bg-white p-2 border border-slate-100">
+                        <p className="text-[10px] text-slate-400">{t('qcRentDue')}</p>
+                        <p className="text-xs font-bold text-slate-900 mt-0.5">
+                          ৳{getCategoryDue(selectedRoom, 'rent').toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white p-2 border border-slate-100">
+                        <p className="text-[10px] text-slate-400">{t('qcElecDue')}</p>
+                        <p className="text-xs font-bold text-amber-700 mt-0.5">
+                          ৳{getCategoryDue(selectedRoom, 'electricity').toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white p-2 border border-slate-100">
+                        <p className="text-[10px] text-slate-400">{t('qcFullDue')}</p>
+                        <p className="text-xs font-bold text-rose-600 mt-0.5">
+                          ৳{getCategoryDue(selectedRoom, 'all').toLocaleString()}
+                        </p>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
 
-              {/* Step 2: Amount */}
+              {/* Step 2: Amount + Payment Method on Same Row */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-slate-800">{t('qcAmountLabel')}</label>
                   {mode !== 'advance' && categoryDue > 0 && (
                     <button
@@ -1150,26 +1197,48 @@ export function QuickCollectModal({
                       onClick={() => setAmount(String(categoryDue))}
                       className="text-[11px] font-semibold text-indigo-600 hover:underline"
                     >
-                      {t('qcFullDue')}: ৳{categoryDue.toLocaleString()}
+                      {mode === 'rent'
+                        ? lang === 'bn'
+                          ? `ভাড়া বাকি: ৳${categoryDue.toLocaleString()}`
+                          : `Rent Due: ৳${categoryDue.toLocaleString()}`
+                        : mode === 'electricity'
+                          ? lang === 'bn'
+                            ? `বিদ্যুৎ বাকি: ৳${categoryDue.toLocaleString()}`
+                            : `Elec Due: ৳${categoryDue.toLocaleString()}`
+                          : `${t('qcFullDue')}: ৳${categoryDue.toLocaleString()}`}
                     </button>
                   )}
                 </div>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-3.5 top-2.5 text-base font-bold text-slate-400">
-                    ৳
-                  </span>
-                  <input
-                    ref={amountInputRef}
-                    type="number"
-                    inputMode="numeric"
-                    required
-                    min="1"
-                    step="1"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="0"
-                    className="w-full rounded-2xl border-2 border-indigo-200 bg-white pl-8 pr-4 py-2.5 text-lg font-bold text-slate-950 focus:border-indigo-600 focus:outline-none"
-                  />
+                <div className="grid grid-cols-[1fr_118px] gap-2">
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base font-bold text-slate-400">
+                      ৳
+                    </span>
+                    <input
+                      ref={amountInputRef}
+                      type="number"
+                      inputMode="numeric"
+                      required
+                      min="1"
+                      step="1"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      placeholder="0"
+                      className="h-10 w-full rounded-xl border-2 border-indigo-200 bg-white pl-7 pr-3 text-base font-bold text-slate-950 focus:border-indigo-600 focus:outline-none"
+                    />
+                  </div>
+                  <select
+                    aria-label={t('qcMethodLabel')}
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
+                    className="h-10 rounded-xl border border-indigo-200 bg-white px-2 text-xs font-bold text-slate-800 focus:border-indigo-600 focus:outline-none"
+                  >
+                    {methods.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 {/* Partial Payment Handler: Option 1 Due (Default) vs Option 2 Adjustment (Discount) */}
@@ -1230,29 +1299,6 @@ export function QuickCollectModal({
                       </div>
                     </div>
                   )}
-              </div>
-
-              {/* Step 3: Payment Method (1-tap pills) */}
-              <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1.5">
-                  {t('qcMethodLabel')}
-                </label>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {methods.map((m) => (
-                    <button
-                      key={m.value}
-                      type="button"
-                      onClick={() => setPaymentMethod(m.value)}
-                      className={`rounded-xl border px-1.5 py-2 text-[11px] sm:text-xs font-bold truncate transition-all ${
-                        paymentMethod === m.value
-                          ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25'
-                          : 'border-indigo-100 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-700'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               {/* Date & Optional Note */}
