@@ -6,6 +6,12 @@ export function SignOutButton({ className = '' }: { className?: string }) {
   async function handleLogout() {
     try {
       await fetch('/api/auth/logout', { method: 'POST' })
+      if (typeof caches !== 'undefined') {
+        await caches.delete('renters-api-v1').catch(() => {})
+      }
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.clear()
+      }
     } finally {
       window.location.href = '/login'
     }

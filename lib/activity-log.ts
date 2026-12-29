@@ -33,9 +33,9 @@ export async function getRequestActor(request: Request): Promise<RequestActor> {
     // Fallback
   }
   return {
-    username: 'owner',
-    displayName: 'Owner',
-    role: 'owner',
+    username: 'anonymous',
+    displayName: 'Anonymous',
+    role: 'guest',
   }
 }
 

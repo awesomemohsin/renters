@@ -1,4 +1,4 @@
-const CACHE_NAME = 'renters-v3'
+const CACHE_NAME = 'renters-v4'
 const API_CACHE = 'renters-api-v1'
 
 const PRECACHE_URLS = [
@@ -38,7 +38,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return
-  if (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/cron/')) return
+  if (
+    url.pathname.startsWith('/api/auth/') ||
+    url.pathname.startsWith('/api/cron/') ||
+    url.pathname.startsWith('/api/users') ||
+    url.pathname.startsWith('/api/upload') ||
+    url.pathname.startsWith('/api/backup')
+  ) {
+    return
+  }
 
   // GET /api/* -> network first, fallback to cached JSON when offline
   if (url.pathname.startsWith('/api/')) {
@@ -126,12 +134,20 @@ self.addEventListener('notificationclick', (event) => {
     event.waitUntil(
       fetch('/api/tasks/reminders', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'confirm_wifi_disabled',
           subscriberId: meta.subscriberId,
         }),
-      }).catch(() => {}),
+      })
+        .then((res) => {
+          if (res.status === 401 && self.clients.openWindow) {
+            return self.clients.openWindow('/wifi')
+          }
+          return undefined
+        })
+        .catch(() => {}),
     )
     return
   }
@@ -140,12 +156,20 @@ self.addEventListener('notificationclick', (event) => {
     event.waitUntil(
       fetch('/api/tasks/reminders', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'snooze_wifi_disabled',
           subscriberId: meta.subscriberId,
         }),
-      }).catch(() => {}),
+      })
+        .then((res) => {
+          if (res.status === 401 && self.clients.openWindow) {
+            return self.clients.openWindow('/wifi')
+          }
+          return undefined
+        })
+        .catch(() => {}),
     )
     return
   }

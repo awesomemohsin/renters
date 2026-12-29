@@ -40,6 +40,10 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Image not found.' }, { status: 404 })
     }
 
+    if (result.blob.pathname && !result.blob.pathname.startsWith('renters/')) {
+      return NextResponse.json({ error: 'Forbidden blob path.' }, { status: 403 })
+    }
+
     return new Response(result.stream, {
       status: 200,
       headers: {

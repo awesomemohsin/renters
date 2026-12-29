@@ -22,9 +22,12 @@ function getBangladeshDateParts() {
 }
 
 export async function GET(request: Request) {
-  // Protect cron endpoint with CRON_SECRET when configured
-  const secret = process.env.CRON_SECRET
+  // Protect cron endpoint with CRON_SECRET (fail closed in production if unset)
+  const secret = process.env.CRON_SECRET?.trim()
   const url = new URL(request.url)
+  if (!secret && process.env.NODE_ENV === 'production') {
+    return NextResponse.json({ error: 'CRON_SECRET is not configured.' }, { status: 500 })
+  }
   if (secret) {
     const authHeader = request.headers.get('authorization') || ''
     const querySecret = url.searchParams.get('secret') || ''

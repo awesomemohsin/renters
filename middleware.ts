@@ -14,11 +14,13 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
 
   // Allow static files, Next.js internal files, PWA manifest, well-known, and favicon through immediately
+  // Never bypass auth for /api/* routes even if a path ends with a static-looking extension
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/.well-known') ||
     pathname.startsWith('/favicon.ico') ||
-    pathname.match(/\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|webmanifest)$/)
+    (!pathname.startsWith('/api/') &&
+      pathname.match(/\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|webmanifest)$/))
   ) {
     return NextResponse.next()
   }
