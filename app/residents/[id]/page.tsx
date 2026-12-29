@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { MonthlyLedgerList } from '@/components/monthly-ledger-list'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
@@ -742,135 +743,23 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
           </section>
         </div>
 
-        {/* Month-Wise Electricity Payment, Due & Adjustment History */}
-        <section className="mt-6 rounded-2xl border border-amber-200/80 bg-white p-4 sm:p-6 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-            <div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-950">
-                {lang === 'bn'
-                  ? 'বিদ্যুৎ বিল, বকেয়া ও অ্যাডজাস্টমেন্ট ইতিহাস'
-                  : 'Electricity Payment, Due & Adjustment History'}
-              </h2>
-              <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500">
-                {lang === 'bn'
-                  ? 'প্রতি মাসের বিদ্যুৎ বিল, জমা, বকেয়া (Due) অথবা ডিসকাউন্ট (Adjustment)-এর স্থায়ী হিসাব।'
-                  : 'Month-wise record of electricity charges, payments, carried dues, and discount adjustments.'}
-              </p>
-            </div>
-            {(() => {
-              const totalElecDue = bills.reduce(
-                (sum, b) => sum + Number(b.categoryState?.unpaidElectricity ?? 0),
-                0,
-              )
-              return (
-                <span
-                  className={`rounded-full px-3 py-1 text-xs font-extrabold ${
-                    totalElecDue > 0
-                      ? 'bg-rose-50 border border-rose-200 text-rose-700'
-                      : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
-                  }`}
-                >
-                  {lang === 'bn' ? 'মোট বিদ্যুৎ বকেয়া:' : 'Total Elec Due:'} {formatCurrency(totalElecDue)}
-                </span>
-              )
-            })()}
-          </div>
-
-          {bills.length === 0 ? (
-            <p className="mt-4 text-center text-xs text-slate-400 py-4">
-              {lang === 'bn' ? 'এখনো কোনো মাসের বিদ্যুৎ বিল রেকর্ড নেই।' : 'No monthly electricity bills recorded yet.'}
+        {/* Combined Month-by-Month Ledger (Rent, Electricity, WiFi — separate rows, last 3 -> +20 -> +20) */}
+        <section className="mt-6 rounded-2xl border border-indigo-200/80 bg-white p-4 sm:p-6 shadow-xs">
+          <div className="pb-3 border-b border-slate-100">
+            <h2 className="text-sm sm:text-base font-bold text-slate-950">
+              {lang === 'bn'
+                ? 'মাসভিত্তিক পেমেন্ট ও বকেয়া ইতিহাস (ভাড়া · বিদ্যুৎ · ওয়াইফাই)'
+                : 'Monthly Payment & Due History (Rent · Electricity · WiFi)'}
+            </h2>
+            <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500">
+              {lang === 'bn'
+                ? 'পূর্বের বাকি + মাসের বিল = মোট − জমা = বাকি (সর্বশেষ মাস উপরে)।'
+                : 'Previous due + month bill = total − paid = remaining due (latest on top).'}
             </p>
-          ) : (
-            <div className="mt-3 space-y-2">
-              {bills.map((b) => {
-                const elecAdjustments = (b.adjustments ?? []).filter(
-                  (a) => a.type === 'discount' && a.targetCategory === 'electricity',
-                )
-                const adjustedDiscount = elecAdjustments.reduce((s, a) => s + Number(a.amount || 0), 0)
-                const prevElecItems = (b.previousOutstandingBreakdown ?? []).filter(
-                  (p) => Number(p.unpaidElectricity ?? 0) > 0,
-                )
-                const prevElecDue = prevElecItems.reduce(
-                  (s, p) => s + Number(p.unpaidElectricity ?? 0),
-                  0,
-                )
-                const remainingDue = Number(b.categoryState?.unpaidElectricity ?? 0)
-                const statusBadge =
-                  remainingDue > 0
-                    ? {
-                        label: lang === 'bn' ? 'বকেয়া (Due)' : 'Carried as Due',
-                        cls: 'bg-rose-50 text-rose-700 border-rose-200',
-                      }
-                    : adjustedDiscount > 0
-                      ? {
-                          label: lang === 'bn' ? 'অ্যাডজাস্টমেন্ট (Adjusted)' : 'Adjusted (Discount)',
-                          cls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                        }
-                      : {
-                          label: lang === 'bn' ? 'পরিশোধিত' : 'Paid',
-                          cls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-                        }
-
-                return (
-                  <div
-                    key={b._id}
-                    className="rounded-xl border border-slate-200 bg-slate-50/40 p-3 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs sm:text-sm font-extrabold text-slate-900">
-                        {b.billingMonth}
-                      </span>
-                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${statusBadge.cls}`}>
-                        {statusBadge.label}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[11px]">
-                      <div className="rounded-lg bg-white border border-slate-100 px-2 py-1.5">
-                        <span className="block text-[10px] text-slate-400">
-                          {lang === 'bn' ? 'এই মাসের বিল' : 'Month Bill'}
-                        </span>
-                        <span className="font-bold text-slate-900">{formatCurrency(b.totalElectricity)}</span>
-                      </div>
-                      <div className="rounded-lg bg-white border border-slate-100 px-2 py-1.5">
-                        <span className="block text-[10px] text-slate-400">
-                          {lang === 'bn' ? 'আগের বকেয়া' : 'Prev Due'}
-                        </span>
-                        <span className="font-bold text-amber-700">
-                          {formatCurrency(prevElecDue)}
-                          {prevElecItems.length > 0 && (
-                            <span className="ml-1 text-[9.5px] font-normal text-slate-400">
-                              ({prevElecItems.map((p) => p.billingMonth).join(', ')})
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                      <div className="rounded-lg bg-white border border-slate-100 px-2 py-1.5">
-                        <span className="block text-[10px] text-slate-400">
-                          {lang === 'bn' ? 'জমা দিয়েছে' : 'Paid'}
-                        </span>
-                        <span className="font-bold text-emerald-700">{formatCurrency(b.electricityPaid)}</span>
-                      </div>
-                      <div className="rounded-lg bg-white border border-slate-100 px-2 py-1.5">
-                        <span className="block text-[10px] text-slate-400">
-                          {lang === 'bn' ? 'অ্যাডজাস্টমেন্ট' : 'Adjustment'}
-                        </span>
-                        <span className="font-bold text-indigo-700">{formatCurrency(adjustedDiscount)}</span>
-                      </div>
-                      <div className="col-span-2 sm:col-span-1 rounded-lg bg-white border border-slate-100 px-2 py-1.5">
-                        <span className="block text-[10px] text-slate-400">
-                          {lang === 'bn' ? 'বাকি (Due)' : 'Remaining Due'}
-                        </span>
-                        <span className={`font-extrabold ${remainingDue > 0 ? 'text-rose-600' : 'text-slate-700'}`}>
-                          {formatCurrency(remainingDue)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
+          </div>
+          <div className="mt-3">
+            <MonthlyLedgerList residentId={resident._id} area="all" />
+          </div>
         </section>
 
         {/* Payment History Section */}
