@@ -1,0 +1,81 @@
+name: Daily MongoDB Backup
+
+on:
+  schedule:
+    # Runs every day at 3:00 AM Bangladesh Time (21:00 UTC)
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install MongoDB driver
+        run: npm install --no-save mongodb
+
+      - name: Export compressed MongoDB backup
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const zlib = require("zlib");
+            const { MongoClient } = require("mongodb");
+
+            const COLLECTIONS = [
+              "rooms",
+              "residents",
+              "monthlybills",
+              "payments",
+              "wifisubscribers",
+              "mainmeters",
+              "submeters",
+              "monthlysubmeterreadings",
+              "monthlymainmeterbills",
+              "monthlyelectricitycycles",
+              "monthlyelectricityallocations",
+            ];
+
+            (async () => {
+              const uri = process.env.MONGODB_URI;
+              if (!uri) {
+                console.error("Missing MONGODB_URI secret in GitHub repository settings.");
+                process.exit(1);
+              }
+              const client = new MongoClient(uri);
+              await client.connect();
+              const db = client.db();
+
+              const data = {};
+              const counts = {};
+              for (const name of COLLECTIONS) {
+                const docs = await db.collection(name).find({}).toArray();
+                data[name] = docs;
+                counts[name] = docs.length;
+              }
+
+              const exportedAt = new Date().toISOString();
+              const dateStamp = exportedAt.slice(0, 10);
+              const payload = { app: "Renters", exportedAt, counts, data };
+              const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload)));
+              const fileName = `renters-backup-${dateStamp}.json.gz`;
+              fs.writeFileSync(fileName, gz);
+              console.log("Backup created:", fileName, "bytes:", gz.length, "counts:", JSON.stringify(counts));
+              await client.close();
+            })().catch((err) => {
+              console.error(err);
+              process.exit(1);
+            });
+          '
+
+      - name: Upload 90-day backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: renters-backup-${{ github.run_id }}
+          path: renters-backup-*.json.gz
+          retention-days: 90
