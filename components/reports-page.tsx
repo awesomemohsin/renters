@@ -416,6 +416,15 @@ export function ReportsPage() {
             <Printer className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{isBn ? 'প্রিন্ট' : 'Print'}</span>
           </Button>
+          <a
+            href="/api/backup"
+            download
+            title={isBn ? 'সম্পূর্ণ ডাটা ব্যাকআপ (JSON)' : 'Download Full Backup (JSON)'}
+            className="inline-flex h-7.5 sm:h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 sm:px-3 text-[11px] sm:text-sm font-semibold text-emerald-800 hover:bg-emerald-100 transition"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>{isBn ? 'ব্যাকআপ' : 'Backup'}</span>
+          </a>
         </div>
       </div>
 
