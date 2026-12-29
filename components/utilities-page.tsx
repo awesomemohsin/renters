@@ -319,6 +319,12 @@ export function UtilitiesPage() {
   const [monthlyError, setMonthlyError] = useState('')
   const [monthlyNotice, setMonthlyNotice] = useState('')
 
+  useEffect(() => {
+    if (!monthlyNotice) return
+    const timer = window.setTimeout(() => setMonthlyNotice(''), 3000)
+    return () => window.clearTimeout(timer)
+  }, [monthlyNotice])
+
   const [readingInputs, setReadingInputs] = useState<Record<string, ReadingInputState>>({})
   const [savingReadingRoomId, setSavingReadingRoomId] = useState<string | null>(null)
   const [savingAllReadings, setSavingAllReadings] = useState(false)
@@ -2880,7 +2886,7 @@ export function UtilitiesPage() {
         return (
           <div
             role="presentation"
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-4"
             onClick={() => setQuickReadingOpen(false)}
           >
             <div
@@ -3148,7 +3154,7 @@ export function UtilitiesPage() {
         return (
           <div
             role="presentation"
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-4"
             onClick={() => setQuickBillOpen(false)}
           >
             <div
@@ -3402,7 +3408,7 @@ export function UtilitiesPage() {
       {/* Finalize Confirmation Modal */}
       {finalizeConfirmOpen && monthlyData && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/30 p-4 sm:items-center"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-3 sm:p-4"
           role="presentation"
           onClick={() => setFinalizeConfirmOpen(false)}
         >
@@ -3509,7 +3515,7 @@ export function UtilitiesPage() {
       {/* Controlled Correction / Reopen Modal */}
       {reopenModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/30 p-4 sm:items-center"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-3 sm:p-4"
           role="presentation"
           onClick={() => setReopenModalOpen(false)}
         >
@@ -3578,7 +3584,7 @@ export function UtilitiesPage() {
       {/* Main Meter Edit & Room Assignment Modal */}
       {editingMainMeter && mainMeterForm && (
         <div
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-4"
           role="presentation"
           onClick={() => setEditingMainMeter(null)}
         >
@@ -3924,7 +3930,7 @@ export function UtilitiesPage() {
       {/* Sub-Meter Edit Modal */}
       {editingSubMeter && subMeterForm && (
         <div
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-4"
           role="presentation"
           onClick={() => setEditingSubMeter(null)}
         >

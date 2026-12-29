@@ -231,6 +231,12 @@ export function MonthlyRecordsPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 3000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
   // Filters
   const [search, setSearch] = useState('')
   const [floorFilter, setFloorFilter] = useState('0')
@@ -982,7 +988,7 @@ export function MonthlyRecordsPage() {
       {/* Generate Monthly Bills Modal */}
       {generateOpen && workspace && (
         <div
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-4"
           onClick={() => setGenerateOpen(false)}
         >
           <div
@@ -1202,7 +1208,7 @@ export function MonthlyRecordsPage() {
 
       {/* Detailed Bill View Modal */}
       {activeBill && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/40 p-4 sm:items-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/40 p-3 sm:p-4">
           <div
             role="dialog"
             aria-modal="true"
