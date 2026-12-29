@@ -4,6 +4,7 @@ import { Hind_Siliguri, Plus_Jakarta_Sans } from 'next/font/google'
 import { GlobalUnsavedGuard } from '@/components/global-unsaved-guard'
 import { LanguageProvider } from '@/components/language-provider'
 import { PwaOfflineManager } from '@/components/pwa-offline-manager'
+import { ScrollRestoration } from '@/components/scroll-restoration'
 import './globals.css'
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -63,6 +64,7 @@ export default function RootLayout({
       <body className="font-sans antialiased">
         <LanguageProvider>
           <PwaOfflineManager />
+          <ScrollRestoration />
           {children}
           <GlobalUnsavedGuard />
         </LanguageProvider>

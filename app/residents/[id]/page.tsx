@@ -477,7 +477,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
   return (
     <RentersShell currentPath="/residents" title={lang === 'bn' ? 'ভাড়াটিয়ার প্রোফাইল' : 'Resident profile'}>
       <main className="mx-auto max-w-5xl px-3 py-3 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
-        <Link href="/residents" className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900">
+        <Link href="/residents" scroll={false} className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900">
           <ArrowLeft className="size-3.5" /> {lang === 'bn' ? 'ভাড়াটিয়া তালিকায় ফিরুন' : 'Back to residents'}
         </Link>
 
