@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { PushNotificationToggle } from './push-notification-toggle'
 import { SignOutButton } from './sign-out-button'
+import { TaskRemindersBanner } from './task-reminders-banner'
 import { useLanguage } from './language-provider'
 import type { TranslationKey } from '@/lib/i18n'
 import {
@@ -118,6 +119,7 @@ export function RentersShell({
                 <Link
                   key={item.href}
                   href={item.href}
+                  scroll={false}
                   aria-current={isActive ? 'page' : undefined}
                   className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all ${
                     isActive
@@ -203,6 +205,8 @@ export function RentersShell({
           </div>
         </header>
 
+        <TaskRemindersBanner />
+
         {children ?? (
           <main className="mx-auto max-w-7xl px-3.5 py-5 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
             <section className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
@@ -220,6 +224,7 @@ export function RentersShell({
               </div>
               <Link
                 href="/residents"
+                scroll={false}
                 className="inline-flex h-8 w-fit items-center gap-1.5 rounded-lg bg-slate-950 px-3 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-slate-800"
               >
                 Manage residents
@@ -279,6 +284,7 @@ export function RentersShell({
                       <Link
                         key={item.label}
                         href={item.href}
+                        scroll={false}
                         className="rounded-xl border border-slate-200 p-4 transition hover:border-slate-300 hover:bg-slate-50"
                       >
                         {content}
@@ -319,6 +325,7 @@ export function RentersShell({
           {/* 1. Overview */}
           <Link
             href="/"
+            scroll={false}
             aria-current={pathname === '/' ? 'page' : undefined}
             className={`flex flex-col items-center justify-center py-1 rounded-xl transition active:scale-95 ${
               pathname === '/'
@@ -339,6 +346,7 @@ export function RentersShell({
           {/* 2. Residents */}
           <Link
             href="/residents"
+            scroll={false}
             aria-current={pathname === '/residents' || pathname.startsWith('/residents/') ? 'page' : undefined}
             className={`flex flex-col items-center justify-center py-1 rounded-xl transition active:scale-95 ${
               pathname === '/residents' || pathname.startsWith('/residents/')
@@ -361,6 +369,7 @@ export function RentersShell({
           {/* 3. Bills */}
           <Link
             href="/monthly-records"
+            scroll={false}
             aria-current={pathname === '/monthly-records' ? 'page' : undefined}
             className={`flex flex-col items-center justify-center py-1 rounded-xl transition active:scale-95 ${
               pathname === '/monthly-records'
@@ -383,6 +392,7 @@ export function RentersShell({
           {/* 4. Utilities */}
           <Link
             href="/utilities"
+            scroll={false}
             aria-current={pathname === '/utilities' ? 'page' : undefined}
             className={`flex flex-col items-center justify-center py-1 rounded-xl transition active:scale-95 ${
               pathname === '/utilities'
@@ -405,6 +415,7 @@ export function RentersShell({
           {/* 5. WiFi */}
           <Link
             href="/wifi"
+            scroll={false}
             aria-current={pathname === '/wifi' ? 'page' : undefined}
             className={`flex flex-col items-center justify-center py-1 rounded-xl transition active:scale-95 ${
               pathname === '/wifi'
@@ -467,6 +478,7 @@ export function RentersShell({
               <Link
                 key={item.href}
                 href={item.href}
+                scroll={false}
                 aria-current={isActive ? 'page' : undefined}
                 className={`flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition active:scale-95 ${
                   isActive
@@ -554,6 +566,7 @@ export function RentersShell({
                   <Link
                     key={item.href}
                     href={item.href}
+                    scroll={false}
                     onClick={() => setShowMoreSheet(false)}
                     className={`flex items-center gap-3.5 p-3 rounded-2xl transition border ${
                       isActive

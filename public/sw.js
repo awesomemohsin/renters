@@ -1,4 +1,4 @@
-const CACHE_NAME = 'renters-v2'
+const CACHE_NAME = 'renters-v3'
 const API_CACHE = 'renters-api-v1'
 
 const PRECACHE_URLS = [
@@ -86,6 +86,8 @@ self.addEventListener('push', (event) => {
     tag: 'renters-reminder',
     icon: '/logo.png',
     badge: '/logo.png',
+    actions: undefined,
+    meta: undefined,
   }
   try {
     if (event.data) {
@@ -97,22 +99,56 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      icon: data.icon || '/logo.png',
-      badge: data.badge || '/logo.png',
-      tag: data.tag || 'renters-reminder',
-      vibrate: [200, 100, 200],
-      data: { url: data.url || '/' },
-    }),
-  )
+  const options = {
+    body: data.body,
+    icon: data.icon || '/logo.png',
+    badge: data.badge || '/logo.png',
+    tag: data.tag || 'renters-reminder',
+    vibrate: [200, 100, 200],
+    data: { url: data.url || '/', meta: data.meta || {} },
+  }
+  if (Array.isArray(data.actions) && data.actions.length > 0) {
+    options.actions = data.actions
+    options.requireInteraction = true
+  }
+
+  event.waitUntil(self.registration.showNotification(data.title, options))
 })
 
-// Open the exact app page when tapping a notification
+// Handle interactive notification actions or open the exact app page on tap
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/'
+  const notifData = event.notification.data || {}
+  const meta = notifData.meta || {}
+  const targetUrl = notifData.url || '/'
+
+  if (event.action === 'wifi_confirmed' && meta.subscriberId) {
+    event.waitUntil(
+      fetch('/api/tasks/reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'confirm_wifi_disabled',
+          subscriberId: meta.subscriberId,
+        }),
+      }).catch(() => {}),
+    )
+    return
+  }
+
+  if (event.action === 'wifi_later' && meta.subscriberId) {
+    event.waitUntil(
+      fetch('/api/tasks/reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'snooze_wifi_disabled',
+          subscriberId: meta.subscriberId,
+        }),
+      }).catch(() => {}),
+    )
+    return
+  }
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {

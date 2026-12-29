@@ -1,11 +1,18 @@
 import * as webpush from 'web-push'
 import { PushSubscriptionModel } from '@/models/push-subscription'
 
+export type PushActionButton = {
+  action: string
+  title: string
+}
+
 export type PushPayload = {
   title: string
   body: string
   url?: string
   tag?: string
+  actions?: PushActionButton[]
+  meta?: Record<string, string>
 }
 
 let vapidConfigured = false
@@ -44,6 +51,8 @@ export async function sendPushToSubscriptions(
     tag: payload.tag || 'renters-reminder',
     icon: '/logo.png',
     badge: '/logo.png',
+    ...(payload.actions ? { actions: payload.actions } : {}),
+    ...(payload.meta ? { meta: payload.meta } : {}),
   })
 
   let sent = 0
