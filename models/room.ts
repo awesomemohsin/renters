@@ -8,11 +8,15 @@ const roomSchema = new Schema(
     monthlyRent: { type: Number, default: null, min: 0 },
     currentResident: { type: String, default: null, trim: true },
     currentResidentNickname: { type: String, default: null, trim: true },
+    notes: { type: String, default: '', trim: true },
   },
   { timestamps: true },
 )
 
 export type RoomDocument = InferSchemaType<typeof roomSchema> & { _id: mongoose.Types.ObjectId }
+if (mongoose.models.Room && !mongoose.models.Room.schema.path('notes')) {
+  delete mongoose.models.Room
+}
 export const Room = mongoose.models.Room || mongoose.model('Room', roomSchema)
 
 export const ROOM_LAYOUT = [
