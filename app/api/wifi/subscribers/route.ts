@@ -30,18 +30,23 @@ export async function GET(request: Request) {
         .lean(),
       Resident.find({ status: 'active', roomId: { $ne: null } })
         .populate('roomId', 'roomNumber')
-        .select('fullName nickname phone roomId')
+        .select('fullName nickname phone roomId profilePhoto')
         .lean(),
     ])
 
-    const roomResidents: Record<string, { fullName: string; nickname: string; phone: string }> = {}
+    const roomResidents: Record<
+      string,
+      { fullName: string; nickname: string; phone: string; profilePhotoUrl: string | null }
+    > = {}
     for (const res of activeResidents) {
       const rm = (res.roomId as { roomNumber?: number } | null)?.roomNumber
       if (rm) {
+        const photoUrl = (res.profilePhoto as { url?: string | null } | null)?.url || null
         roomResidents[String(rm)] = {
           fullName: res.fullName || '',
           nickname: res.nickname || '',
           phone: res.phone || '',
+          profilePhotoUrl: photoUrl,
         }
       }
     }
@@ -86,6 +91,7 @@ export async function GET(request: Request) {
         floor: sub.floor,
         personName: sub.personName,
         phone: sub.phone || '',
+        profilePhotoUrl: roomResidents[String(sub.roomNumber)]?.profilePhotoUrl ?? null,
         monthlyCharge: ledger.monthCharge || Number(sub.monthlyCharge ?? 0),
         currentPlanCharge: Number(sub.monthlyCharge ?? 0),
         initialDue: Number((sub as { initialDue?: number }).initialDue ?? 0),
@@ -197,7 +203,22 @@ export async function POST(request: Request) {
             { fromMonth: existingStart, monthlyCharge: Number(sub.monthlyCharge ?? 0) },
           ]
         }
-        if (Number(sub.monthlyCharge) !== monthlyCharge) {
+        // Always upsert effectiveMonth rate in chargeHistory (so changing timing from next month -> this month also works cleanly)
+        const sortedHist = [...sub.chargeHistory].sort((a: { fromMonth: string }, b: { fromMonth: string }) =>
+          a.fromMonth.localeCompare(b.fromMonth),
+        )
+        const existingAtOrBefore = sortedHist
+          .filter((h: { fromMonth: string }) => h.fromMonth <= effectiveMonth)
+          .pop()
+        const currentEffectiveRate = existingAtOrBefore
+          ? Number(existingAtOrBefore.monthlyCharge)
+          : Number(sub.monthlyCharge ?? 0)
+
+        if (currentEffectiveRate !== monthlyCharge || body.forceEffectiveMonth) {
+          // Drop any future overrides after effectiveMonth so the new rate cleanly applies forward
+          sub.chargeHistory = sub.chargeHistory.filter(
+            (h: { fromMonth: string }) => h.fromMonth <= effectiveMonth,
+          )
           const idx = sub.chargeHistory.findIndex(
             (h: { fromMonth: string }) => h.fromMonth === effectiveMonth,
           )
@@ -238,6 +259,21 @@ export async function POST(request: Request) {
         })
 
         return NextResponse.json({ subscriber: sub })
+      }
+
+      const existingActiveForRoom = await WiFiSubscriber.findOne({
+        roomNumber,
+        status: 'active',
+      })
+        .select('personName')
+        .lean()
+      if (existingActiveForRoom) {
+        return NextResponse.json(
+          {
+            error: `Room ${String(roomNumber).padStart(2, '0')} already has an active WiFi user (${existingActiveForRoom.personName}). Edit it to add more devices.`,
+          },
+          { status: 409 },
+        )
       }
 
       const startMonth =

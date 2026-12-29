@@ -33,6 +33,7 @@ type WiFiSubscriberItem = {
   floor: number
   personName: string
   phone: string
+  profilePhotoUrl?: string | null
   monthlyCharge: number
   currentPlanCharge?: number
   initialDue?: number
@@ -65,6 +66,34 @@ type WiFiWorkspaceResponse = {
 
 const ALL_ROOMS = Array.from({ length: 26 }, (_, i) => i + 1)
 
+function getNextMonthYm(ym: string): string {
+  const [y, m] = ym.split('-').map(Number)
+  const d = new Date(Date.UTC(y, m, 1))
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
+function formatMacRefInput(raw: string, prev: string): string {
+  const isDeleting = raw.length < prev.length
+  const clean = raw.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12)
+
+  if (isDeleting) {
+    // If user backspaced the auto-inserted "-", also delete the digit before it
+    if (prev.endsWith('-') && clean.length > 0 && clean.length % 2 === 0) {
+      const shortened = clean.slice(0, -1)
+      return shortened.match(/.{1,2}/g)?.join('-') ?? ''
+    }
+    return clean.match(/.{1,2}/g)?.join('-') ?? ''
+  }
+
+  if (clean.length === 0) return ''
+  const grouped = clean.match(/.{1,2}/g)?.join('-') ?? ''
+  // Auto-insert "-" right after 2nd char when typing a short 4-char MAC (e.g. FC-)
+  if (clean.length === 2) {
+    return `${grouped}-`
+  }
+  return grouped
+}
+
 export function WiFiManagementPage() {
   const { lang } = useLanguage()
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7))
@@ -72,6 +101,12 @@ export function WiFiManagementPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 3000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
   // Filters
   const [floorFilter, setFloorFilter] = useState(0)
@@ -94,9 +129,19 @@ export function WiFiManagementPage() {
   const [savingUser, setSavingUser] = useState(false)
   const [formError, setFormError] = useState('')
 
-  // Disable / Re-enable WiFi Modal
+  // Disable / Re-enable WiFi Modal + Minimal Card Detail Modal
   const [disableTarget, setDisableTarget] = useState<WiFiSubscriberItem | null>(null)
   const [disabling, setDisabling] = useState(false)
+  const [detailSub, setDetailSub] = useState<WiFiSubscriberItem | null>(null)
+  const [deviceAction, setDeviceAction] = useState<
+    null | { type: 'add' } | { type: 'remove'; index: number }
+  >(null)
+  const [newDevType, setNewDevType] = useState<'Phone' | 'TV'>('Phone')
+  const [newDevMac, setNewDevMac] = useState('')
+  const [deviceNewCharge, setDeviceNewCharge] = useState('')
+  const [deviceBillTiming, setDeviceBillTiming] = useState<'this_month' | 'next_month'>('this_month')
+  const [savingDeviceAction, setSavingDeviceAction] = useState(false)
+  const [confirmRemoveDeviceOpen, setConfirmRemoveDeviceOpen] = useState(false)
 
   // Standalone WiFi Bill Collection Modal (per card)
   const [payTarget, setPayTarget] = useState<WiFiSubscriberItem | null>(null)
@@ -315,9 +360,18 @@ export function WiFiManagementPage() {
 
   const openAddModal = () => {
     setEditingId(null)
-    const firstOccupied =
-      ALL_ROOMS.find((rn) => Boolean(data?.roomResidents?.[String(rn)])) ?? 1
-    const initRoom = String(firstOccupied)
+    const activeWifiRooms = new Set(
+      (data?.subscribers ?? [])
+        .filter((s) => s.status === 'active')
+        .map((s) => s.roomNumber),
+    )
+    const firstAvailable =
+      ALL_ROOMS.find(
+        (rn) => !activeWifiRooms.has(rn) && Boolean(data?.roomResidents?.[String(rn)]),
+      ) ??
+      ALL_ROOMS.find((rn) => !activeWifiRooms.has(rn)) ??
+      1
+    const initRoom = String(firstAvailable)
     setRoomNumber(initRoom)
     const res = data?.roomResidents?.[initRoom]
     setPersonName(res ? res.nickname || res.fullName : '')
@@ -482,6 +536,88 @@ export function WiFiManagementPage() {
     }
   }
 
+  const openDetailModal = (sub: WiFiSubscriberItem) => {
+    setDetailSub(sub)
+    setDeviceAction(null)
+    setConfirmRemoveDeviceOpen(false)
+    setNewDevType('Phone')
+    setNewDevMac('')
+    setDeviceNewCharge(String(sub.currentPlanCharge ?? sub.monthlyCharge))
+    setDeviceBillTiming('this_month')
+  }
+
+  const handleSaveDeviceAction = async () => {
+    if (!detailSub || !deviceAction || savingDeviceAction) return
+    const nextCharge = Math.max(0, Number(deviceNewCharge || 0))
+    const currentDevs = detailSub.devices.length > 0
+      ? [...detailSub.devices]
+      : Array.from({ length: Math.max(1, detailSub.deviceCount) }, (_, i) => ({
+          label: `Phone ${i + 1}`,
+          macRef: '',
+        }))
+
+    let nextDevs: DeviceRef[] = currentDevs
+    if (deviceAction.type === 'add') {
+      const sameTypeCount = currentDevs.filter((d) =>
+        newDevType === 'TV'
+          ? d.label.toLowerCase().startsWith('tv')
+          : !d.label.toLowerCase().startsWith('tv'),
+      ).length
+      nextDevs = [
+        ...currentDevs,
+        {
+          label: `${newDevType} ${sameTypeCount + 1}`,
+          macRef: newDevMac.trim().toUpperCase(),
+        },
+      ]
+    } else if (deviceAction.type === 'remove') {
+      if (currentDevs.length <= 1) return
+      nextDevs = currentDevs.filter((_, idx) => idx !== deviceAction.index)
+    }
+
+    const effectiveMonth =
+      deviceBillTiming === 'this_month' ? selectedMonth : getNextMonthYm(selectedMonth)
+
+    setSavingDeviceAction(true)
+    setError('')
+    try {
+      const res = await fetch('/api/wifi/subscribers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update',
+          id: detailSub._id,
+          roomNumber: detailSub.roomNumber,
+          personName: detailSub.personName,
+          phone: detailSub.phone,
+          monthlyCharge: nextCharge,
+          deviceCount: Math.max(1, nextDevs.length),
+          devices: nextDevs,
+          status: detailSub.status,
+          notes: detailSub.notes,
+          effectiveMonth,
+          forceEffectiveMonth: true,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setError(json.error || (lang === 'bn' ? 'ডিভাইস আপডেট করা যায়নি।' : 'Failed to update devices.'))
+      } else {
+        setConfirmRemoveDeviceOpen(false)
+        setDeviceAction(null)
+        setDetailSub(null)
+        setNotice(
+          lang === 'bn'
+            ? `${detailSub.personName}-এর ডিভাইস ও বিল (${deviceBillTiming === 'this_month' ? 'এই মাস থেকে' : 'পরের মাস থেকে'}) আপডেট হয়েছে!`
+            : `Updated devices & rate for ${detailSub.personName} (${deviceBillTiming === 'this_month' ? 'from this month' : 'from next month'})!`,
+        )
+        await loadData(selectedMonth)
+      }
+    } finally {
+      setSavingDeviceAction(false)
+    }
+  }
+
   const openPayModal = (sub: WiFiSubscriberItem) => {
     setPayTarget(sub)
     setPayAmount('') // Always blank so partial payments are effortless
@@ -559,6 +695,24 @@ export function WiFiManagementPage() {
     totalCollected: 0,
     totalDue: 0,
   }
+
+  const kpiSummary = useMemo(() => {
+    if (floorFilter === 0) return summary
+    const list = (data?.subscribers ?? []).filter((sub) => sub.floor === floorFilter)
+    let totalActiveUsers = 0
+    let totalDevices = 0
+    let totalCollected = 0
+    let totalDue = 0
+    for (const sub of list) {
+      if (sub.status === 'active') {
+        totalActiveUsers += 1
+        totalDevices += Number(sub.deviceCount ?? 1)
+      }
+      totalCollected += Number(sub.paidForMonth ?? 0)
+      totalDue += Number(sub.dueForMonth ?? 0)
+    }
+    return { totalActiveUsers, totalDevices, totalCollected, totalDue }
+  }, [data, floorFilter, summary])
 
   if (loading && !data) {
     return <PageLoadingOverlay />
@@ -661,58 +815,50 @@ export function WiFiManagementPage() {
         </button>
       </section>
 
-      {/* Colorful 2x2 KPI Strip */}
-      <section className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3.5">
-        <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-sky-200/80 bg-gradient-to-br from-white to-sky-50/70 px-3 py-2 sm:p-4 shadow-2xs">
-          <div className="flex size-8 items-center justify-center rounded-xl bg-sky-100 text-sky-700 shrink-0 sm:mb-1.5">
+      {/* Compact 1-Row 4-Column KPI Strip (Updates Dynamically by Floor) */}
+      <section className="mt-2.5 grid grid-cols-4 gap-1.5 sm:gap-3.5">
+        <div className="rounded-xl sm:rounded-2xl border border-sky-200/80 bg-gradient-to-br from-white to-sky-50/70 px-1.5 py-2 sm:p-4 text-center sm:text-left shadow-2xs">
+          <div className="hidden sm:flex size-8 items-center justify-center rounded-xl bg-sky-100 text-sky-700 mb-1.5">
             <Users className="size-4" />
           </div>
-          <div>
-            <p className="text-[11px] sm:text-xs font-semibold text-sky-800/80">
-              {lang === 'bn' ? 'ওয়াইফাই ইউজার' : 'WiFi Users'}
-            </p>
-            <p className="text-base sm:text-2xl font-extrabold text-slate-900">{summary.totalActiveUsers}</p>
-          </div>
+          <p className="text-[10px] sm:text-xs font-semibold text-sky-800/80 truncate">
+            {lang === 'bn' ? 'ইউজার' : 'Users'}
+          </p>
+          <p className="text-sm sm:text-2xl font-extrabold text-slate-900">{kpiSummary.totalActiveUsers}</p>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/70 px-3 py-2 sm:p-4 shadow-2xs">
-          <div className="flex size-8 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 shrink-0 sm:mb-1.5">
+        <div className="rounded-xl sm:rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/70 px-1.5 py-2 sm:p-4 text-center sm:text-left shadow-2xs">
+          <div className="hidden sm:flex size-8 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 mb-1.5">
             <Cpu className="size-4" />
           </div>
-          <div>
-            <p className="text-[11px] sm:text-xs font-semibold text-indigo-800/80">
-              {lang === 'bn' ? 'মোট ডিভাইস' : 'Total Devices'}
-            </p>
-            <p className="text-base sm:text-2xl font-extrabold text-slate-900">{summary.totalDevices}</p>
-          </div>
+          <p className="text-[10px] sm:text-xs font-semibold text-indigo-800/80 truncate">
+            {lang === 'bn' ? 'ডিভাইস' : 'Devices'}
+          </p>
+          <p className="text-sm sm:text-2xl font-extrabold text-slate-900">{kpiSummary.totalDevices}</p>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/70 px-3 py-2 sm:p-4 shadow-2xs">
-          <div className="flex size-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 shrink-0 sm:mb-1.5">
+        <div className="rounded-xl sm:rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/70 px-1.5 py-2 sm:p-4 text-center sm:text-left shadow-2xs">
+          <div className="hidden sm:flex size-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 mb-1.5">
             <CheckCircle2 className="size-4" />
           </div>
-          <div>
-            <p className="text-[11px] sm:text-xs font-semibold text-emerald-800/80">
-              {lang === 'bn' ? 'ওয়াইফাই আদায়' : 'Collected'}
-            </p>
-            <p className="text-base sm:text-2xl font-extrabold text-emerald-700">
-              {formatCurrency(summary.totalCollected)}
-            </p>
-          </div>
+          <p className="text-[10px] sm:text-xs font-semibold text-emerald-800/80 truncate">
+            {lang === 'bn' ? 'আদায়' : 'Collected'}
+          </p>
+          <p className="text-sm sm:text-2xl font-extrabold text-emerald-700 truncate">
+            {formatCurrency(kpiSummary.totalCollected)}
+          </p>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:block rounded-2xl border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/70 px-3 py-2 sm:p-4 shadow-2xs">
-          <div className="flex size-8 items-center justify-center rounded-xl bg-rose-100 text-rose-600 shrink-0 sm:mb-1.5">
+        <div className="rounded-xl sm:rounded-2xl border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/70 px-1.5 py-2 sm:p-4 text-center sm:text-left shadow-2xs">
+          <div className="hidden sm:flex size-8 items-center justify-center rounded-xl bg-rose-100 text-rose-600 mb-1.5">
             <Wifi className="size-4" />
           </div>
-          <div>
-            <p className="text-[11px] sm:text-xs font-semibold text-rose-800/80">
-              {lang === 'bn' ? 'ওয়াইফাই বকেয়া' : 'WiFi Due'}
-            </p>
-            <p className="text-base sm:text-2xl font-extrabold text-rose-600">
-              {formatCurrency(summary.totalDue)}
-            </p>
-          </div>
+          <p className="text-[10px] sm:text-xs font-semibold text-rose-800/80 truncate">
+            {lang === 'bn' ? 'বকেয়া' : 'Due'}
+          </p>
+          <p className="text-sm sm:text-2xl font-extrabold text-rose-600 truncate">
+            {formatCurrency(kpiSummary.totalDue)}
+          </p>
         </div>
       </section>
 
@@ -758,138 +904,92 @@ export function WiFiManagementPage() {
         </div>
       </div>
 
-      {/* WiFi Subscriber Cards Grid (Zero Side-Scrolling) */}
-      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
+      {/* Minimal 2-Per-Row WiFi Subscriber Cards Grid */}
+      <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3">
         {filtered.map((sub) => (
           <article
             key={sub._id}
-            className={`rounded-2xl border p-3 sm:p-4 shadow-2xs transition hover:shadow-md ${
+            onClick={() => openDetailModal(sub)}
+            className={`cursor-pointer rounded-2xl border p-2.5 sm:p-3 shadow-2xs transition hover:shadow-md active:scale-[0.99] flex flex-col justify-between ${
               sub.status === 'inactive'
-                ? 'border-slate-200 bg-slate-50/75'
+                ? 'border-slate-200 bg-slate-50/80'
                 : sub.dueForMonth > 0
                   ? 'border-rose-200/80 bg-gradient-to-b from-white to-rose-50/25'
                   : 'border-sky-200/80 bg-gradient-to-b from-white to-sky-50/25'
             }`}
           >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className={`rounded-lg px-2 py-0.5 text-xs font-extrabold text-white ${
-                    sub.status === 'inactive'
-                      ? 'bg-slate-500'
-                      : 'bg-gradient-to-br from-sky-500 to-indigo-600'
-                  }`}>
-                    {lang === 'bn' ? `রুম ${formatRoomNumber(sub.roomNumber)}` : `Room ${formatRoomNumber(sub.roomNumber)}`}
-                  </span>
-                  <span className="text-[11px] font-semibold text-slate-400">F{sub.floor}</span>
-                  {sub.status === 'inactive' && (
-                    <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-200/90 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                      <WifiOff className="size-2.5" />
-                      {lang === 'bn' ? 'বন্ধ' : 'Disabled'}
-                    </span>
-                  )}
-                </div>
-                <h3 className="mt-1 text-sm font-bold text-slate-900">{sub.personName}</h3>
-                {sub.phone && <p className="text-[11px] font-mono text-slate-400">{sub.phone}</p>}
-              </div>
-
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold border shrink-0 ${
-                  sub.paymentStatus === 'paid'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : sub.paymentStatus === 'partial'
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : 'bg-rose-50 text-rose-700 border-rose-200'
-                }`}
-              >
-                {sub.paymentStatus === 'paid'
-                  ? lang === 'bn'
-                    ? 'পরিশোধিত'
-                    : 'Paid'
-                  : `${lang === 'bn' ? 'বাকি' : 'Due'} ${formatCurrency(sub.dueForMonth)}`}
-              </span>
-            </div>
-
-            {/* Devices & Optional MAC References */}
-            <div className="mt-2.5 rounded-xl bg-slate-50/80 border border-slate-100 p-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-slate-600 flex items-center gap-1">
-                  <Cpu className="size-3 text-sky-500" />
-                  {sub.deviceCount} {lang === 'bn' ? 'টি ডিভাইস' : sub.deviceCount === 1 ? 'device' : 'devices'}
-                </span>
-                <span className="font-bold text-slate-900">
-                  {sub.status === 'inactive' && (sub.monthCharge ?? 0) === 0
-                    ? lang === 'bn'
-                      ? 'এই মাসে ৳0'
-                      : '৳0 this mo'
-                    : `${formatCurrency(sub.monthCharge ?? sub.monthlyCharge)}/${lang === 'bn' ? 'মাস' : 'mo'}`}
-                </span>
-              </div>
-              {(sub.previousDue ?? 0) > 0 && (
-                <div className="mt-1 flex items-center justify-between text-[10.5px] font-semibold text-rose-600">
-                  <span>{lang === 'bn' ? 'পূর্বের বকেয়া:' : 'Previous due:'}</span>
-                  <span>{formatCurrency(sub.previousDue ?? 0)}</span>
-                </div>
-              )}
-              {sub.devices.some((d) => d.macRef) && (
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {sub.devices
-                    .filter((d) => d.macRef)
-                    .map((d, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-flex items-center rounded-md bg-white border border-sky-200 px-1.5 py-0.5 text-[10.5px] font-mono font-bold text-sky-800"
-                      >
-                        {d.macRef}
-                      </span>
-                    ))}
-                </div>
-              )}
-            </div>
-
-            {/* Action Row */}
-            <div className="mt-2.5 flex items-center justify-between gap-1.5 pt-2 border-t border-slate-100">
-              <div className="text-[11px] text-slate-500">
-                {lang === 'bn' ? 'জমা:' : 'Paid:'}{' '}
-                <span className="font-bold text-emerald-700">{formatCurrency(sub.paidForMonth)}</span>
-              </div>
-              <div className="flex items-center gap-1">
-                {sub.dueForMonth > 0 && (
-                  <Button size="xs" onClick={() => openPayModal(sub)} className="h-7 px-2.5 text-[11px]">
-                    <CreditCard className="size-3" />
-                    {lang === 'bn' ? 'বিল নিন' : 'Collect'}
-                  </Button>
-                )}
-                {sub.status === 'active' ? (
-                  <Button
-                    size="icon-xs"
-                    variant="outline"
-                    onClick={() => setDisableTarget(sub)}
-                    title={lang === 'bn' ? 'ওয়াইফাই বন্ধ করুন' : 'Disable WiFi'}
-                    aria-label="Disable WiFi"
-                    className="border-amber-200 text-amber-700 hover:bg-amber-50"
-                  >
-                    <WifiOff className="size-3" />
-                  </Button>
+            <div>
+              {/* Row 1: Renter Avatar + Room & Due/Paid */}
+              <div className="flex items-center gap-2">
+                {sub.profilePhotoUrl ? (
+                  <img
+                    src={sub.profilePhotoUrl}
+                    alt={sub.personName}
+                    className="size-8 sm:size-9 rounded-full object-cover border border-sky-200 shrink-0"
+                  />
                 ) : (
-                  <Button
-                    size="icon-xs"
-                    variant="outline"
-                    onClick={() => handleEnableUser(sub)}
-                    title={lang === 'bn' ? 'আবার চালু করুন' : 'Re-enable WiFi'}
-                    aria-label="Re-enable WiFi"
-                    className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                  <span
+                    className={`flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-full text-xs font-extrabold text-white shadow-2xs ${
+                      sub.status === 'inactive'
+                        ? 'bg-slate-500'
+                        : 'bg-gradient-to-br from-sky-500 to-indigo-600'
+                    }`}
                   >
-                    <Wifi className="size-3" />
-                  </Button>
+                    {formatRoomNumber(sub.roomNumber)}
+                  </span>
                 )}
-                <Button size="icon-xs" variant="outline" onClick={() => openEditModal(sub)} aria-label="Edit">
-                  <Pencil className="size-3" />
-                </Button>
-                <Button size="icon-xs" variant="destructive" onClick={() => handleDeleteUser(sub)} aria-label="Delete">
-                  <Trash2 className="size-3" />
-                </Button>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-extrabold text-slate-800 truncate">
+                      {lang === 'bn' ? `রুম ${formatRoomNumber(sub.roomNumber)}` : `Room ${formatRoomNumber(sub.roomNumber)}`}
+                    </span>
+                    {sub.status === 'inactive' && (
+                      <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[9px] font-bold text-slate-700 shrink-0">
+                        {lang === 'bn' ? 'বন্ধ' : 'Off'}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[9.5px] font-bold border whitespace-nowrap ${
+                      sub.paymentStatus === 'paid'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : sub.paymentStatus === 'partial'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-rose-50 text-rose-700 border-rose-200'
+                    }`}
+                  >
+                    {sub.paymentStatus === 'paid'
+                      ? lang === 'bn'
+                        ? 'পরিশোধিত'
+                        : 'Paid'
+                      : `${lang === 'bn' ? 'বাকি' : 'Due'} ${formatCurrency(sub.dueForMonth)}`}
+                  </span>
+                </div>
               </div>
+
+              {/* Row 2: Name */}
+              <h3 className="mt-1.5 text-xs sm:text-sm font-bold text-slate-900 truncate">
+                {sub.personName}
+              </h3>
+            </div>
+
+            {/* Row 3: Minimal Meta + Quick Collect */}
+            <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-1">
+              <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 truncate">
+                {sub.deviceCount} {lang === 'bn' ? 'ডিভাইস' : 'dev'} · {formatCurrency(sub.currentPlanCharge ?? sub.monthlyCharge)}
+              </span>
+              {sub.dueForMonth > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    openPayModal(sub)
+                  }}
+                  className="shrink-0 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs hover:opacity-95"
+                >
+                  {lang === 'bn' ? 'বিল নিন' : 'Collect'}
+                </button>
+              )}
             </div>
           </article>
         ))}
@@ -912,7 +1012,7 @@ export function WiFiManagementPage() {
       {formOpen && (
         <div
           onClick={() => setFormOpen(false)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-2 sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-4"
         >
           <div
             role="dialog"
@@ -943,7 +1043,12 @@ export function WiFiManagementPage() {
                   onChange={(e) => applyRoomAutoFill(e.target.value, !editingId)}
                   className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold focus:border-sky-500 focus:outline-none"
                 >
-                  {ALL_ROOMS.map((rn) => {
+                  {ALL_ROOMS.filter((rn) => {
+                    if (editingId) return true
+                    return !(data?.subscribers ?? []).some(
+                      (s) => s.status === 'active' && s.roomNumber === rn,
+                    )
+                  }).map((rn) => {
                     const residentInfo = data?.roomResidents?.[String(rn)]
                     const resLabel = residentInfo
                       ? ` · ${residentInfo.nickname || residentInfo.fullName}`
@@ -1082,7 +1187,9 @@ export function WiFiManagementPage() {
                         onChange={(e) =>
                           setDevices((prev) =>
                             prev.map((item, i) =>
-                              i === idx ? { ...item, macRef: e.target.value } : item,
+                              i === idx
+                                ? { ...item, macRef: formatMacRefInput(e.target.value, item.macRef) }
+                                : item,
                             ),
                           )
                         }
@@ -1114,7 +1221,7 @@ export function WiFiManagementPage() {
         <div
           data-custom-unsaved-guard="true"
           onClick={requestClosePayCard}
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-2 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-4"
         >
           <div
             role="dialog"
@@ -1188,20 +1295,32 @@ export function WiFiManagementPage() {
               </div>
 
               <div className="grid grid-cols-4 gap-1.5">
-                {(['Cash', 'bKash', 'Nagad', 'Bank'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setPayMethod(m)}
-                    className={`rounded-xl border py-1.5 text-xs font-bold transition ${
-                      payMethod === m
-                        ? 'border-sky-600 bg-gradient-to-r from-sky-500 to-indigo-600 text-white'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-sky-50'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
+                {(['Cash', 'bKash', 'Nagad', 'Bank'] as const).map((m) => {
+                  const label =
+                    lang === 'bn'
+                      ? m === 'Cash'
+                        ? 'নগদ'
+                        : m === 'bKash'
+                          ? 'বিকাশ'
+                          : m === 'Nagad'
+                            ? 'নগদ অ্যাপ'
+                            : 'ব্যাংক'
+                      : m
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setPayMethod(m)}
+                      className={`rounded-xl border py-1.5 text-xs font-bold transition ${
+                        payMethod === m
+                          ? 'border-sky-600 bg-gradient-to-r from-sky-500 to-indigo-600 text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-sky-50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -1245,12 +1364,12 @@ export function WiFiManagementPage() {
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4 sm:items-center"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-4"
             onClick={requestCloseQuickCollect}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg max-h-[96vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-4 sm:p-5 shadow-2xl border border-sky-100"
+              className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl bg-white p-4 sm:p-5 shadow-2xl border border-sky-100"
             >
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
                 <div className="flex items-center gap-2">
@@ -1287,7 +1406,7 @@ export function WiFiManagementPage() {
                           : 'bg-slate-100 text-slate-600 hover:bg-sky-50'
                       }`}
                     >
-                      {fl === 0 ? (lang === 'bn' ? 'সব' : 'All') : lang === 'bn' ? `${fl}ত` : `F${fl}`}
+                      {fl === 0 ? (lang === 'bn' ? 'সব' : 'All') : lang === 'bn' ? `${fl} তলা` : `F${fl}`}
                     </button>
                   ))}
                 </div>
@@ -1437,20 +1556,32 @@ export function WiFiManagementPage() {
                   </div>
 
                   <div className="grid grid-cols-4 gap-1.5">
-                    {(['Cash', 'bKash', 'Nagad', 'Bank'] as const).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setQcMethod(m)}
-                        className={`rounded-xl border py-1.5 text-[11px] font-bold transition ${
-                          qcMethod === m
-                            ? 'border-sky-600 bg-gradient-to-r from-sky-500 to-indigo-600 text-white'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-sky-50'
-                        }`}
-                      >
-                        {m}
-                      </button>
-                    ))}
+                    {(['Cash', 'bKash', 'Nagad', 'Bank'] as const).map((m) => {
+                      const label =
+                        lang === 'bn'
+                          ? m === 'Cash'
+                            ? 'নগদ'
+                            : m === 'bKash'
+                              ? 'বিকাশ'
+                              : m === 'Nagad'
+                                ? 'নগদ অ্যাপ'
+                                : 'ব্যাংক'
+                          : m
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setQcMethod(m)}
+                          className={`rounded-xl border py-1.5 text-[11px] font-bold transition ${
+                            qcMethod === m
+                              ? 'border-sky-600 bg-gradient-to-r from-sky-500 to-indigo-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-sky-50'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      )
+                    })}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
@@ -1484,6 +1615,477 @@ export function WiFiManagementPage() {
           </div>
         )
       })()}
+      {/* WiFi User Detail & Actions Modal (opened by tapping any minimal card) */}
+      {detailSub && (() => {
+        const displayDevices =
+          detailSub.devices.length > 0
+            ? detailSub.devices
+            : Array.from({ length: Math.max(1, detailSub.deviceCount) }, (_, i) => ({
+                label: `Phone ${i + 1}`,
+                macRef: '',
+              }))
+
+        return (
+          <div
+            onClick={() => setDetailSub(null)}
+            className="fixed inset-0 z-[55] flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-4"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-5 shadow-2xl border border-sky-100"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {detailSub.profilePhotoUrl ? (
+                    <img
+                      src={detailSub.profilePhotoUrl}
+                      alt={detailSub.personName}
+                      className="size-11 rounded-full object-cover border-2 border-sky-200 shrink-0 shadow-xs"
+                    />
+                  ) : (
+                    <span
+                      className={`flex size-11 shrink-0 items-center justify-center rounded-full text-sm font-extrabold text-white shadow-xs ${
+                        detailSub.status === 'inactive'
+                          ? 'bg-slate-500'
+                          : 'bg-gradient-to-br from-sky-500 to-indigo-600'
+                      }`}
+                    >
+                      {formatRoomNumber(detailSub.roomNumber)}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-extrabold text-white ${
+                          detailSub.status === 'inactive'
+                            ? 'bg-slate-500'
+                            : 'bg-gradient-to-br from-sky-500 to-indigo-600'
+                        }`}
+                      >
+                        {lang === 'bn'
+                          ? `রুম ${formatRoomNumber(detailSub.roomNumber)}`
+                          : `Room ${formatRoomNumber(detailSub.roomNumber)}`}
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        {lang === 'bn' ? `${detailSub.floor} তলা` : `Floor ${detailSub.floor}`}
+                      </span>
+                      {detailSub.status === 'inactive' && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-200 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-700">
+                          <WifiOff className="size-2.5" />
+                          {lang === 'bn' ? 'বন্ধ' : 'Disabled'}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="mt-0.5 text-sm sm:text-base font-extrabold text-slate-950 truncate">
+                      {detailSub.personName}
+                    </h3>
+                    {detailSub.phone && (
+                      <p className="text-[11px] font-mono text-slate-500">{detailSub.phone}</p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailSub(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 shrink-0 self-start"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              {/* 3-Col Financial Strip */}
+              <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
+                <div className="rounded-xl bg-slate-50 border border-slate-100 p-2">
+                  <p className="text-[10px] font-semibold text-slate-400">
+                    {lang === 'bn' ? 'মাসিক বিল' : 'Monthly'}
+                  </p>
+                  <p className="text-xs sm:text-sm font-extrabold text-slate-900">
+                    {formatCurrency(detailSub.monthCharge ?? detailSub.monthlyCharge)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-2">
+                  <p className="text-[10px] font-semibold text-emerald-700">
+                    {lang === 'bn' ? 'জমা হয়েছে' : 'Paid'}
+                  </p>
+                  <p className="text-xs sm:text-sm font-extrabold text-emerald-700">
+                    {formatCurrency(detailSub.paidForMonth)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-rose-50/70 border border-rose-100 p-2">
+                  <p className="text-[10px] font-semibold text-rose-600">
+                    {lang === 'bn' ? 'মোট বাকি' : 'Total Due'}
+                  </p>
+                  <p className="text-xs sm:text-sm font-extrabold text-rose-600">
+                    {formatCurrency(detailSub.dueForMonth)}
+                  </p>
+                </div>
+              </div>
+
+              {(detailSub.previousDue ?? 0) > 0 && (
+                <div className="mt-2 flex items-center justify-between rounded-xl bg-rose-50/60 border border-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-700">
+                  <span>{lang === 'bn' ? 'পূর্বের বকেয়া:' : 'Previous due:'}</span>
+                  <span>{formatCurrency(detailSub.previousDue ?? 0)}</span>
+                </div>
+              )}
+
+              {/* Devices & Inline Add / Remove Device */}
+              <div className="mt-2.5 rounded-xl bg-slate-50 border border-slate-100 p-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700">
+                  <span className="inline-flex items-center gap-1">
+                    <Cpu className="size-3.5 text-sky-500" />
+                    {detailSub.deviceCount}{' '}
+                    {lang === 'bn' ? 'টি ডিভাইস' : detailSub.deviceCount === 1 ? 'device' : 'devices'}
+                    <span className="text-[11px] font-normal text-slate-400">
+                      · {formatCurrency(detailSub.currentPlanCharge ?? detailSub.monthlyCharge)}/
+                      {lang === 'bn' ? 'মাস' : 'mo'}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeviceAction(deviceAction?.type === 'add' ? null : { type: 'add' })
+                      setNewDevType('Phone')
+                      setNewDevMac('')
+                      setDeviceNewCharge(String(detailSub.currentPlanCharge ?? detailSub.monthlyCharge))
+                      setDeviceBillTiming('this_month')
+                    }}
+                    className="inline-flex items-center gap-0.5 rounded-lg border border-sky-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-sky-700 hover:bg-sky-50"
+                  >
+                    <Plus className="size-3" />
+                    {lang === 'bn' ? 'ডিভাইস যোগ' : 'Add Device'}
+                  </button>
+                </div>
+
+                {/* Existing Devices List with Inline Remove (×) */}
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {displayDevices.map((d, idx) => {
+                    const isRemovingThis = deviceAction?.type === 'remove' && deviceAction.index === idx
+                    const devLabel = d.label.toLowerCase().startsWith('tv')
+                      ? lang === 'bn'
+                        ? `টিভি ${d.label.split(' ')[1] || idx + 1}`
+                        : d.label
+                      : lang === 'bn'
+                        ? `ফোন ${d.label.split(' ')[1] || idx + 1}`
+                        : d.label || `Phone ${idx + 1}`
+                    return (
+                      <span
+                        key={idx}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+                          isRemovingThis
+                            ? 'border-rose-300 bg-rose-50 text-rose-700'
+                            : 'border-sky-200 bg-white text-sky-900'
+                        }`}
+                      >
+                        <span>{devLabel}</span>
+                        {d.macRef && (
+                          <span className="font-mono text-[10.5px] font-bold text-sky-700">
+                            ({d.macRef})
+                          </span>
+                        )}
+                        {displayDevices.length > 1 && (
+                          <button
+                            type="button"
+                            title={lang === 'bn' ? 'ডিভাইস বাদ দিন' : 'Remove device'}
+                            onClick={() => {
+                              setDeviceAction(isRemovingThis ? null : { type: 'remove', index: idx })
+                              setDeviceNewCharge(
+                                String(detailSub.currentPlanCharge ?? detailSub.monthlyCharge),
+                              )
+                              setDeviceBillTiming('this_month')
+                            }}
+                            className="ml-0.5 rounded-full p-0.5 text-rose-500 hover:bg-rose-100"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        )}
+                      </span>
+                    )
+                  })}
+                </div>
+
+                {/* Inline Add / Remove Device Options (Right Inside Same Modal) */}
+                {deviceAction && (
+                  <div className="mt-2.5 rounded-xl border border-sky-200 bg-white p-2.5 space-y-2">
+                    <p className="text-[11px] font-bold text-sky-900">
+                      {deviceAction.type === 'add'
+                        ? lang === 'bn'
+                          ? 'নতুন ডিভাইস যোগ করুন'
+                          : 'Add New Device'
+                        : lang === 'bn'
+                          ? 'ডিভাইস বাদ দিন'
+                          : 'Remove Selected Device'}
+                    </p>
+
+                    {deviceAction.type === 'add' && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          value={newDevType}
+                          onChange={(e) => setNewDevType(e.target.value as 'Phone' | 'TV')}
+                          className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none"
+                        >
+                          <option value="Phone">{lang === 'bn' ? 'ফোন' : 'Phone'}</option>
+                          <option value="TV">{lang === 'bn' ? 'টিভি (TV)' : 'TV'}</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={newDevMac}
+                          onChange={(e) => setNewDevMac(formatMacRefInput(e.target.value, newDevMac))}
+                          placeholder="MAC (e.g. fc-ed)"
+                          className="h-8 rounded-lg border border-slate-200 px-2 text-xs font-mono uppercase placeholder:normal-case placeholder:text-slate-400 focus:border-sky-500 focus:outline-none"
+                        />
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <label className="flex flex-col gap-0.5 text-[10px] font-bold text-slate-600">
+                        {lang === 'bn' ? 'নতুন মাসিক বিল (৳)' : 'New Monthly Bill (৳)'}
+                        <input
+                          type="number"
+                          min="0"
+                          value={deviceNewCharge}
+                          onChange={(e) => setDeviceNewCharge(e.target.value)}
+                          className="h-8 rounded-lg border border-slate-200 px-2 text-xs font-bold text-slate-900 focus:border-sky-500 focus:outline-none"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5 text-[10px] font-bold text-slate-600">
+                        {lang === 'bn' ? 'নতুন বিল কার্যকর' : 'Effective From'}
+                        <select
+                          value={deviceBillTiming}
+                          onChange={(e) =>
+                            setDeviceBillTiming(e.target.value as 'this_month' | 'next_month')
+                          }
+                          className="h-8 rounded-lg border border-sky-200 bg-sky-50/50 px-1.5 text-[11px] font-bold text-sky-950 focus:border-sky-500 focus:outline-none"
+                        >
+                          <option value="this_month">
+                            {lang === 'bn' ? 'এই মাস থেকে' : 'From this month'}
+                          </option>
+                          <option value="next_month">
+                            {lang === 'bn' ? 'পরের মাস থেকে' : 'From next month'}
+                          </option>
+                        </select>
+                      </label>
+                    </div>
+
+                    {/* Live Calculation Preview */}
+                    {(() => {
+                      const prevDue = Math.max(0, Number(detailSub.previousDue ?? 0))
+                      const oldBill = Math.max(0, Number(detailSub.monthCharge ?? detailSub.monthlyCharge ?? 0))
+                      const newBill = Math.max(0, Number(deviceNewCharge || 0))
+                      const thisMonthTotal =
+                        deviceBillTiming === 'this_month' ? prevDue + newBill : prevDue + oldBill
+                      return (
+                        <p className="rounded-lg bg-sky-50/70 border border-sky-100 px-2 py-1 text-[10.5px] font-semibold text-sky-900">
+                          {deviceBillTiming === 'this_month'
+                            ? lang === 'bn'
+                              ? `এই মাসে: ${prevDue > 0 ? `পূর্বের ${formatCurrency(prevDue)} + ` : ''}নতুন ${formatCurrency(newBill)} = ${formatCurrency(thisMonthTotal)}`
+                              : `This month: ${prevDue > 0 ? `Prev ${formatCurrency(prevDue)} + ` : ''}New ${formatCurrency(newBill)} = ${formatCurrency(thisMonthTotal)}`
+                            : lang === 'bn'
+                              ? `এই মাসে: ${prevDue > 0 ? `পূর্বের ${formatCurrency(prevDue)} + ` : ''}আগের ${formatCurrency(oldBill)} = ${formatCurrency(thisMonthTotal)} · পরের মাস থেকে ${formatCurrency(newBill)}/মাস`
+                              : `This month: ${prevDue > 0 ? `Prev ${formatCurrency(prevDue)} + ` : ''}Old ${formatCurrency(oldBill)} = ${formatCurrency(thisMonthTotal)} · Next month: ${formatCurrency(newBill)}/mo`}
+                        </p>
+                      )
+                    })()}
+
+                    <div className="flex justify-end gap-1.5">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={savingDeviceAction}
+                        onClick={() => setDeviceAction(null)}
+                      >
+                        {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="xs"
+                        disabled={savingDeviceAction}
+                        onClick={() => {
+                          if (deviceAction.type === 'remove') {
+                            setConfirmRemoveDeviceOpen(true)
+                          } else {
+                            handleSaveDeviceAction()
+                          }
+                        }}
+                      >
+                        {savingDeviceAction
+                          ? lang === 'bn'
+                            ? 'সেভ হচ্ছে...'
+                            : 'Saving...'
+                          : deviceAction.type === 'remove'
+                            ? lang === 'bn'
+                              ? 'ডিভাইস বাদ দিন'
+                              : 'Remove Device'
+                            : lang === 'bn'
+                              ? 'নিশ্চিত করুন'
+                              : 'Save Change'}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Action Buttons */}
+              <div className="mt-3 space-y-2">
+                {detailSub.dueForMonth > 0 && (
+                  <Button
+                    size="sm"
+                    className="w-full"
+                    onClick={() => {
+                      const target = detailSub
+                      setDetailSub(null)
+                      openPayModal(target)
+                    }}
+                  >
+                    <CreditCard className="size-3.5" />
+                    {lang === 'bn'
+                      ? `বিল নিন (${formatCurrency(detailSub.dueForMonth)})`
+                      : `Collect (${formatCurrency(detailSub.dueForMonth)})`}
+                  </Button>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  {detailSub.status === 'active' ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="border-amber-200 text-amber-700 hover:bg-amber-50 text-xs"
+                      onClick={() => {
+                        const target = detailSub
+                        setDetailSub(null)
+                        setDisableTarget(target)
+                      }}
+                    >
+                      <WifiOff className="size-3.5" />
+                      {lang === 'bn' ? 'বন্ধ করুন' : 'Disable'}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-xs"
+                      onClick={() => {
+                        const target = detailSub
+                        setDetailSub(null)
+                        handleEnableUser(target)
+                      }}
+                    >
+                      <Wifi className="size-3.5" />
+                      {lang === 'bn' ? 'চালু করুন' : 'Enable'}
+                    </Button>
+                  )}
+
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-xs"
+                    onClick={() => {
+                      const target = detailSub
+                      setDetailSub(null)
+                      openEditModal(target)
+                    }}
+                  >
+                    <Pencil className="size-3.5" />
+                    {lang === 'bn' ? 'এডিট' : 'Edit'}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Remove Device Confirmation Modal */}
+      {confirmRemoveDeviceOpen && detailSub && deviceAction?.type === 'remove' && (() => {
+        const removedDev = detailSub.devices[deviceAction.index]
+        const devTitle = removedDev
+          ? `${removedDev.label}${removedDev.macRef ? ` (${removedDev.macRef})` : ''}`
+          : `Device ${deviceAction.index + 1}`
+        return (
+          <div
+            onClick={() => !savingDeviceAction && setConfirmRemoveDeviceOpen(false)}
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-3 sm:p-4"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl bg-white p-4 sm:p-5 shadow-2xl border border-rose-200"
+            >
+              <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-rose-700">
+                    {lang === 'bn' ? 'ডিভাইস বাদ দেওয়ার নিশ্চিতকরণ' : 'Confirm Device Removal'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {lang === 'bn' ? 'রুম' : 'Room'} {formatRoomNumber(detailSub.roomNumber)} · {detailSub.personName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingDeviceAction}
+                  onClick={() => setConfirmRemoveDeviceOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              <div className="mt-3 rounded-xl border border-rose-100 bg-rose-50/60 p-2.5 text-xs text-slate-700 space-y-1">
+                <p>
+                  <span className="font-bold text-slate-900">{devTitle}</span>{' '}
+                  {lang === 'bn' ? 'ডিভাইসটি বাদ দেওয়া হবে।' : 'will be removed.'}
+                </p>
+                <p>
+                  {lang === 'bn' ? 'নতুন মাসিক বিল:' : 'New monthly bill:'}{' '}
+                  <span className="font-extrabold text-slate-950">
+                    {formatCurrency(Number(deviceNewCharge || 0))}
+                  </span>{' '}
+                  (
+                  {deviceBillTiming === 'this_month'
+                    ? lang === 'bn'
+                      ? 'এই মাস থেকে'
+                      : 'from this month'
+                    : lang === 'bn'
+                      ? 'পরের মাস থেকে'
+                      : 'from next month'}
+                  )
+                </p>
+              </div>
+
+              <div className="mt-3.5 grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={savingDeviceAction}
+                  onClick={() => setConfirmRemoveDeviceOpen(false)}
+                >
+                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  disabled={savingDeviceAction}
+                  onClick={handleSaveDeviceAction}
+                >
+                  {savingDeviceAction
+                    ? lang === 'bn'
+                      ? 'বাদ হচ্ছে...'
+                      : 'Removing...'
+                    : lang === 'bn'
+                      ? 'হ্যাঁ, বাদ দিন'
+                      : 'Yes, Remove'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
       {/* Disable WiFi Confirmation Modal (Add vs Skip Current Month Bill) */}
       {disableTarget && (() => {
         const prevDue = Math.max(0, Number(disableTarget.previousDue ?? 0))
@@ -1496,7 +2098,7 @@ export function WiFiManagementPage() {
         return (
           <div
             onClick={() => !disabling && setDisableTarget(null)}
-            className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-2 sm:p-4"
+            className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-3 sm:p-4"
           >
             <div
               role="dialog"
