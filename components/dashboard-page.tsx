@@ -1176,6 +1176,8 @@ export function DashboardPage() {
                       <img
                         src={room.resident.photoUrl}
                         alt={room.resident.fullName}
+                        loading="lazy"
+                        decoding="async"
                         className="size-8 sm:size-10 rounded-xl sm:rounded-2xl object-cover border-2 border-indigo-100 shadow-xs shrink-0"
                       />
                     ) : (

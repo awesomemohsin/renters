@@ -48,7 +48,7 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         'Content-Type': result.blob.contentType || 'image/jpeg',
-        'Cache-Control': 'private, max-age=3600, stale-while-revalidate=86400',
+        'Cache-Control': 'private, max-age=31536000, immutable',
       },
     })
   } catch (error) {

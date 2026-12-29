@@ -1018,6 +1018,8 @@ export function WiFiManagementPage() {
                   <img
                     src={sub.profilePhotoUrl}
                     alt={sub.personName}
+                    loading="lazy"
+                    decoding="async"
                     className="size-8 sm:size-9 rounded-full object-cover border border-sky-200 shrink-0"
                   />
                 ) : (
