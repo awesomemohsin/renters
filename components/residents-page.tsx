@@ -190,7 +190,7 @@ export function ResidentsPage() {
     const fl = Number(floor || 0)
     return residents
       .filter((r) => {
-        if (status !== 'all' && r.status !== status) return false
+        if (r.status !== 'active') return false
         if (fl && r.roomId?.floor !== fl) return false
         if (q) {
           const hay = `${r.fullName} ${r.nickname || ''} ${r.en?.fullName || ''} ${r.en?.nickname || ''} ${r.phone} ${r.roomId?.roomNumber ?? ''}`.toLowerCase()
@@ -199,12 +199,11 @@ export function ResidentsPage() {
         return true
       })
       .sort((a, b) => {
-        if (a.status !== b.status) return a.status === 'active' ? -1 : 1
         const ra = a.roomId?.roomNumber ?? 999
         const rb = b.roomId?.roomNumber ?? 999
         return ra - rb
       })
-  }, [residents, search, floor, status])
+  }, [residents, search, floor])
 
   const available = useMemo(() => rooms.filter((room) => room.status === 'vacant'), [rooms])
   const selectedRoom = rooms.find((room) => room._id === form.roomId)
@@ -683,7 +682,7 @@ export function ResidentsPage() {
   }
 
   const summaryItems: [string, number, string][] = [
-    [isBn ? 'মোট ভাড়াটিয়া' : 'Total residents', summary.total, isBn ? 'সকল রেকর্ড' : 'All resident records'],
+    [isBn ? 'মোট রুম' : 'Total rooms', rooms.length || 26, isBn ? 'সকল রুম' : 'All rooms'],
     [isBn ? 'চালু ভাড়াটিয়া' : 'Active residents', summary.active, isBn ? 'বর্তমানে বসবাসরত' : 'Currently living here'],
     [isBn ? 'খালি রুম' : 'Vacant rooms', summary.vacant, isBn ? 'ভাড়ার জন্য খালি' : 'Available for assignment'],
   ]
@@ -770,16 +769,6 @@ export function ResidentsPage() {
               className="h-8 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-7 sm:pl-9 pr-2 text-[11px] sm:text-sm outline-none focus:border-indigo-400"
             />
           </label>
-          <select
-            aria-label="Filter by status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="h-8 sm:h-9 rounded-xl border border-slate-200 bg-white px-2 sm:px-3 text-[11px] sm:text-sm shrink-0"
-          >
-            <option value="all">{isBn ? 'সব' : 'All'}</option>
-            <option value="active">{isBn ? 'চালু' : 'Active'}</option>
-            <option value="inactive">{isBn ? 'ছেড়ে দিয়েছে' : 'Inactive'}</option>
-          </select>
         </div>
       </div>
 
@@ -864,40 +853,33 @@ export function ResidentsPage() {
                   <PhoneActions phone={resident.phone} compact />
                 </div>
 
-                {/* Compact 1-Row Rent & Due Strip */}
-                <div className="mt-1.5 grid grid-cols-2 gap-1 text-[10.5px] sm:text-xs">
-                  <div className="flex items-center justify-between gap-1 rounded-lg bg-indigo-50/70 border border-indigo-100/80 px-1.5 py-0.5">
-                    <Home className="size-3 text-indigo-500 shrink-0" />
-                    <span className="font-bold text-slate-900 truncate">{formatCurrency(resident.monthlyRent)}</span>
-                  </div>
+                {/* Compact 1-Row Due & Collect Strip */}
+                <div className="mt-1.5 flex items-center justify-between gap-1.5 text-[10.5px] sm:text-xs">
                   <div
-                    className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 py-0.5 ${
+                    className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 min-w-0 ${
                       hasDue
                         ? 'bg-rose-50/80 border-rose-200/80 text-rose-700'
                         : 'bg-emerald-50/70 border-emerald-100/80 text-emerald-700'
                     }`}
                   >
                     <span className="text-[9.5px] font-semibold shrink-0">{isBn ? 'বকেয়া' : 'Due'}</span>
-                    <span className="font-bold truncate">{bs ? formatCurrency(bs.remainingDue) : '৳0'}</span>
+                    <span className="font-bold whitespace-nowrap">{bs ? formatCurrency(bs.remainingDue) : '৳0'}</span>
                   </div>
+
+                  {bs && !bs.isLocked && (
+                    <Button
+                      size="xs"
+                      className="h-6 px-2 text-[10.5px] shrink-0"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        openQuickCollect(resident)
+                      }}
+                    >
+                      <CreditCard className="size-3" /> {isBn ? 'আদায়' : 'Collect'}
+                    </Button>
+                  )}
                 </div>
               </div>
-
-              {/* Optional Collect Action (only when an unlocked bill exists) */}
-              {bs && !bs.isLocked && (
-                <div className="mt-1.5 pt-1 border-t border-slate-100 flex justify-end">
-                  <Button
-                    size="xs"
-                    className="h-6 px-2 text-[10.5px]"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      openQuickCollect(resident)
-                    }}
-                  >
-                    <CreditCard className="size-3" /> {isBn ? 'আদায়' : 'Collect'}
-                  </Button>
-                </div>
-              )}
             </div>
           )
         })}
