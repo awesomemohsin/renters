@@ -19,6 +19,9 @@ type SubMeterTask = {
   totalOccupied: number
 }
 
+const REMINDERS_CACHE_KEY = 'renters:task-reminders-cache'
+const REMINDERS_CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+
 export function TaskRemindersBanner() {
   const { lang } = useLanguage()
   const isBn = lang === 'bn'
@@ -26,22 +29,45 @@ export function TaskRemindersBanner() {
   const [subMeterTask, setSubMeterTask] = useState<SubMeterTask | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const loadTasks = useCallback(async () => {
+  const loadTasks = useCallback(async (force = false) => {
     try {
+      if (!force && typeof sessionStorage !== 'undefined') {
+        const raw = sessionStorage.getItem(REMINDERS_CACHE_KEY)
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            ts: number
+            wifiDisconnectTasks?: WifiDisconnectTask[]
+            subMeterTask?: SubMeterTask | null
+          }
+          if (Date.now() - parsed.ts < REMINDERS_CACHE_TTL_MS) {
+            setWifiTasks(Array.isArray(parsed.wifiDisconnectTasks) ? parsed.wifiDisconnectTasks : [])
+            setSubMeterTask(parsed.subMeterTask ?? null)
+            return
+          }
+        }
+      }
       const res = await fetch('/api/tasks/reminders')
       if (!res.ok) return
       const data = await res.json()
-      setWifiTasks(Array.isArray(data.wifiDisconnectTasks) ? data.wifiDisconnectTasks : [])
-      setSubMeterTask(data.subMeterTask ?? null)
+      const nextWifi = Array.isArray(data.wifiDisconnectTasks) ? data.wifiDisconnectTasks : []
+      const nextMeter = data.subMeterTask ?? null
+      setWifiTasks(nextWifi)
+      setSubMeterTask(nextMeter)
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(
+          REMINDERS_CACHE_KEY,
+          JSON.stringify({ ts: Date.now(), wifiDisconnectTasks: nextWifi, subMeterTask: nextMeter }),
+        )
+      }
     } catch {
       // Ignore transient network errors
     }
   }, [])
 
   useEffect(() => {
-    loadTasks()
+    loadTasks(false)
     const onRefresh = () => {
-      loadTasks()
+      loadTasks(true)
     }
     window.addEventListener('renters:refresh-reminders', onRefresh)
     return () => window.removeEventListener('renters:refresh-reminders', onRefresh)
@@ -59,7 +85,16 @@ export function TaskRemindersBanner() {
         body: JSON.stringify({ action, subscriberId }),
       })
       if (res.ok) {
-        setWifiTasks((prev) => prev.filter((t) => t.subscriberId !== subscriberId))
+        setWifiTasks((prev) => {
+          const next = prev.filter((t) => t.subscriberId !== subscriberId)
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(
+              REMINDERS_CACHE_KEY,
+              JSON.stringify({ ts: Date.now(), wifiDisconnectTasks: next, subMeterTask }),
+            )
+          }
+          return next
+        })
       }
     } finally {
       setBusyId(null)
