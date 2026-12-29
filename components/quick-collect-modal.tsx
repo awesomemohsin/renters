@@ -954,7 +954,7 @@ export function QuickCollectModal({
               </p>
             ) : (
               <div
-                className={`grid gap-1.5 max-h-56 overflow-y-auto pr-0.5 ${
+                className={`grid gap-1 max-h-40 overflow-y-auto pr-0.5 ${
                   floorFilter === 0 ? 'grid-cols-4' : 'grid-cols-3'
                 }`}
               >
@@ -968,7 +968,7 @@ export function QuickCollectModal({
                       key={r._id}
                       type="button"
                       onClick={() => handleSelectRoom(r)}
-                      className={`flex flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition active:scale-95 ${
+                      className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-center transition active:scale-95 ${
                         isSelected
                           ? 'border-indigo-600 bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs'
                           : isPaid
@@ -1052,9 +1052,9 @@ export function QuickCollectModal({
             <>
               {/* Quick Due Summary Strip */}
               {mode !== 'advance' && (
-                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-2.5">
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-2">
                   {/* Rent Cycle Pill + Auto-bill Notice on Same Row */}
-                  <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
                     <span
                       className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold border shrink-0 ${
                         selectedRoom.resident?.rentPaymentType === 'postpaid'
@@ -1121,64 +1121,64 @@ export function QuickCollectModal({
                     </div>
                   )}
                   {mode === 'rent' ? (
-                    <div className="grid grid-cols-3 gap-1.5 text-center">
-                      <div className="rounded-xl bg-white p-2 border border-slate-100">
-                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'মাসিক ভাড়া' : 'Monthly Rent'}</p>
-                        <p className="text-xs font-bold text-slate-900 mt-0.5">
+                    <div className="grid grid-cols-3 gap-1 text-center">
+                      <div className="rounded-lg bg-white px-1.5 py-1 border border-slate-100">
+                        <p className="text-[9.5px] text-slate-400">{lang === 'bn' ? 'মাসিক ভাড়া' : 'Monthly Rent'}</p>
+                        <p className="text-xs font-bold text-slate-900">
                           ৳{(selectedRoom.bill?.monthlyRent ?? selectedRoom.monthlyRent ?? 0).toLocaleString()}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-white p-2 border border-slate-100">
-                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'জমা হয়েছে' : 'Paid'}</p>
-                        <p className="text-xs font-bold text-emerald-700 mt-0.5">
+                      <div className="rounded-lg bg-white px-1.5 py-1 border border-slate-100">
+                        <p className="text-[9.5px] text-slate-400">{lang === 'bn' ? 'জমা হয়েছে' : 'Paid'}</p>
+                        <p className="text-xs font-bold text-emerald-700">
                           ৳{(selectedRoom.bill?.rentPaid ?? 0).toLocaleString()}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-white p-2 border border-rose-100">
-                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'ভাড়া বাকি' : 'Rent Due'}</p>
-                        <p className="text-xs font-bold text-rose-600 mt-0.5">
+                      <div className="rounded-lg bg-white px-1.5 py-1 border border-rose-100">
+                        <p className="text-[9.5px] text-slate-400">{lang === 'bn' ? 'ভাড়া বাকি' : 'Rent Due'}</p>
+                        <p className="text-xs font-bold text-rose-600">
                           ৳{getCategoryDue(selectedRoom, 'rent').toLocaleString()}
                         </p>
                       </div>
                     </div>
                   ) : mode === 'electricity' ? (
-                    <div className="grid grid-cols-3 gap-1.5 text-center">
-                      <div className="rounded-xl bg-white p-2 border border-slate-100">
-                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'ইউনিট' : 'Units'}</p>
-                        <p className="text-xs font-bold text-slate-900 mt-0.5">
+                    <div className="grid grid-cols-3 gap-1 text-center">
+                      <div className="rounded-lg bg-white px-1.5 py-1 border border-slate-100">
+                        <p className="text-[9.5px] text-slate-400">{lang === 'bn' ? 'ইউনিট' : 'Units'}</p>
+                        <p className="text-xs font-bold text-slate-900">
                           {selectedRoom.bill?.electricityUnits ?? selectedRoom.reading?.consumption ?? 0}u
                         </p>
                       </div>
-                      <div className="rounded-xl bg-white p-2 border border-slate-100">
-                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'জমা হয়েছে' : 'Paid'}</p>
-                        <p className="text-xs font-bold text-emerald-700 mt-0.5">
+                      <div className="rounded-lg bg-white px-1.5 py-1 border border-slate-100">
+                        <p className="text-[9.5px] text-slate-400">{lang === 'bn' ? 'জমা হয়েছে' : 'Paid'}</p>
+                        <p className="text-xs font-bold text-emerald-700">
                           ৳{(selectedRoom.bill?.electricityPaid ?? 0).toLocaleString()}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-white p-2 border border-amber-100">
-                        <p className="text-[10px] text-slate-400">{lang === 'bn' ? 'বিদ্যুৎ বাকি' : 'Elec Due'}</p>
-                        <p className="text-xs font-bold text-amber-700 mt-0.5">
+                      <div className="rounded-lg bg-white px-1.5 py-1 border border-amber-100">
+                        <p className="text-[9.5px] text-slate-400">{lang === 'bn' ? 'বিদ্যুৎ বাকি' : 'Elec Due'}</p>
+                        <p className="text-xs font-bold text-amber-700">
                           ৳{getCategoryDue(selectedRoom, 'electricity').toLocaleString()}
                         </p>
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-3 gap-1.5 text-center">
-                      <div className="rounded-xl bg-white p-2 border border-slate-100">
-                        <p className="text-[10px] text-slate-400">{t('qcRentDue')}</p>
-                        <p className="text-xs font-bold text-slate-900 mt-0.5">
+                    <div className="grid grid-cols-3 gap-1 text-center">
+                      <div className="rounded-lg bg-white px-1.5 py-1 border border-slate-100">
+                        <p className="text-[9.5px] text-slate-400">{t('qcRentDue')}</p>
+                        <p className="text-xs font-bold text-slate-900">
                           ৳{getCategoryDue(selectedRoom, 'rent').toLocaleString()}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-white p-2 border border-slate-100">
-                        <p className="text-[10px] text-slate-400">{t('qcElecDue')}</p>
-                        <p className="text-xs font-bold text-amber-700 mt-0.5">
+                      <div className="rounded-lg bg-white px-1.5 py-1 border border-slate-100">
+                        <p className="text-[9.5px] text-slate-400">{t('qcElecDue')}</p>
+                        <p className="text-xs font-bold text-amber-700">
                           ৳{getCategoryDue(selectedRoom, 'electricity').toLocaleString()}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-white p-2 border border-slate-100">
-                        <p className="text-[10px] text-slate-400">{t('qcFullDue')}</p>
-                        <p className="text-xs font-bold text-rose-600 mt-0.5">
+                      <div className="rounded-lg bg-white px-1.5 py-1 border border-slate-100">
+                        <p className="text-[9.5px] text-slate-400">{t('qcFullDue')}</p>
+                        <p className="text-xs font-bold text-rose-600">
                           ৳{getCategoryDue(selectedRoom, 'all').toLocaleString()}
                         </p>
                       </div>
@@ -1241,59 +1241,57 @@ export function QuickCollectModal({
                   </select>
                 </div>
 
-                {/* Partial Payment Handler: Option 1 Due (Default) vs Option 2 Adjustment (Discount) */}
+                {/* Partial Payment Handler: Compact Option 1 Due (Default) vs Option 2 Adjustment (Discount) */}
                 {mode !== 'advance' &&
                   categoryDue > 0 &&
                   Number(amount) > 0 &&
                   Number(amount) < categoryDue && (
-                    <div className="mt-2.5 rounded-2xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-bold text-amber-950">
-                          {lang === 'bn'
-                            ? `অবশিষ্ট ৳${(categoryDue - Number(amount)).toLocaleString()} কীভাবে রাখবেন?`
-                            : `Remaining ৳${(categoryDue - Number(amount)).toLocaleString()} action:`}
-                        </span>
-                      </div>
+                    <div className="mt-1.5 rounded-xl border border-amber-200 bg-amber-50/70 px-2 py-1.5 space-y-1">
+                      <p className="text-[10.5px] font-bold text-amber-950">
+                        {lang === 'bn'
+                          ? `অবশিষ্ট ৳${(categoryDue - Number(amount)).toLocaleString()} কীভাবে রাখবেন?`
+                          : `Remaining ৳${(categoryDue - Number(amount)).toLocaleString()}:`}
+                      </p>
                       <div className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={() => setRemainingAction('due')}
-                          className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                          className={`rounded-lg border px-2 py-1 text-left transition ${
                             remainingAction === 'due'
                               ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
                               : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
                           }`}
                         >
-                          <span className="block text-xs font-extrabold">
+                          <span className="block text-[11px] font-extrabold leading-tight">
                             {lang === 'bn' ? 'বকেয়া (Due)' : 'Due (Default)'}
                           </span>
                           <span
-                            className={`block text-[10px] mt-0.5 ${
+                            className={`block text-[9.5px] leading-tight ${
                               remainingAction === 'due' ? 'text-indigo-100' : 'text-slate-500'
                             }`}
                           >
-                            {lang === 'bn' ? 'পরের মাসের বিলে যোগ হবে' : 'Carry forward next month'}
+                            {lang === 'bn' ? 'পরের মাসে যোগ হবে' : 'Carry next month'}
                           </span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => setRemainingAction('adjustment')}
-                          className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                          className={`rounded-lg border px-2 py-1 text-left transition ${
                             remainingAction === 'adjustment'
                               ? 'border-emerald-600 bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs'
                               : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'
                           }`}
                         >
-                          <span className="block text-xs font-extrabold">
+                          <span className="block text-[11px] font-extrabold leading-tight">
                             {lang === 'bn' ? 'অ্যাডজাস্টমেন্ট' : 'Adjustment'}
                           </span>
                           <span
-                            className={`block text-[10px] mt-0.5 ${
+                            className={`block text-[9.5px] leading-tight ${
                               remainingAction === 'adjustment' ? 'text-emerald-100' : 'text-slate-500'
                             }`}
                           >
-                            {lang === 'bn' ? 'ডিসকাউন্ট (পরের মাসে ৳0)' : 'Discount (৳0 carried)'}
+                            {lang === 'bn' ? 'ডিসকাউন্ট (৳0 বাকি)' : 'Discount (৳0 due)'}
                           </span>
                         </button>
                       </div>
@@ -1302,20 +1300,20 @@ export function QuickCollectModal({
               </div>
 
               {/* Date & Optional Note */}
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">
                     {t('qcDateLabel')}
                   </label>
                   <input
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
+                    className="h-8.5 w-full rounded-xl border border-slate-200 bg-white px-2 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  <label className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">
                     {t('qcNoteLabel')}
                   </label>
                   <input
@@ -1323,7 +1321,7 @@ export function QuickCollectModal({
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
                     placeholder={t('qcNotePlaceholder')}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
+                    className="h-8.5 w-full rounded-xl border border-slate-200 bg-white px-2 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
                   />
                 </div>
               </div>

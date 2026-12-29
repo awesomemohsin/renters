@@ -1249,7 +1249,11 @@ export function UtilitiesPage() {
       setMonthlyData(data)
       syncMonthlyInputs(data)
       setFinalizeConfirmOpen(false)
-      setMonthlyNotice(`${formatBillingMonth(selectedMonth)} electricity calculations have been finalized and locked.`)
+      setMonthlyNotice(
+        isBn
+          ? `${formatBillingMonth(selectedMonth)}-এর বিদ্যুৎ বিল ফাইনাল ও লক করা হয়েছে।`
+          : `${formatBillingMonth(selectedMonth)} electricity calculations have been finalized and locked.`,
+      )
     }
     setFinalizing(false)
   }
@@ -1277,7 +1281,11 @@ export function UtilitiesPage() {
       syncMonthlyInputs(data)
       setReopenModalOpen(false)
       setReopenReason('')
-      setMonthlyNotice(`${formatBillingMonth(selectedMonth)} reopened for controlled correction. Audit log recorded.`)
+      setMonthlyNotice(
+        isBn
+          ? `${formatBillingMonth(selectedMonth)} সংশোধনের জন্য আনলক করা হয়েছে।`
+          : `${formatBillingMonth(selectedMonth)} reopened for controlled correction. Audit log recorded.`,
+      )
     }
     setReopening(false)
   }
@@ -3407,9 +3415,13 @@ export function UtilitiesPage() {
           >
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-sm text-slate-500">Step 5 confirmation</p>
-                <h3 id="finalize-month-title" className="text-2xl font-semibold">
-                  Finalize {formatBillingMonth(selectedMonth)}
+                <p className="text-xs font-semibold text-slate-500">
+                  {isBn ? 'চূড়ান্ত নিশ্চিতকরণ' : 'Step 5 confirmation'}
+                </p>
+                <h3 id="finalize-month-title" className="text-xl sm:text-2xl font-bold">
+                  {isBn
+                    ? `${formatBillingMonth(selectedMonth)} ফাইনাল করুন`
+                    : `Finalize ${formatBillingMonth(selectedMonth)}`}
                 </h3>
               </div>
               <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setFinalizeConfirmOpen(false)}>
@@ -3417,50 +3429,77 @@ export function UtilitiesPage() {
               </Button>
             </div>
 
-            <p className="mt-3 text-sm text-slate-600">
-              Please verify the monthly summary below. Once finalized, readings, bills, and allocations for{' '}
-              <span className="font-medium text-slate-900">{formatBillingMonth(selectedMonth)}</span> will be locked as permanent historical records.
+            <p className="mt-3 text-xs sm:text-sm text-slate-600">
+              {isBn ? (
+                <>
+                  নিচের মাসিক হিসাবটি যাচাই করুন। ফাইনাল করলে{' '}
+                  <span className="font-semibold text-slate-900">{formatBillingMonth(selectedMonth)}</span>-এর রিডিং, মেইন বিল ও রুমের হিসাব স্থায়ীভাবে লক হয়ে যাবে।
+                </>
+              ) : (
+                <>
+                  Please verify the monthly summary below. Once finalized, readings, bills, and allocations for{' '}
+                  <span className="font-medium text-slate-900">{formatBillingMonth(selectedMonth)}</span> will be locked as permanent historical records.
+                </>
+              )}
             </p>
 
-            <dl className="mt-5 space-y-3 rounded-xl bg-slate-50 p-4 text-sm">
+            <dl className="mt-4 space-y-2.5 rounded-xl bg-slate-50 p-3.5 text-xs sm:text-sm">
               <div className="flex justify-between">
-                <dt className="text-slate-500">Rooms with completed readings</dt>
+                <dt className="text-slate-500">
+                  {isBn ? 'রিডিং সম্পন্ন রুম' : 'Rooms with completed readings'}
+                </dt>
                 <dd className="font-semibold text-slate-900">
                   {monthlyData.summary.roomsWithCompletedReadings} / 26
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-500">Total consumption</dt>
+                <dt className="text-slate-500">
+                  {isBn ? 'মোট বিদ্যুৎ ব্যবহার' : 'Total consumption'}
+                </dt>
                 <dd className="font-semibold text-slate-900">
-                  {monthlyData.summary.totalSubMeterConsumption} units
+                  {monthlyData.summary.totalSubMeterConsumption} {isBn ? 'ইউনিট' : 'units'}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-500">Total main meter bills</dt>
+                <dt className="text-slate-500">
+                  {isBn ? 'মোট মেইন মিটার বিল' : 'Total main meter bills'}
+                </dt>
                 <dd className="font-semibold text-slate-900">
                   {formatCurrency(monthlyData.summary.totalMainMeterBills)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-500">Total additional charges (৳{appliedRate}/u)</dt>
+                <dt className="text-slate-500">
+                  {isBn
+                    ? `মোট অতিরিক্ত চার্জ (৳${appliedRate}/ইউনিট)`
+                    : `Total additional charges (৳${appliedRate}/u)`}
+                </dt>
                 <dd className="font-semibold text-slate-900">
                   {formatCurrency(monthlyData.summary.totalAdditionalCharges)}
                 </dd>
               </div>
-              <div className="flex justify-between border-t border-slate-200 pt-2.5 text-base">
-                <dt className="font-semibold text-slate-900">Final electricity distributed</dt>
+              <div className="flex justify-between border-t border-slate-200 pt-2.5 text-sm sm:text-base">
+                <dt className="font-semibold text-slate-900">
+                  {isBn ? 'চূড়ান্ত মোট বিদ্যুৎ বিল' : 'Final electricity distributed'}
+                </dt>
                 <dd className="font-semibold text-emerald-700">
                   {formatCurrency(monthlyData.summary.totalElectricityAmountDistributed)}
                 </dd>
               </div>
             </dl>
 
-            <div className="mt-6 flex justify-end gap-2">
+            <div className="mt-5 flex justify-end gap-2">
               <Button variant="outline" onClick={() => setFinalizeConfirmOpen(false)}>
-                Cancel
+                {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
               <Button onClick={confirmFinalizeMonth} disabled={finalizing}>
-                {finalizing ? 'Finalizing...' : 'Confirm & Finalize'}
+                {finalizing
+                  ? isBn
+                    ? 'ফাইনাল হচ্ছে...'
+                    : 'Finalizing...'
+                  : isBn
+                    ? 'নিশ্চিত ও ফাইনাল করুন'
+                    : 'Confirm & Finalize'}
               </Button>
             </div>
           </div>
@@ -3483,9 +3522,13 @@ export function UtilitiesPage() {
           >
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-sm text-slate-500">Controlled correction</p>
-                <h3 id="reopen-month-title" className="text-xl font-semibold">
-                  Reopen {formatBillingMonth(selectedMonth)}
+                <p className="text-xs font-semibold text-slate-500">
+                  {isBn ? 'সংশোধনের জন্য আনলক' : 'Controlled correction'}
+                </p>
+                <h3 id="reopen-month-title" className="text-xl font-bold">
+                  {isBn
+                    ? `${formatBillingMonth(selectedMonth)} আনলক করুন`
+                    : `Reopen ${formatBillingMonth(selectedMonth)}`}
                 </h3>
               </div>
               <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setReopenModalOpen(false)}>
@@ -3495,28 +3538,36 @@ export function UtilitiesPage() {
 
             <form onSubmit={confirmReopenMonth} className="mt-4 flex flex-col gap-4">
               <p className="text-xs leading-5 text-slate-600">
-                Reopening a finalized month records an audit trail entry with the current financial snapshot and your reason for correction.
+                {isBn
+                  ? 'ফাইনাল করা মাস আনলক করলে বর্তমান হিসাব ও আপনার সংশোধনের কারণ অডিট লগে সংরক্ষিত থাকবে।'
+                  : 'Reopening a finalized month records an audit trail entry with the current financial snapshot and your reason for correction.'}
               </p>
 
-              <label className="flex flex-col gap-2 text-sm font-medium">
-                Reason for correction *
+              <label className="flex flex-col gap-2 text-xs sm:text-sm font-medium">
+                {isBn ? 'সংশোধনের কারণ *' : 'Reason for correction *'}
                 <input
                   required
                   minLength={3}
                   type="text"
                   value={reopenReason}
                   onChange={(e) => setReopenReason(e.target.value)}
-                  placeholder="e.g. Corrected meter reading on Room 04"
+                  placeholder={isBn ? 'যেমন: রুম ০৪-এর রিডিং সংশোধন' : 'e.g. Corrected meter reading on Room 04'}
                   className="h-10 rounded-md border border-slate-200 px-3 font-normal"
                 />
               </label>
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" onClick={() => setReopenModalOpen(false)}>
-                  Cancel
+                  {isBn ? 'বাতিল' : 'Cancel'}
                 </Button>
                 <Button type="submit" disabled={reopening || reopenReason.trim().length < 3}>
-                  {reopening ? 'Reopening...' : 'Confirm & Unlock'}
+                  {reopening
+                    ? isBn
+                      ? 'আনলক হচ্ছে...'
+                      : 'Reopening...'
+                    : isBn
+                      ? 'নিশ্চিত ও আনলক করুন'
+                      : 'Confirm & Unlock'}
                 </Button>
               </div>
             </form>

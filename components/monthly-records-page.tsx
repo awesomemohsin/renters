@@ -211,10 +211,10 @@ function getStatusBadgeClass(status: 'paid' | 'partially_paid' | 'unpaid'): stri
   return 'border-rose-200 bg-rose-50 text-rose-700'
 }
 
-function formatStatusLabel(status: 'paid' | 'partially_paid' | 'unpaid'): string {
-  if (status === 'paid') return 'Paid'
-  if (status === 'partially_paid') return 'Partially Paid'
-  return 'Unpaid'
+function formatStatusLabel(status: 'paid' | 'partially_paid' | 'unpaid', isBn = false): string {
+  if (status === 'paid') return isBn ? 'পরিশোধিত' : 'Paid'
+  if (status === 'partially_paid') return isBn ? 'আংশিক' : 'Partially Paid'
+  return isBn ? 'বাকি' : 'Unpaid'
 }
 
 export function MonthlyRecordsPage() {
@@ -410,9 +410,13 @@ export function MonthlyRecordsPage() {
         setWorkspace(data)
         setGenerateOpen(false)
         setNotice(
-          `Generated ${data.generatedCount} monthly bill(s) for ${formatMonthLabel(selectedMonth)}${
-            data.skippedCount ? ` (${data.skippedCount} already existed)` : ''
-          }.`,
+          isBn
+            ? `${formatMonthLabel(selectedMonth)}-এর ${data.generatedCount}টি মাসিক বিল তৈরি হয়েছে${
+                data.skippedCount ? ` (${data.skippedCount}টি আগে থেকেই ছিল)` : ''
+              }।`
+            : `Generated ${data.generatedCount} monthly bill(s) for ${formatMonthLabel(selectedMonth)}${
+                data.skippedCount ? ` (${data.skippedCount} already existed)` : ''
+              }.`,
         )
       }
     } catch {
@@ -641,8 +645,8 @@ export function MonthlyRecordsPage() {
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="size-3.5" /> {notice}
           </span>
-          <button type="button" onClick={() => setNotice('')} className="text-emerald-700 hover:text-emerald-950">
-            Dismiss
+          <button type="button" onClick={() => setNotice('')} className="text-emerald-700 hover:text-emerald-950 font-semibold shrink-0">
+            {isBn ? 'বন্ধ' : 'Dismiss'}
           </button>
         </div>
       )}
@@ -756,9 +760,11 @@ export function MonthlyRecordsPage() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="font-bold text-slate-950 text-xs">
-                      Room {formatRoomNumber(bill.roomNumber)}
+                      {isBn ? `রুম ${formatRoomNumber(bill.roomNumber)}` : `Room ${formatRoomNumber(bill.roomNumber)}`}
                     </span>
-                    <span className="text-[10px] font-medium text-slate-400">F{bill.floor}</span>
+                    <span className="text-[10px] font-medium text-slate-400">
+                      {isBn ? `${bill.floor} তলা` : `F${bill.floor}`}
+                    </span>
                     <span className="text-slate-300">·</span>
                     <Link
                       href={`/residents/${bill.residentId}`}
@@ -774,26 +780,26 @@ export function MonthlyRecordsPage() {
                   )}`}
                 >
                   {bill.isLocked && <Lock className="size-2.5" />}
-                  {formatStatusLabel(bill.status)}
+                  {formatStatusLabel(bill.status, isBn)}
                 </span>
               </div>
 
               {/* Compact 4-Column Bill Breakdown */}
               <div className="grid grid-cols-4 gap-1 py-1.5 text-center bg-slate-50/70 rounded-lg my-1.5 px-1">
                 <div>
-                  <p className="text-[9px] text-slate-400">Rent</p>
+                  <p className="text-[9px] text-slate-400">{isBn ? 'ভাড়া' : 'Rent'}</p>
                   <p className="text-[11px] font-semibold text-slate-800">{formatCurrency(bill.monthlyRent)}</p>
                 </div>
                 <div>
-                  <p className="text-[9px] text-slate-400">Elec</p>
+                  <p className="text-[9px] text-slate-400">{isBn ? 'বিদ্যুৎ' : 'Elec'}</p>
                   <p className="text-[11px] font-semibold text-slate-800">{formatCurrency(bill.totalElectricity)}</p>
                 </div>
                 <div>
-                  <p className="text-[9px] text-slate-400">WiFi</p>
+                  <p className="text-[9px] text-slate-400">{isBn ? 'ওয়াইফাই' : 'WiFi'}</p>
                   <p className="text-[11px] font-semibold text-slate-800">{formatCurrency(bill.wifiCharge)}</p>
                 </div>
                 <div>
-                  <p className="text-[9px] text-slate-400">Prev</p>
+                  <p className="text-[9px] text-slate-400">{isBn ? 'পূর্বের' : 'Prev'}</p>
                   <p
                     className={`text-[11px] font-semibold ${
                       bill.previousOutstanding > 0 ? 'text-amber-700' : 'text-slate-500'
@@ -808,15 +814,18 @@ export function MonthlyRecordsPage() {
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-[10.5px] text-slate-500 truncate">
-                    Total: <span className="font-semibold text-slate-900">{formatCurrency(bill.totalPayable)}</span>
-                    {' · '}Due: <span className="font-bold text-rose-600">{formatCurrency(bill.remainingDue)}</span>
+                    {isBn ? 'মোট:' : 'Total:'}{' '}
+                    <span className="font-semibold text-slate-900">{formatCurrency(bill.totalPayable)}</span>
+                    {' · '}
+                    {isBn ? 'বাকি:' : 'Due:'}{' '}
+                    <span className="font-bold text-rose-600">{formatCurrency(bill.remainingDue)}</span>
                   </p>
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
                   {!bill.isLocked && (
                     <Button size="xs" className="h-6.5 px-2 text-[11px]" onClick={() => openCollectModalForBill(bill)}>
-                      <CreditCard className="size-3" /> Collect
+                      <CreditCard className="size-3" /> {isBn ? 'আদায়' : 'Collect'}
                     </Button>
                   )}
                   <Button
@@ -828,7 +837,7 @@ export function MonthlyRecordsPage() {
                       setActiveBillId(bill._id)
                     }}
                   >
-                    Details
+                    {isBn ? 'বিস্তারিত' : 'Details'}
                   </Button>
                 </div>
               </div>
