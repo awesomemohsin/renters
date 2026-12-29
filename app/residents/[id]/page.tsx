@@ -1072,7 +1072,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
 
         {/* Detailed Payment Modal */}
         {selectedPayment && (
-          <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/30 p-4 sm:items-center">
+          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/30 p-3 sm:p-4">
             <div
               role="dialog"
               aria-modal="true"
@@ -1148,7 +1148,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
 
         {/* Edit Resident Profile Modal */}
         {editOpen && editForm && (
-          <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/40 backdrop-blur-xs p-2 sm:p-4 sm:items-center">
+          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/40 backdrop-blur-xs p-3 sm:p-4">
             <div
               role="dialog"
               aria-modal="true"
@@ -1264,7 +1264,7 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
           const occupiedRooms = otherRooms.filter((r) => r.status === 'occupied')
           const selectedTarget = allRooms.find((r) => r._id === targetRoomId)
           return (
-            <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center overflow-y-auto bg-slate-950/40 backdrop-blur-xs p-2 sm:p-4">
+            <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/40 backdrop-blur-xs p-3 sm:p-4">
               <div
                 role="dialog"
                 aria-modal="true"

@@ -353,7 +353,7 @@ export function RoomsPage() {
 
       {selectedRoom && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/30 p-2 sm:p-4 sm:items-center"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-3 sm:p-4"
           role="presentation"
           onClick={() => setSelectedRoom(null)}
         >
@@ -633,7 +633,7 @@ export function RoomsPage() {
       {/* Bulk Rent Update Modal */}
       {bulkOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/40 backdrop-blur-xs p-2 sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-3 sm:p-4"
           role="presentation"
           onClick={() => !savingBulk && setBulkOpen(false)}
         >

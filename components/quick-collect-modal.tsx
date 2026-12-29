@@ -636,7 +636,7 @@ export function QuickCollectModal({
       role="presentation"
       data-custom-unsaved-guard="true"
       onClick={requestClose}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-2 sm:p-4"
     >
       <div
         role="dialog"

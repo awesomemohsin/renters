@@ -892,7 +892,7 @@ export function ResidentsPage() {
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-slate-950/40 backdrop-blur-xs p-2 sm:p-4 sm:items-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/40 backdrop-blur-xs p-3 sm:p-4">
           <div
             role="dialog"
             aria-modal="true"
