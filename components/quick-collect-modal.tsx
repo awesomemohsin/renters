@@ -52,7 +52,9 @@ export type QuickRoomItem = {
     finalElectricityAmount: number
   } | null
   wifi: {
+    subscriberId?: string | null
     monthlyCharge: number
+    remainingDue?: number
   } | null
   bill: {
     _id: string
@@ -131,6 +133,7 @@ export function QuickCollectModal({
   const [selectedRoomId, setSelectedRoomId] = useState<string>(() => eligibleRooms[0]?._id ?? '')
   const [amount, setAmount] = useState<string>('')
   const [remainingAction, setRemainingAction] = useState<'due' | 'adjustment'>('due')
+  const [includeWifiInAll, setIncludeWifiInAll] = useState(false)
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null)
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'bkash' | 'nagad' | 'bank_transfer'>('cash')
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
@@ -218,6 +221,7 @@ export function QuickCollectModal({
     } else {
       setAmount('')
       setRemainingAction('due')
+      setIncludeWifiInAll(false)
       setAdvanceApplyAmt('')
       setTimeout(() => {
         amountInputRef.current?.focus()
@@ -547,6 +551,56 @@ export function QuickCollectModal({
         return
       }
 
+      const selectedWifiDue =
+        mode === 'all' && includeWifiInAll && selectedRoom.wifi?.subscriberId
+          ? ceilTaka(selectedRoom.wifi?.remainingDue ?? 0)
+          : 0
+      let remainingToBill = numAmount
+
+      if (selectedWifiDue > 0 && selectedRoom.wifi?.subscriberId) {
+        const wifiPayAmt = Math.min(remainingToBill, selectedWifiDue)
+        if (wifiPayAmt > 0) {
+          const wifiMethod =
+            paymentMethod === 'bkash'
+              ? 'bKash'
+              : paymentMethod === 'nagad'
+                ? 'Nagad'
+                : paymentMethod === 'bank_transfer'
+                  ? 'Bank'
+                  : 'Cash'
+          const wifiRes = await fetch('/api/wifi/subscribers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'collect_payment',
+              id: selectedRoom.wifi.subscriberId,
+              billingMonth: selectedMonth,
+              amount: wifiPayAmt,
+              method: wifiMethod,
+              paidDate: date,
+              notes: note.trim() || (lang === 'bn' ? 'একসাথে আদায়' : 'Unified collection'),
+            }),
+          })
+          if (!wifiRes.ok) {
+            const wJson = await wifiRes.json().catch(() => ({}))
+            setFeedback({
+              text: wJson.error || 'Unable to record WiFi portion of payment.',
+              isError: true,
+            })
+            return
+          }
+          remainingToBill = Math.max(0, remainingToBill - wifiPayAmt)
+        }
+      }
+
+      if (remainingToBill <= 0) {
+        setFeedback({ text: t('qcSuccess'), isError: false })
+        setAmount('')
+        await onCompleted()
+        setTimeout(() => onClose(), 700)
+        return
+      }
+
       // Ensure a monthly bill exists for this resident/month; auto-generate if missing
       let targetBillId = selectedRoom.bill?._id ?? ''
       if (!targetBillId) {
@@ -582,7 +636,7 @@ export function QuickCollectModal({
 
       const payload: Record<string, unknown> = {
         billId: targetBillId,
-        amount: numAmount,
+        amount: remainingToBill,
         paymentMethod,
         paymentDate: date,
         notes: note.trim() || `${meta.title} (${selectedMonth})`,
@@ -1179,11 +1233,35 @@ export function QuickCollectModal({
                       <div className="rounded-lg bg-white px-1.5 py-1 border border-slate-100">
                         <p className="text-[9.5px] text-slate-400">{t('qcFullDue')}</p>
                         <p className="text-xs font-bold text-rose-600">
-                          ৳{getCategoryDue(selectedRoom, 'all').toLocaleString()}
+                          ৳{(
+                            getCategoryDue(selectedRoom, 'all') +
+                            (includeWifiInAll ? ceilTaka(selectedRoom.wifi?.remainingDue ?? 0) : 0)
+                          ).toLocaleString()}
                         </p>
                       </div>
                     </div>
                   )}
+
+                  {mode === 'all' &&
+                    selectedRoom.wifi?.subscriberId &&
+                    ceilTaka(selectedRoom.wifi?.remainingDue ?? 0) > 0 && (
+                      <label className="mt-1.5 flex items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50/80 px-2 py-1 text-[10.5px] font-bold text-sky-900 cursor-pointer">
+                        <span className="inline-flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={includeWifiInAll}
+                            onChange={(e) => setIncludeWifiInAll(e.target.checked)}
+                            className="size-3.5 rounded border-sky-300 text-sky-600"
+                          />
+                          {lang === 'bn'
+                            ? 'ওয়াইফাই বাকি সহ একসাথে নিন'
+                            : 'Include WiFi due together'}
+                        </span>
+                        <span className="text-sky-700 font-extrabold">
+                          +৳{ceilTaka(selectedRoom.wifi?.remainingDue ?? 0).toLocaleString()}
+                        </span>
+                      </label>
+                    )}
                 </div>
               )}
 
@@ -1191,10 +1269,23 @@ export function QuickCollectModal({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-slate-800">{t('qcAmountLabel')}</label>
-                  {mode !== 'advance' && categoryDue > 0 && (
+                  {mode !== 'advance' &&
+                    (categoryDue +
+                      (mode === 'all' && includeWifiInAll
+                        ? ceilTaka(selectedRoom.wifi?.remainingDue ?? 0)
+                        : 0)) > 0 && (
                     <button
                       type="button"
-                      onClick={() => setAmount(String(categoryDue))}
+                      onClick={() =>
+                        setAmount(
+                          String(
+                            categoryDue +
+                              (mode === 'all' && includeWifiInAll
+                                ? ceilTaka(selectedRoom.wifi?.remainingDue ?? 0)
+                                : 0),
+                          ),
+                        )
+                      }
                       className="text-[11px] font-semibold text-indigo-600 hover:underline"
                     >
                       {mode === 'rent'
@@ -1205,7 +1296,10 @@ export function QuickCollectModal({
                           ? lang === 'bn'
                             ? `বিদ্যুৎ বাকি: ৳${categoryDue.toLocaleString()}`
                             : `Elec Due: ৳${categoryDue.toLocaleString()}`
-                          : `${t('qcFullDue')}: ৳${categoryDue.toLocaleString()}`}
+                          : `${t('qcFullDue')}: ৳${(
+                              categoryDue +
+                              (includeWifiInAll ? ceilTaka(selectedRoom.wifi?.remainingDue ?? 0) : 0)
+                            ).toLocaleString()}`}
                     </button>
                   )}
                 </div>
@@ -1242,15 +1336,26 @@ export function QuickCollectModal({
                 </div>
 
                 {/* Partial Payment Handler: Compact Option 1 Due (Default) vs Option 2 Adjustment (Discount) */}
-                {mode !== 'advance' &&
-                  categoryDue > 0 &&
-                  Number(amount) > 0 &&
-                  Number(amount) < categoryDue && (
+                {(() => {
+                  const effectiveDue =
+                    categoryDue +
+                    (mode === 'all' && includeWifiInAll
+                      ? ceilTaka(selectedRoom?.wifi?.remainingDue ?? 0)
+                      : 0)
+                  if (
+                    mode === 'advance' ||
+                    effectiveDue <= 0 ||
+                    Number(amount) <= 0 ||
+                    Number(amount) >= effectiveDue
+                  ) {
+                    return null
+                  }
+                  return (
                     <div className="mt-1.5 rounded-xl border border-amber-200 bg-amber-50/70 px-2 py-1.5 space-y-1">
                       <p className="text-[10.5px] font-bold text-amber-950">
                         {lang === 'bn'
-                          ? `অবশিষ্ট ৳${(categoryDue - Number(amount)).toLocaleString()} কীভাবে রাখবেন?`
-                          : `Remaining ৳${(categoryDue - Number(amount)).toLocaleString()}:`}
+                          ? `অবশিষ্ট ৳${(effectiveDue - Number(amount)).toLocaleString()} কীভাবে রাখবেন?`
+                          : `Remaining ৳${(effectiveDue - Number(amount)).toLocaleString()}:`}
                       </p>
                       <div className="grid grid-cols-2 gap-1.5">
                         <button
@@ -1296,7 +1401,8 @@ export function QuickCollectModal({
                         </button>
                       </div>
                     </div>
-                  )}
+                  )
+                })()}
               </div>
 
               {/* Date & Optional Note */}

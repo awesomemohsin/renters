@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Cpu,
   CreditCard,
+  MessageCircle,
   Pencil,
   Plus,
   RefreshCw,
@@ -17,10 +18,12 @@ import {
   X,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { MonthlyLedgerList } from '@/components/monthly-ledger-list'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { Button } from '@/components/ui/button'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
+import { buildWhatsAppBillUrl } from '@/lib/whatsapp-bill'
 
 type DeviceRef = {
   label: string
@@ -49,6 +52,14 @@ type WiFiSubscriberItem = {
   adjustedForMonth?: number
   dueForMonth: number
   paymentStatus: 'paid' | 'partial' | 'unpaid'
+  monthPayments?: {
+    _id?: string
+    billingMonth: string
+    amount: number
+    paidDate: string
+    method: string
+    notes?: string
+  }[]
 }
 
 type WiFiWorkspaceResponse = {
@@ -142,6 +153,7 @@ export function WiFiManagementPage() {
   const [deviceBillTiming, setDeviceBillTiming] = useState<'this_month' | 'next_month'>('this_month')
   const [savingDeviceAction, setSavingDeviceAction] = useState(false)
   const [confirmRemoveDeviceOpen, setConfirmRemoveDeviceOpen] = useState(false)
+  const [wifiLedgerTick, setWifiLedgerTick] = useState(0)
 
   // Standalone WiFi Bill Collection Modal (per card)
   const [payTarget, setPayTarget] = useState<WiFiSubscriberItem | null>(null)
@@ -165,7 +177,14 @@ export function WiFiManagementPage() {
   const [qcNotes, setQcNotes] = useState('')
   const [qcSaving, setQcSaving] = useState(false)
   const [qcError, setQcError] = useState('')
+  const [qcSuccess, setQcSuccess] = useState('')
   const qcAmountRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!qcSuccess) return
+    const timer = window.setTimeout(() => setQcSuccess(''), 2500)
+    return () => window.clearTimeout(timer)
+  }, [qcSuccess])
   const [wifiUnsavedAction, setWifiUnsavedAction] = useState<{
     source: 'quick' | 'card'
     amount: string
@@ -232,6 +251,7 @@ export function WiFiManagementPage() {
     setQcDate(new Date().toISOString().slice(0, 10))
     setQcNotes('')
     setQcError('')
+    setQcSuccess('')
     setQuickCollectOpen(true)
     if (initialList[0]) {
       setTimeout(() => qcAmountRef.current?.focus(), 80)
@@ -289,36 +309,75 @@ export function WiFiManagementPage() {
       if (!res.ok) {
         setQcError(json.error || 'Failed to record WiFi payment.')
       } else {
-        setNotice(
+        const savedMsg =
           lang === 'bn'
-            ? `${target.personName} (রুম ${formatRoomNumber(target.roomNumber)})-এর ৳${amt.toLocaleString()} ওয়াইফাই বিল জমা হয়েছে!`
-            : `Collected ৳${amt.toLocaleString()} WiFi bill from ${target.personName}!`,
+            ? `রুম ${formatRoomNumber(target.roomNumber)} · ${target.personName} — ৳${amt.toLocaleString()} জমা হয়েছে!`
+            : `Room ${formatRoomNumber(target.roomNumber)} · ${target.personName} — ৳${amt.toLocaleString()} collected!`
+        setNotice(savedMsg)
+        setQcSuccess(savedMsg)
+        setQcAmount('')
+        setQcNotes('')
+        setQcRemainingAction('due')
+
+        // Reload silently so the modal stays open and immediately advances to the next due room
+        const fresh = await loadData(selectedMonth, true)
+        const freshSubs = (fresh?.subscribers ?? []).filter(
+          (s) => s.status === 'active' || s.dueForMonth > 0,
         )
-        setQuickCollectOpen(false)
-        await loadData(selectedMonth)
+        const remainingOnFloor = freshSubs.filter(
+          (s) =>
+            s._id !== target._id &&
+            (qcFloor === 0 || s.floor === qcFloor) &&
+            s.dueForMonth > 0,
+        )
+        const remainingAnywhere = freshSubs.filter(
+          (s) => s._id !== target._id && s.dueForMonth > 0,
+        )
+        const nextSub =
+          remainingOnFloor.find((s) => s.roomNumber > target.roomNumber) ??
+          remainingOnFloor[0] ??
+          remainingAnywhere.find((s) => s.roomNumber > target.roomNumber) ??
+          remainingAnywhere[0] ??
+          null
+
+        if (nextSub) {
+          if (qcFloor !== 0 && nextSub.floor !== qcFloor) {
+            setQcFloor(nextSub.floor)
+          }
+          setQcSelectedId(nextSub._id)
+          setTimeout(() => qcAmountRef.current?.focus(), 60)
+        } else {
+          setQcSelectedId('')
+        }
       }
     } finally {
       setQcSaving(false)
     }
   }
 
-  const loadData = useCallback(async (month = selectedMonth) => {
-    try {
-      setLoading(true)
-      setError('')
-      const res = await fetch(`/api/wifi/subscribers?month=${encodeURIComponent(month)}`)
-      const json = await res.json()
-      if (!res.ok) {
-        setError(json.error || 'Unable to load WiFi records.')
-      } else {
-        setData(json)
+  const loadData = useCallback(
+    async (month = selectedMonth, silent = false): Promise<WiFiWorkspaceResponse | null> => {
+      try {
+        if (!silent) setLoading(true)
+        setError('')
+        const res = await fetch(`/api/wifi/subscribers?month=${encodeURIComponent(month)}`)
+        const json = await res.json()
+        if (!res.ok) {
+          setError(json.error || 'Unable to load WiFi records.')
+          return null
+        } else {
+          setData(json)
+          return json as WiFiWorkspaceResponse
+        }
+      } catch {
+        setError('Unable to load WiFi records.')
+        return null
+      } finally {
+        if (!silent) setLoading(false)
       }
-    } catch {
-      setError('Unable to load WiFi records.')
-    } finally {
-      setLoading(false)
-    }
-  }, [selectedMonth])
+    },
+    [selectedMonth],
+  )
 
   useEffect(() => {
     loadData(selectedMonth)
@@ -544,6 +603,40 @@ export function WiFiManagementPage() {
     setNewDevMac('')
     setDeviceNewCharge(String(sub.currentPlanCharge ?? sub.monthlyCharge))
     setDeviceBillTiming('this_month')
+  }
+
+  const handleReverseWifiPayment = async (
+    subscriber: WiFiSubscriberItem,
+    paymentId: string,
+    amount: number,
+    date: string,
+  ) => {
+    const ok = window.confirm(
+      lang === 'bn'
+        ? `${subscriber.personName}-এর ${date} তারিখের ৳${amount.toLocaleString()} ওয়াইফাই পেমেন্ট কি বাতিল (Undo) করবেন?`
+        : `Undo ৳${amount.toLocaleString()} WiFi payment from ${date} for ${subscriber.personName}?`,
+    )
+    if (!ok) return
+    const res = await fetch('/api/wifi/subscribers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'reverse_payment',
+        id: subscriber._id,
+        paymentId,
+      }),
+    })
+    if (res.ok) {
+      setNotice(
+        lang === 'bn'
+          ? `৳${amount.toLocaleString()} ওয়াইফাই পেমেন্ট বাতিল করা হয়েছে।`
+          : `Reversed ৳${amount.toLocaleString()} WiFi payment.`,
+      )
+      const fresh = await loadData(selectedMonth, true)
+      const updated = fresh?.subscribers.find((s) => s._id === subscriber._id) ?? null
+      setDetailSub(updated)
+      setWifiLedgerTick((t) => t + 1)
+    }
   }
 
   const handleSaveDeviceAction = async () => {
@@ -1392,6 +1485,14 @@ export function WiFiManagementPage() {
                 </button>
               </div>
 
+              {/* Inline Auto-Dismiss Success Banner inside Modal */}
+              {qcSuccess && (
+                <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800">
+                  <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />
+                  <span className="truncate">{qcSuccess}</span>
+                </div>
+              )}
+
               {/* Floor Filter + Due Only Toggle */}
               <div className="mt-3 space-y-2">
                 <div className="grid grid-cols-6 gap-1">
@@ -1441,7 +1542,11 @@ export function WiFiManagementPage() {
                       : 'No matching users with due balance.'}
                 </div>
               ) : (
-                <div className="mt-2 grid grid-cols-4 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
+                <div
+                  className={`mt-2 grid gap-1.5 max-h-48 overflow-y-auto pr-0.5 ${
+                    qcFloor === 0 ? 'grid-cols-4' : 'grid-cols-3'
+                  }`}
+                >
                   {visibleSubs.map((sub) => {
                     const active = selectedSub?._id === sub._id
                     return (
@@ -1449,7 +1554,7 @@ export function WiFiManagementPage() {
                         key={sub._id}
                         type="button"
                         onClick={() => selectQcSubscriber(sub)}
-                        className={`rounded-xl border px-1.5 py-1.5 text-center transition-all ${
+                        className={`rounded-xl border px-1 py-1.5 text-center transition-all ${
                           active
                             ? 'border-sky-600 bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm'
                             : sub.dueForMonth > 0
@@ -1457,18 +1562,18 @@ export function WiFiManagementPage() {
                               : 'border-emerald-200 bg-emerald-50/50 text-emerald-900 hover:border-sky-400'
                         }`}
                       >
-                        <span className="block text-[11px] font-extrabold leading-tight">
+                        <span className="block text-[10.5px] font-extrabold leading-tight">
                           R{formatRoomNumber(sub.roomNumber)}
                         </span>
                         <span
-                          className={`block text-[9.5px] font-semibold truncate ${
+                          className={`block text-[8.5px] font-semibold leading-tight truncate ${
                             active ? 'text-white/90' : 'text-slate-600'
                           }`}
                         >
                           {sub.personName}
                         </span>
                         <span
-                          className={`block text-[9.5px] font-bold ${
+                          className={`block text-[9px] font-bold leading-tight ${
                             active ? 'text-amber-200' : sub.dueForMonth > 0 ? 'text-rose-600' : 'text-emerald-700'
                           }`}
                         >
@@ -1927,23 +2032,64 @@ export function WiFiManagementPage() {
                 )}
               </div>
 
+              {/* Month-by-Month WiFi Ledger (last 3 months -> +20 -> +20, latest on top) */}
+              <div className="mt-2.5 rounded-xl bg-slate-50 border border-slate-100 p-2.5 space-y-1.5">
+                <p className="text-[11px] font-bold text-slate-700">
+                  {lang === 'bn' ? 'মাসভিত্তিক ওয়াইফাই হিসাব' : 'Monthly WiFi Payment History'}
+                </p>
+                <MonthlyLedgerList
+                  wifiSubscriberId={detailSub._id}
+                  area="wifi"
+                  refreshKey={wifiLedgerTick}
+                  compact
+                  onReversePayment={(paymentId, amount, date) =>
+                    handleReverseWifiPayment(detailSub, paymentId, amount, date)
+                  }
+                />
+              </div>
+
               {/* Compact Action Buttons */}
               <div className="mt-3 space-y-2">
                 {detailSub.dueForMonth > 0 && (
-                  <Button
-                    size="sm"
-                    className="w-full"
-                    onClick={() => {
-                      const target = detailSub
-                      setDetailSub(null)
-                      openPayModal(target)
-                    }}
-                  >
-                    <CreditCard className="size-3.5" />
-                    {lang === 'bn'
-                      ? `বিল নিন (${formatCurrency(detailSub.dueForMonth)})`
-                      : `Collect (${formatCurrency(detailSub.dueForMonth)})`}
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      className="flex-1"
+                      onClick={() => {
+                        const target = detailSub
+                        setDetailSub(null)
+                        openPayModal(target)
+                      }}
+                    >
+                      <CreditCard className="size-3.5" />
+                      {lang === 'bn'
+                        ? `বিল নিন (${formatCurrency(detailSub.dueForMonth)})`
+                        : `Collect (${formatCurrency(detailSub.dueForMonth)})`}
+                    </Button>
+                    {(() => {
+                      const waUrl = buildWhatsAppBillUrl({
+                        phone: detailSub.phone,
+                        name: detailSub.personName,
+                        roomNumber: detailSub.roomNumber,
+                        billingMonth: selectedMonth,
+                        wifiDue: detailSub.dueForMonth,
+                        totalDue: detailSub.dueForMonth,
+                        lang,
+                      })
+                      return waUrl ? (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={lang === 'bn' ? 'হোয়াটসঅ্যাপে বিল পাঠান' : 'Send bill on WhatsApp'}
+                          className="inline-flex h-8.5 items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 shrink-0"
+                        >
+                          <MessageCircle className="size-3.5" />
+                          {lang === 'bn' ? 'বিল পাঠান' : 'Send'}
+                        </a>
+                      ) : null
+                    })()}
+                  </div>
                 )}
 
                 <div className="grid grid-cols-2 gap-2">

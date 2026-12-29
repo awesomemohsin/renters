@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   Home,
   Lock,
+  MessageCircle,
   Plus,
   RotateCcw,
   Search,
@@ -26,6 +27,7 @@ import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { QuickCollectModal, type QuickActionMode, type QuickRoomItem } from '@/components/quick-collect-modal'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
+import { buildWhatsAppBillUrl } from '@/lib/whatsapp-bill'
 
 type AdditionalChargeItem = {
   _id: string
@@ -829,6 +831,33 @@ export function MonthlyRecordsPage() {
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  {bill.remainingDue > 0 && (() => {
+                    const waUrl = buildWhatsAppBillUrl({
+                      phone: bill.residentPhone,
+                      name: bill.residentName,
+                      roomNumber: bill.roomNumber,
+                      billingMonth: bill.billingMonth,
+                      rentDue: bill.categoryDue?.rentDue ?? bill.monthlyRent,
+                      electricityDue: bill.categoryDue?.electricityDue ?? bill.totalElectricity,
+                      electricityUnits: bill.electricityUnits,
+                      wifiDue: bill.categoryDue?.wifiDue ?? bill.wifiCharge,
+                      previousDue: bill.previousOutstanding,
+                      totalDue: bill.remainingDue,
+                      lang,
+                    })
+                    return waUrl ? (
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Send bill on WhatsApp"
+                        title={isBn ? 'হোয়াটসঅ্যাপে বিল পাঠান' : 'Send bill on WhatsApp'}
+                        className="inline-flex h-6.5 w-6.5 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                      >
+                        <MessageCircle className="size-3.5" />
+                      </a>
+                    ) : null
+                  })()}
                   {!bill.isLocked && (
                     <Button size="xs" className="h-6.5 px-2 text-[11px]" onClick={() => openCollectModalForBill(bill)}>
                       <CreditCard className="size-3" /> {isBn ? 'আদায়' : 'Collect'}

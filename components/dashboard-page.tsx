@@ -48,12 +48,14 @@ import {
   Zap,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { MonthlyLedgerList } from '@/components/monthly-ledger-list'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { QuickCollectModal, type QuickActionMode } from '@/components/quick-collect-modal'
 import { getResidentName, getResidentNickname, pickLocalized, type ResidentEnFields } from '@/lib/resident-i18n'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
+import { buildWhatsAppBillUrl } from '@/lib/whatsapp-bill'
 
 type PastResident = {
   _id: string
@@ -268,6 +270,7 @@ export function DashboardPage() {
   const [payRef, setPayRef] = useState('')
   const [savingPayment, setSavingPayment] = useState(false)
   const [paymentMessage, setPaymentMessage] = useState<{ text: string; isError: boolean } | null>(null)
+  const [ledgerTick, setLedgerTick] = useState(0)
 
   // Room shift state
   const [showShiftModal, setShowShiftModal] = useState(false)
@@ -417,6 +420,7 @@ export function DashboardPage() {
           text: lang === 'bn' ? `৳${numAmt.toLocaleString()} সফলভাবে জমা হয়েছে!` : `Recorded ৳${numAmt.toLocaleString()}!`,
           isError: false,
         })
+        setLedgerTick((t) => t + 1)
         setPayAmount('')
         setPayRef('')
         setDrawerRemainingAction('due')
@@ -794,6 +798,7 @@ export function DashboardPage() {
           ? `Advance payment of ৳${amount.toLocaleString()} credited successfully!`
           : `Payment of ৳${amount.toLocaleString()} recorded successfully!`
         setPaymentMessage({ text: msg, isError: false })
+        setLedgerTick((t) => t + 1)
         setPayAmount('')
         await loadDashboard(selectedMonth)
       }
@@ -831,6 +836,7 @@ export function DashboardPage() {
           text: `Successfully adjusted ৳${applyAmt.toLocaleString()} from advance balance!`,
           isError: false,
         })
+        setLedgerTick((t) => t + 1)
         await loadDashboard(selectedMonth)
       }
     } catch {
@@ -1523,6 +1529,46 @@ export function DashboardPage() {
                             <Phone className="size-3.5 shrink-0" />
                             <span>{lang === 'bn' ? 'কল করুন' : 'Call Now'}</span>
                           </a>
+                          {(() => {
+                            const rentDue = activeRoom.bill
+                              ? Math.max(0, activeRoom.bill.monthlyRent - (activeRoom.bill.rentPaid ?? 0))
+                              : activeRoom.monthlyRent ?? 0
+                            const elecDue = activeRoom.bill
+                              ? Math.max(0, activeRoom.bill.totalElectricity - (activeRoom.bill.electricityPaid ?? 0))
+                              : activeRoom.electricityAllocation?.finalElectricityAmount ?? 0
+                            const wifiDue = activeRoom.wifi?.remainingDue ?? 0
+                            const totalSlipDue = Math.ceil(rentDue + elecDue + wifiDue)
+                            const waUrl =
+                              totalSlipDue > 0
+                                ? buildWhatsAppBillUrl({
+                                    phone: activeRoom.resident.phone,
+                                    name:
+                                      getResidentNickname(lang, activeRoom.resident) ||
+                                      getResidentName(lang, activeRoom.resident),
+                                    roomNumber: activeRoom.roomNumber,
+                                    billingMonth: selectedMonth,
+                                    rentDue,
+                                    electricityDue: elecDue,
+                                    electricityUnits:
+                                      activeRoom.bill?.electricityUnits ??
+                                      activeRoom.reading?.consumption ??
+                                      0,
+                                    wifiDue,
+                                    totalDue: totalSlipDue,
+                                    lang,
+                                  })
+                                : null
+                            return waUrl ? (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center justify-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs font-bold text-sky-700 hover:bg-sky-100 transition"
+                              >
+                                <span>{lang === 'bn' ? 'বিল পাঠান' : 'Send Bill'}</span>
+                              </a>
+                            ) : null
+                          })()}
                           <Link
                             href={`/residents/${activeRoom.resident._id}`}
                             className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition shadow-xs"
@@ -2176,6 +2222,32 @@ export function DashboardPage() {
                                 : 'Collect WiFi Bill'}
                       </button>
                     </form>
+
+                    {/* Individual Area Month-by-Month Payment History (last 3 -> +20 -> +20) */}
+                    {activeRoom.resident && (
+                      <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                        <p className="text-[11px] font-bold text-slate-700">
+                          {isRent
+                            ? lang === 'bn'
+                              ? 'মাসভিত্তিক ভাড়ার হিসাব'
+                              : 'Monthly Rent History'
+                            : isElec
+                              ? lang === 'bn'
+                                ? 'মাসভিত্তিক বিদ্যুৎ হিসাব'
+                                : 'Monthly Electricity History'
+                              : lang === 'bn'
+                                ? 'মাসভিত্তিক ওয়াইফাই হিসাব'
+                                : 'Monthly WiFi History'}
+                        </p>
+                        <MonthlyLedgerList
+                          residentId={activeRoom.resident._id}
+                          wifiSubscriberId={activeRoom.wifi?.subscriberId}
+                          area={drawerTab}
+                          refreshKey={ledgerTick}
+                          compact
+                        />
+                      </div>
+                    )}
                   </div>
                 )
               })()}
