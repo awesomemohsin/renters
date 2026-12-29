@@ -13,6 +13,7 @@ import {
   Trash2,
   Users,
   Wifi,
+  WifiOff,
   X,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
@@ -33,6 +34,8 @@ type WiFiSubscriberItem = {
   personName: string
   phone: string
   monthlyCharge: number
+  currentPlanCharge?: number
+  initialDue?: number
   deviceCount: number
   devices: DeviceRef[]
   status: 'active' | 'inactive'
@@ -82,6 +85,7 @@ export function WiFiManagementPage() {
   const [personName, setPersonName] = useState('')
   const [phone, setPhone] = useState('')
   const [monthlyCharge, setMonthlyCharge] = useState('')
+  const [initialDue, setInitialDue] = useState('')
   const [phoneDevices, setPhoneDevices] = useState(1)
   const [tvDevices, setTvDevices] = useState(0)
   const [devices, setDevices] = useState<DeviceRef[]>([{ label: 'Phone 1', macRef: '' }])
@@ -89,6 +93,10 @@ export function WiFiManagementPage() {
   const [notes, setNotes] = useState('')
   const [savingUser, setSavingUser] = useState(false)
   const [formError, setFormError] = useState('')
+
+  // Disable / Re-enable WiFi Modal
+  const [disableTarget, setDisableTarget] = useState<WiFiSubscriberItem | null>(null)
+  const [disabling, setDisabling] = useState(false)
 
   // Standalone WiFi Bill Collection Modal (per card)
   const [payTarget, setPayTarget] = useState<WiFiSubscriberItem | null>(null)
@@ -315,6 +323,7 @@ export function WiFiManagementPage() {
     setPersonName(res ? res.nickname || res.fullName : '')
     setPhone(res?.phone || '')
     setMonthlyCharge('')
+    setInitialDue('')
     setPhoneDevices(1)
     setTvDevices(0)
     setDevices([{ label: 'Phone 1', macRef: '' }])
@@ -329,7 +338,8 @@ export function WiFiManagementPage() {
     setRoomNumber(String(sub.roomNumber))
     setPersonName(sub.personName)
     setPhone(sub.phone || '')
-    setMonthlyCharge(String(sub.monthlyCharge))
+    setMonthlyCharge(String(sub.currentPlanCharge ?? sub.monthlyCharge))
+    setInitialDue(sub.initialDue ? String(sub.initialDue) : '')
     const existingDevs = sub.devices ?? []
     const existingTvs = existingDevs.filter((d) => d.label.toLowerCase().startsWith('tv'))
     const existingPhones = existingDevs.filter((d) => !d.label.toLowerCase().startsWith('tv'))
@@ -366,6 +376,7 @@ export function WiFiManagementPage() {
           personName: personName.trim(),
           phone: phone.trim(),
           monthlyCharge: Number(monthlyCharge || 0),
+          initialDue: Math.max(0, Number(initialDue || 0)),
           deviceCount: Math.max(1, phoneDevices + tvDevices),
           devices,
           status: userStatus,
@@ -408,6 +419,66 @@ export function WiFiManagementPage() {
     })
     if (res.ok) {
       await loadData(selectedMonth)
+    }
+  }
+
+  const handleDisableUser = async (includeCurrentMonth: boolean) => {
+    if (!disableTarget || disabling) return
+    setDisabling(true)
+    setError('')
+    try {
+      const res = await fetch('/api/wifi/subscribers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'disable',
+          id: disableTarget._id,
+          billingMonth: selectedMonth,
+          includeCurrentMonth,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setError(json.error || (lang === 'bn' ? 'ওয়াইফাই বন্ধ করা যায়নি।' : 'Failed to disable WiFi.'))
+      } else {
+        setNotice(
+          lang === 'bn'
+            ? `${disableTarget.personName}-এর ওয়াইফাই বন্ধ করা হয়েছে (${includeCurrentMonth ? 'এই মাসের বিলসহ' : 'এই মাসের বিল বাদ দিয়ে'})। পূর্বের বকেয়া পরিশোধ না হওয়া পর্যন্ত থাকবে।`
+            : `Disabled WiFi for ${disableTarget.personName} (${includeCurrentMonth ? 'with this month bill' : 'skipping this month bill'}).`,
+        )
+        setDisableTarget(null)
+        await loadData(selectedMonth)
+        window.dispatchEvent(new Event('renters:refresh-reminders'))
+      }
+    } finally {
+      setDisabling(false)
+    }
+  }
+
+  const handleEnableUser = async (sub: WiFiSubscriberItem) => {
+    const ok = window.confirm(
+      lang === 'bn'
+        ? `${sub.personName} (রুম ${formatRoomNumber(sub.roomNumber)})-এর ওয়াইফাই আবার চালু করবেন (${formatBillingMonth(selectedMonth)} থেকে)?`
+        : `Re-enable WiFi for ${sub.personName} (Room ${formatRoomNumber(sub.roomNumber)}) from ${formatBillingMonth(selectedMonth)}?`,
+    )
+    if (!ok) return
+    const res = await fetch('/api/wifi/subscribers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'enable',
+        id: sub._id,
+        billingMonth: selectedMonth,
+      }),
+    })
+    if (res.ok) {
+      setNotice(
+        lang === 'bn'
+          ? `${sub.personName}-এর ওয়াইফাই আবার চালু হয়েছে!`
+          : `Re-enabled WiFi for ${sub.personName}!`,
+      )
+      await loadData(selectedMonth)
+      window.dispatchEvent(new Event('renters:refresh-reminders'))
     }
   }
 
@@ -693,18 +764,30 @@ export function WiFiManagementPage() {
           <article
             key={sub._id}
             className={`rounded-2xl border p-3 sm:p-4 shadow-2xs transition hover:shadow-md ${
-              sub.dueForMonth > 0
-                ? 'border-rose-200/80 bg-gradient-to-b from-white to-rose-50/25'
-                : 'border-sky-200/80 bg-gradient-to-b from-white to-sky-50/25'
+              sub.status === 'inactive'
+                ? 'border-slate-200 bg-slate-50/75'
+                : sub.dueForMonth > 0
+                  ? 'border-rose-200/80 bg-gradient-to-b from-white to-rose-50/25'
+                  : 'border-sky-200/80 bg-gradient-to-b from-white to-sky-50/25'
             }`}
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 px-2 py-0.5 text-xs font-extrabold text-white">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`rounded-lg px-2 py-0.5 text-xs font-extrabold text-white ${
+                    sub.status === 'inactive'
+                      ? 'bg-slate-500'
+                      : 'bg-gradient-to-br from-sky-500 to-indigo-600'
+                  }`}>
                     {lang === 'bn' ? `রুম ${formatRoomNumber(sub.roomNumber)}` : `Room ${formatRoomNumber(sub.roomNumber)}`}
                   </span>
                   <span className="text-[11px] font-semibold text-slate-400">F{sub.floor}</span>
+                  {sub.status === 'inactive' && (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-200/90 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                      <WifiOff className="size-2.5" />
+                      {lang === 'bn' ? 'বন্ধ' : 'Disabled'}
+                    </span>
+                  )}
                 </div>
                 <h3 className="mt-1 text-sm font-bold text-slate-900">{sub.personName}</h3>
                 {sub.phone && <p className="text-[11px] font-mono text-slate-400">{sub.phone}</p>}
@@ -735,9 +818,19 @@ export function WiFiManagementPage() {
                   {sub.deviceCount} {lang === 'bn' ? 'টি ডিভাইস' : sub.deviceCount === 1 ? 'device' : 'devices'}
                 </span>
                 <span className="font-bold text-slate-900">
-                  {formatCurrency(sub.monthlyCharge)}/{lang === 'bn' ? 'মাস' : 'mo'}
+                  {sub.status === 'inactive' && (sub.monthCharge ?? 0) === 0
+                    ? lang === 'bn'
+                      ? 'এই মাসে ৳0'
+                      : '৳0 this mo'
+                    : `${formatCurrency(sub.monthCharge ?? sub.monthlyCharge)}/${lang === 'bn' ? 'মাস' : 'mo'}`}
                 </span>
               </div>
+              {(sub.previousDue ?? 0) > 0 && (
+                <div className="mt-1 flex items-center justify-between text-[10.5px] font-semibold text-rose-600">
+                  <span>{lang === 'bn' ? 'পূর্বের বকেয়া:' : 'Previous due:'}</span>
+                  <span>{formatCurrency(sub.previousDue ?? 0)}</span>
+                </div>
+              )}
               {sub.devices.some((d) => d.macRef) && (
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {sub.devices
@@ -765,6 +858,29 @@ export function WiFiManagementPage() {
                   <Button size="xs" onClick={() => openPayModal(sub)} className="h-7 px-2.5 text-[11px]">
                     <CreditCard className="size-3" />
                     {lang === 'bn' ? 'বিল নিন' : 'Collect'}
+                  </Button>
+                )}
+                {sub.status === 'active' ? (
+                  <Button
+                    size="icon-xs"
+                    variant="outline"
+                    onClick={() => setDisableTarget(sub)}
+                    title={lang === 'bn' ? 'ওয়াইফাই বন্ধ করুন' : 'Disable WiFi'}
+                    aria-label="Disable WiFi"
+                    className="border-amber-200 text-amber-700 hover:bg-amber-50"
+                  >
+                    <WifiOff className="size-3" />
+                  </Button>
+                ) : (
+                  <Button
+                    size="icon-xs"
+                    variant="outline"
+                    onClick={() => handleEnableUser(sub)}
+                    title={lang === 'bn' ? 'আবার চালু করুন' : 'Re-enable WiFi'}
+                    aria-label="Re-enable WiFi"
+                    className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                  >
+                    <Wifi className="size-3" />
                   </Button>
                 )}
                 <Button size="icon-xs" variant="outline" onClick={() => openEditModal(sub)} aria-label="Edit">
@@ -875,6 +991,18 @@ export function WiFiManagementPage() {
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="017XXXXXXXX"
                   className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs font-semibold focus:border-sky-500 focus:outline-none"
+                />
+              </label>
+
+              <label className="col-span-2 flex flex-col gap-1 text-[11px] font-bold text-rose-700">
+                {lang === 'bn' ? 'পূর্বের বকেয়া (৳) — থাকলে দিন' : 'Previous Due (৳) — optional'}
+                <input
+                  type="number"
+                  min="0"
+                  value={initialDue}
+                  onChange={(e) => setInitialDue(e.target.value)}
+                  placeholder="0"
+                  className="h-9 rounded-xl border border-rose-200 bg-rose-50/40 px-2.5 text-xs font-bold text-rose-900 placeholder:text-rose-300 focus:border-rose-500 focus:outline-none"
                 />
               </label>
 
@@ -1356,6 +1484,124 @@ export function WiFiManagementPage() {
           </div>
         )
       })()}
+      {/* Disable WiFi Confirmation Modal (Add vs Skip Current Month Bill) */}
+      {disableTarget && (() => {
+        const prevDue = Math.max(0, Number(disableTarget.previousDue ?? 0))
+        const planCharge = Math.max(0, Number(disableTarget.currentPlanCharge ?? disableTarget.monthlyCharge ?? 0))
+        const paidNow = Math.max(0, Number(disableTarget.paidForMonth ?? 0))
+        const adjustedNow = Math.max(0, Number(disableTarget.adjustedForMonth ?? 0))
+        const dueIfInclude = Math.max(0, prevDue + planCharge - paidNow - adjustedNow)
+        const dueIfSkip = Math.max(0, prevDue - paidNow - adjustedNow)
+
+        return (
+          <div
+            onClick={() => !disabling && setDisableTarget(null)}
+            className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-2 sm:p-4"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl bg-white p-4 sm:p-5 shadow-2xl border border-amber-200"
+            >
+              <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                    <WifiOff className="size-4" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-extrabold text-slate-950">
+                      {lang === 'bn' ? 'ওয়াইফাই বন্ধ করুন' : 'Disable WiFi'}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {lang === 'bn' ? 'রুম' : 'Room'} {formatRoomNumber(disableTarget.roomNumber)} · {disableTarget.personName} · {formatBillingMonth(selectedMonth)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={disabling}
+                  onClick={() => setDisableTarget(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-center">
+                <div>
+                  <p className="text-[10.5px] font-semibold text-slate-500">
+                    {lang === 'bn' ? 'পূর্বের বকেয়া' : 'Previous Due'}
+                  </p>
+                  <p className="text-sm font-extrabold text-rose-600">{formatCurrency(prevDue)}</p>
+                </div>
+                <div>
+                  <p className="text-[10.5px] font-semibold text-slate-500">
+                    {lang === 'bn' ? 'এই মাসের বিল' : 'This Month Bill'}
+                  </p>
+                  <p className="text-sm font-extrabold text-slate-900">{formatCurrency(planCharge)}</p>
+                </div>
+              </div>
+
+              <p className="mt-3 text-xs text-slate-600 leading-relaxed">
+                {lang === 'bn'
+                  ? 'বন্ধ করার সময় এই মাসের ওয়াইফাই বিল কি যোগ করবেন নাকি বাদ দেবেন? পূর্বের বকেয়া পরিশোধ না হওয়া পর্যন্ত রেকর্ডে থাকবে।'
+                  : 'Should this month’s WiFi bill be added or skipped? Any previous due will remain until paid.'}
+              </p>
+
+              <div className="mt-3.5 space-y-2">
+                <button
+                  type="button"
+                  disabled={disabling}
+                  onClick={() => handleDisableUser(true)}
+                  className="w-full rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-2.5 text-left transition disabled:opacity-50"
+                >
+                  <span className="block text-xs sm:text-sm font-bold text-amber-950">
+                    {lang === 'bn'
+                      ? 'এই মাসের বিল যোগ করে বন্ধ করুন'
+                      : "Add this month's bill & Disable"}
+                  </span>
+                  <span className="block text-[11px] font-medium text-amber-800/80 mt-0.5">
+                    {lang === 'bn'
+                      ? `মোট বকেয়া থাকবে: ${formatCurrency(dueIfInclude)} (পরের মাস থেকে আর বিল যোগ হবে না)`
+                      : `Total due kept: ${formatCurrency(dueIfInclude)} (no future bills)`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={disabling}
+                  onClick={() => handleDisableUser(false)}
+                  className="w-full rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-2.5 text-left transition disabled:opacity-50"
+                >
+                  <span className="block text-xs sm:text-sm font-bold text-rose-950">
+                    {lang === 'bn'
+                      ? 'এই মাসের বিল বাদ দিয়ে বন্ধ করুন'
+                      : "Skip this month's bill & Disable"}
+                  </span>
+                  <span className="block text-[11px] font-medium text-rose-800/80 mt-0.5">
+                    {lang === 'bn'
+                      ? `শুধু পূর্বের বকেয়া থাকবে: ${formatCurrency(dueIfSkip)} (এই মাসের বিল ৳0)`
+                      : `Only previous due kept: ${formatCurrency(dueIfSkip)} (this month ৳0)`}
+                  </span>
+                </button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabling}
+                  onClick={() => setDisableTarget(null)}
+                  className="w-full"
+                >
+                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
       {/* Unsaved WiFi Collection Protection Modal */}
       <UnsavedChangesDialog
         open={Boolean(wifiUnsavedAction)}

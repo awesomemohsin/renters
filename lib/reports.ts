@@ -305,6 +305,7 @@ export async function getFinancialReportsData(filters: ReportsFilterParams) {
     const ledger = computeWiFiSubscriberLedger(
       {
         monthlyCharge: Number(sub.monthlyCharge ?? 0),
+        initialDue: Number((sub as { initialDue?: number }).initialDue ?? 0),
         status: sub.status as 'active' | 'inactive',
         startMonth: (sub as { startMonth?: string | null }).startMonth ?? null,
         endMonth: (sub as { endMonth?: string | null }).endMonth ?? null,

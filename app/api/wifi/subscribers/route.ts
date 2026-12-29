@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
 import { recordActivity } from '@/lib/activity-log'
 import { connectToDatabase } from '@/lib/mongodb'
-import { computeWiFiSubscriberLedger } from '@/lib/wifi-billing'
+import { computeWiFiSubscriberLedger, nextMonthStr, prevMonthStr } from '@/lib/wifi-billing'
 import { Resident } from '@/models/resident'
 import '@/models/room'
 import { WiFiSubscriber } from '@/models/wifi-subscriber'
@@ -56,6 +56,7 @@ export async function GET(request: Request) {
       const ledger = computeWiFiSubscriberLedger(
         {
           monthlyCharge: Number(sub.monthlyCharge ?? 0),
+          initialDue: Number((sub as { initialDue?: number }).initialDue ?? 0),
           status: sub.status as 'active' | 'inactive',
           startMonth: (sub as { startMonth?: string | null }).startMonth ?? null,
           endMonth: (sub as { endMonth?: string | null }).endMonth ?? null,
@@ -87,6 +88,7 @@ export async function GET(request: Request) {
         phone: sub.phone || '',
         monthlyCharge: ledger.monthCharge || Number(sub.monthlyCharge ?? 0),
         currentPlanCharge: Number(sub.monthlyCharge ?? 0),
+        initialDue: Number((sub as { initialDue?: number }).initialDue ?? 0),
         startMonth: (sub as { startMonth?: string | null }).startMonth ?? null,
         endMonth: (sub as { endMonth?: string | null }).endMonth ?? null,
         deviceCount: Number(sub.deviceCount ?? 1),
@@ -95,6 +97,13 @@ export async function GET(request: Request) {
           macRef: d.macRef || '',
         })),
         status: sub.status as 'active' | 'inactive',
+        routerDisconnectStatus:
+          ((sub as { routerDisconnectStatus?: string }).routerDisconnectStatus as
+            | 'none'
+            | 'pending'
+            | 'confirmed') || 'none',
+        routerDisconnectRemindAt:
+          (sub as { routerDisconnectRemindAt?: Date | string | null }).routerDisconnectRemindAt ?? null,
         notes: sub.notes || '',
         previousDue: ledger.previousDue,
         previousAdvance: ledger.previousAdvance,
@@ -139,6 +148,7 @@ export async function POST(request: Request) {
       const personName = cleanString(body.personName)
       const phone = cleanString(body.phone)
       const monthlyCharge = Number(body.monthlyCharge ?? 0)
+      const initialDue = Math.max(0, Number(body.initialDue ?? 0) || 0)
       const deviceCount = Math.max(1, Math.floor(Number(body.deviceCount ?? 1)))
       const status: 'active' | 'inactive' =
         body.status === 'inactive' ? 'inactive' : 'active'
@@ -210,6 +220,9 @@ export async function POST(request: Request) {
         sub.personName = personName
         sub.phone = phone
         sub.monthlyCharge = monthlyCharge
+        if (body.initialDue !== undefined) {
+          sub.initialDue = initialDue
+        }
         sub.deviceCount = deviceCount
         sub.devices = devices
         sub.status = status
@@ -238,6 +251,7 @@ export async function POST(request: Request) {
         personName,
         phone,
         monthlyCharge,
+        initialDue,
         startMonth,
         endMonth: status === 'inactive' ? startMonth : null,
         chargeHistory: [{ fromMonth: startMonth, monthlyCharge }],
@@ -252,12 +266,121 @@ export async function POST(request: Request) {
       await recordActivity(request, {
         action: 'wifi_user_added',
         category: 'wifi',
-        summary: `Added WiFi user ${personName} (Room ${roomNumber}) — ${deviceCount} device(s), ৳${monthlyCharge}/mo`,
+        summary: `Added WiFi user ${personName} (Room ${roomNumber}) — ${deviceCount} device(s), ৳${monthlyCharge}/mo${initialDue > 0 ? `, prev due ৳${initialDue}` : ''}`,
         roomNumber,
         amount: monthlyCharge,
       })
 
       return NextResponse.json({ subscriber: created }, { status: 201 })
+    }
+
+    if (action === 'disable') {
+      const id = cleanString(body.id)
+      const billingMonth =
+        cleanString(body.billingMonth) || new Date().toISOString().slice(0, 7)
+      const includeCurrentMonth = Boolean(body.includeCurrentMonth)
+
+      if (!mongoose.isValidObjectId(id)) {
+        return NextResponse.json({ error: 'Invalid WiFi user ID.' }, { status: 400 })
+      }
+      const sub = await WiFiSubscriber.findById(id)
+      if (!sub) {
+        return NextResponse.json({ error: 'WiFi user not found.' }, { status: 404 })
+      }
+
+      const existingStart =
+        sub.startMonth ||
+        (sub.createdAt ? new Date(sub.createdAt).toISOString().slice(0, 7) : billingMonth)
+      if (!sub.startMonth) sub.startMonth = existingStart
+      if (!Array.isArray(sub.chargeHistory) || sub.chargeHistory.length === 0) {
+        sub.chargeHistory = [
+          { fromMonth: existingStart, monthlyCharge: Number(sub.monthlyCharge ?? 0) },
+        ]
+      }
+
+      sub.status = 'inactive'
+      sub.endMonth = includeCurrentMonth ? billingMonth : prevMonthStr(billingMonth)
+      sub.routerDisconnectStatus = 'pending'
+      sub.routerDisconnectRemindAt = new Date()
+      await sub.save()
+
+      await recordActivity(request, {
+        action: 'wifi_user_disabled',
+        category: 'wifi',
+        summary: `Disabled WiFi for ${sub.personName} (Room ${sub.roomNumber}) — ${
+          includeCurrentMonth ? `included ${billingMonth} bill` : `skipped ${billingMonth} bill`
+        }`,
+        roomNumber: sub.roomNumber,
+        billingMonth,
+      })
+
+      return NextResponse.json({ subscriber: sub })
+    }
+
+    if (action === 'enable') {
+      const id = cleanString(body.id)
+      const billingMonth =
+        cleanString(body.billingMonth) || new Date().toISOString().slice(0, 7)
+
+      if (!mongoose.isValidObjectId(id)) {
+        return NextResponse.json({ error: 'Invalid WiFi user ID.' }, { status: 400 })
+      }
+      const sub = await WiFiSubscriber.findById(id)
+      if (!sub) {
+        return NextResponse.json({ error: 'WiFi user not found.' }, { status: 404 })
+      }
+
+      const existingStart =
+        sub.startMonth ||
+        (sub.createdAt ? new Date(sub.createdAt).toISOString().slice(0, 7) : billingMonth)
+      if (!sub.startMonth) sub.startMonth = existingStart
+      if (!Array.isArray(sub.chargeHistory) || sub.chargeHistory.length === 0) {
+        sub.chargeHistory = [
+          { fromMonth: existingStart, monthlyCharge: Number(sub.monthlyCharge ?? 0) },
+        ]
+      }
+
+      // If there were disabled months between previous endMonth and billingMonth, keep gap months at ৳0
+      if (sub.endMonth) {
+        const gapStart = nextMonthStr(sub.endMonth)
+        if (gapStart < billingMonth) {
+          const gapIdx = sub.chargeHistory.findIndex(
+            (h: { fromMonth: string }) => h.fromMonth === gapStart,
+          )
+          if (gapIdx >= 0) {
+            sub.chargeHistory[gapIdx].monthlyCharge = 0
+          } else {
+            sub.chargeHistory.push({ fromMonth: gapStart, monthlyCharge: 0 })
+          }
+          const resumeIdx = sub.chargeHistory.findIndex(
+            (h: { fromMonth: string }) => h.fromMonth === billingMonth,
+          )
+          if (resumeIdx >= 0) {
+            sub.chargeHistory[resumeIdx].monthlyCharge = Number(sub.monthlyCharge ?? 0)
+          } else {
+            sub.chargeHistory.push({
+              fromMonth: billingMonth,
+              monthlyCharge: Number(sub.monthlyCharge ?? 0),
+            })
+          }
+        }
+      }
+
+      sub.status = 'active'
+      sub.endMonth = null
+      sub.routerDisconnectStatus = 'none'
+      sub.routerDisconnectRemindAt = null
+      await sub.save()
+
+      await recordActivity(request, {
+        action: 'wifi_user_enabled',
+        category: 'wifi',
+        summary: `Re-enabled WiFi for ${sub.personName} (Room ${sub.roomNumber}) from ${billingMonth}`,
+        roomNumber: sub.roomNumber,
+        billingMonth,
+      })
+
+      return NextResponse.json({ subscriber: sub })
     }
 
     if (action === 'collect_payment') {
@@ -300,6 +423,7 @@ export async function POST(request: Request) {
         const postLedger = computeWiFiSubscriberLedger(
           {
             monthlyCharge: Number(sub.monthlyCharge ?? 0),
+            initialDue: Number((sub as { initialDue?: number }).initialDue ?? 0),
             status: sub.status as 'active' | 'inactive',
             startMonth: sub.startMonth ?? null,
             endMonth: sub.endMonth ?? null,

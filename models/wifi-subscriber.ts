@@ -61,6 +61,7 @@ const wifiSubscriberSchema = new Schema(
     personName: { type: String, required: true, trim: true },
     phone: { type: String, default: '', trim: true },
     monthlyCharge: { type: Number, required: true, min: 0, default: 0 },
+    initialDue: { type: Number, default: 0, min: 0 },
     startMonth: {
       type: String,
       default: () => new Date().toISOString().slice(0, 7),
@@ -80,6 +81,15 @@ const wifiSubscriberSchema = new Schema(
       default: 'active',
       required: true,
     },
+    routerDisconnectStatus: {
+      type: String,
+      enum: ['none', 'pending', 'confirmed'],
+      default: 'none',
+    },
+    routerDisconnectRemindAt: {
+      type: Date,
+      default: null,
+    },
     notes: { type: String, default: '', trim: true },
     payments: { type: [wifiPaymentRecordSchema], default: [] },
     adjustments: { type: [wifiAdjustmentSchema], default: [] },
@@ -96,7 +106,9 @@ export type WiFiSubscriberDocument = InferSchemaType<typeof wifiSubscriberSchema
 if (
   mongoose.models.WiFiSubscriber &&
   (!mongoose.models.WiFiSubscriber.schema.path('startMonth') ||
-    !mongoose.models.WiFiSubscriber.schema.path('adjustments'))
+    !mongoose.models.WiFiSubscriber.schema.path('adjustments') ||
+    !mongoose.models.WiFiSubscriber.schema.path('initialDue') ||
+    !mongoose.models.WiFiSubscriber.schema.path('routerDisconnectStatus'))
 ) {
   delete mongoose.models.WiFiSubscriber
 }

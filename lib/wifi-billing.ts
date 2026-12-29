@@ -20,6 +20,7 @@ export type WiFiPaymentEntry = {
 
 export type WiFiSubscriberLedgerInput = {
   monthlyCharge: number
+  initialDue?: number | null
   status: 'active' | 'inactive'
   startMonth?: string | null
   endMonth?: string | null
@@ -42,9 +43,15 @@ export type WiFiMonthLedger = {
   paymentStatus: 'paid' | 'partial' | 'unpaid'
 }
 
-function nextMonthStr(ym: string): string {
+export function nextMonthStr(ym: string): string {
   const [y, m] = ym.split('-').map(Number)
   const d = new Date(Date.UTC(y, m, 1))
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
+export function prevMonthStr(ym: string): string {
+  const [y, m] = ym.split('-').map(Number)
+  const d = new Date(Date.UTC(y, m - 2, 1))
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
 }
 
@@ -154,7 +161,7 @@ export function computeWiFiSubscriberLedger(
   }
 
   // Walk month-by-month from effectiveStartMonth through targetMonth (safety cap: 120 months)
-  let runningBalance = 0 // positive = unpaid due, negative = advance credit
+  let runningBalance = Math.max(0, roundMoney(Number(sub.initialDue ?? 0))) // positive = unpaid due, negative = advance credit
   let cursor = effectiveStartMonth
   let lastResult: WiFiMonthLedger = {
     billingMonth: targetMonth,
