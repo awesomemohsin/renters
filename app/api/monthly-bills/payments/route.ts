@@ -43,8 +43,9 @@ export async function GET(request: Request) {
       query.billingMonth = billingMonth
     }
 
+    const maxLimit = !residentId && !billId && !billingMonth ? 200 : 1000
     const [payments, bills] = await Promise.all([
-      Payment.find(query).sort({ createdAt: -1 }).lean(),
+      Payment.find(query).sort({ createdAt: -1 }).limit(maxLimit).lean(),
       residentId
         ? MonthlyBill.find({ residentId }).sort({ billingMonth: -1 }).lean()
         : Promise.resolve([]),

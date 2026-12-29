@@ -4,7 +4,7 @@ import { recordActivity } from '@/lib/activity-log'
 import { connectToDatabase } from '@/lib/mongodb'
 import { computeWiFiSubscriberLedger, nextMonthStr, prevMonthStr } from '@/lib/wifi-billing'
 import { Resident } from '@/models/resident'
-import '@/models/room'
+import { Room } from '@/models/room'
 import { WiFiSubscriber } from '@/models/wifi-subscriber'
 
 const cleanString = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     const month =
       url.searchParams.get('month')?.trim() || new Date().toISOString().slice(0, 7)
 
-    const [raw, activeResidents] = await Promise.all([
+    const [raw, activeResidents, allRooms] = await Promise.all([
       WiFiSubscriber.find()
         .sort({ status: 1, roomNumber: 1, personName: 1 })
         .lean(),
@@ -32,7 +32,12 @@ export async function GET(request: Request) {
         .populate('roomId', 'roomNumber')
         .select('fullName nickname phone roomId profilePhoto')
         .lean(),
+      Room.find().select('roomNumber floor').lean(),
     ])
+
+    const roomFloorMap = new Map<number, number>(
+      allRooms.map((r) => [Number(r.roomNumber), Number(r.floor)]),
+    )
 
     const roomResidents: Record<
       string,
@@ -88,7 +93,7 @@ export async function GET(request: Request) {
       return {
         _id: String(sub._id),
         roomNumber: sub.roomNumber,
-        floor: sub.floor,
+        floor: roomFloorMap.get(sub.roomNumber) ?? sub.floor,
         personName: sub.personName,
         phone: sub.phone || '',
         profilePhotoUrl: roomResidents[String(sub.roomNumber)]?.profilePhotoUrl ?? null,
@@ -179,7 +184,8 @@ export async function POST(request: Request) {
         }))
         .filter((d: { label: string; macRef: string }) => d.macRef.length > 0 || d.label.length > 0)
 
-      const floor = getFloorForRoom(roomNumber)
+      const roomDoc = await Room.findOne({ roomNumber }).select('floor').lean()
+      const floor = roomDoc?.floor ?? getFloorForRoom(roomNumber)
 
       if (action === 'update') {
         const id = cleanString(body.id)
@@ -494,6 +500,37 @@ export async function POST(request: Request) {
       })
 
       return NextResponse.json({ subscriber: sub }, { status: 201 })
+    }
+
+    if (action === 'reverse_payment') {
+      const id = cleanString(body.id)
+      const paymentId = cleanString(body.paymentId)
+      if (!mongoose.isValidObjectId(id) || !mongoose.isValidObjectId(paymentId)) {
+        return NextResponse.json({ error: 'Invalid WiFi user or payment ID.' }, { status: 400 })
+      }
+      const sub = await WiFiSubscriber.findById(id)
+      if (!sub) {
+        return NextResponse.json({ error: 'WiFi user not found.' }, { status: 404 })
+      }
+      const targetPay = sub.payments.id(paymentId)
+      if (!targetPay) {
+        return NextResponse.json({ error: 'Payment record not found.' }, { status: 404 })
+      }
+      const removedAmount = Number(targetPay.amount ?? 0)
+      const removedMonth = targetPay.billingMonth
+      sub.payments.pull(paymentId)
+      await sub.save()
+
+      await recordActivity(request, {
+        action: 'wifi_payment_reversed',
+        category: 'wifi',
+        summary: `Reversed ৳${removedAmount} WiFi payment for ${sub.personName} (Room ${sub.roomNumber}, ${removedMonth})`,
+        roomNumber: sub.roomNumber,
+        amount: removedAmount,
+        billingMonth: removedMonth,
+      })
+
+      return NextResponse.json({ subscriber: sub })
     }
 
     if (action === 'delete') {
