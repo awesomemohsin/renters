@@ -339,6 +339,7 @@ export function UtilitiesPage() {
   const [savingRate, setSavingRate] = useState(false)
 
   const [finalizeConfirmOpen, setFinalizeConfirmOpen] = useState(false)
+  const [autoGenerateBillsOnFinalize, setAutoGenerateBillsOnFinalize] = useState(true)
   const [finalizing, setFinalizing] = useState(false)
 
   const [reopenModalOpen, setReopenModalOpen] = useState(false)
@@ -1255,10 +1256,36 @@ export function UtilitiesPage() {
       setMonthlyData(data)
       syncMonthlyInputs(data)
       setFinalizeConfirmOpen(false)
+
+      let billMsg = ''
+      if (autoGenerateBillsOnFinalize) {
+        try {
+          const billRes = await fetch('/api/monthly-bills', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              billingMonth: selectedMonth,
+              allowUnfinalizedElectricity: false,
+            }),
+          })
+          const billJson = await billRes.json()
+          if (billRes.ok) {
+            const genCount = Number(billJson.generatedCount ?? 0)
+            if (genCount > 0) {
+              billMsg = isBn
+                ? ` এবং ${genCount}টি মাসিক বিল অটো তৈরি হয়েছে!`
+                : ` and generated ${genCount} monthly bill(s)!`
+            }
+          }
+        } catch {
+          // Finalization already succeeded; ignore bill auto-gen network error
+        }
+      }
+
       setMonthlyNotice(
         isBn
-          ? `${formatBillingMonth(selectedMonth)}-এর বিদ্যুৎ বিল ফাইনাল ও লক করা হয়েছে।`
-          : `${formatBillingMonth(selectedMonth)} electricity calculations have been finalized and locked.`,
+          ? `${formatBillingMonth(selectedMonth)}-এর বিদ্যুৎ বিল ফাইনাল ও লক করা হয়েছে${billMsg}`
+          : `${formatBillingMonth(selectedMonth)} electricity calculations finalized${billMsg}`,
       )
     }
     setFinalizing(false)
@@ -2003,8 +2030,23 @@ export function UtilitiesPage() {
                         step="any"
                         disabled={isFinalized}
                         placeholder="Curr"
+                        data-submeter-input="mobile"
+                        enterKeyHint="next"
                         value={input.currentReading}
                         onChange={(e) => updateReadingInput(row.roomId, 'currentReading', e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            const all = Array.from(
+                              document.querySelectorAll<HTMLInputElement>('input[data-submeter-input="mobile"]:not(:disabled)'),
+                            )
+                            const idx = all.indexOf(e.currentTarget)
+                            if (idx >= 0 && idx + 1 < all.length) {
+                              all[idx + 1].focus()
+                              all[idx + 1].select()
+                            }
+                          }
+                        }}
                         className={`h-7 w-full rounded-lg border px-1.5 text-[11px] font-bold font-mono focus:border-indigo-500 focus:outline-none disabled:bg-slate-50 ${isLowerInvalid ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
                           }`}
                       />
@@ -2107,10 +2149,25 @@ export function UtilitiesPage() {
                             disabled={isFinalized}
                             aria-label={`Current reading for Room ${formatRoomNumber(row.roomNumber)}`}
                             placeholder="Enter current"
+                            data-submeter-input="desktop"
+                            enterKeyHint="next"
                             value={input.currentReading}
                             onChange={(e) =>
                               updateReadingInput(row.roomId, 'currentReading', e.target.value)
                             }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                const all = Array.from(
+                                  document.querySelectorAll<HTMLInputElement>('input[data-submeter-input="desktop"]:not(:disabled)'),
+                                )
+                                const idx = all.indexOf(e.currentTarget)
+                                if (idx >= 0 && idx + 1 < all.length) {
+                                  all[idx + 1].focus()
+                                  all[idx + 1].select()
+                                }
+                              }
+                            }}
                             className={`h-9 w-36 rounded-md border px-2.5 text-sm disabled:bg-slate-50 ${isLowerInvalid ? 'border-red-400 bg-red-50/40' : 'border-slate-200'
                               }`}
                           />
@@ -3494,7 +3551,21 @@ export function UtilitiesPage() {
               </div>
             </dl>
 
-            <div className="mt-5 flex justify-end gap-2">
+            <label className="mt-3.5 flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-xs font-semibold text-indigo-950 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoGenerateBillsOnFinalize}
+                onChange={(e) => setAutoGenerateBillsOnFinalize(e.target.checked)}
+                className="size-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <span>
+                {isBn
+                  ? 'সাথে সাথে এই মাসের সকল ভাড়াটিয়ার মাসিক বিলও তৈরি করুন (১ ক্লিকে)'
+                  : 'Also auto-generate all monthly bills right after finalizing'}
+              </span>
+            </label>
+
+            <div className="mt-4 flex justify-end gap-2">
               <Button variant="outline" onClick={() => setFinalizeConfirmOpen(false)}>
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
