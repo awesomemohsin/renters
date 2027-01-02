@@ -79,11 +79,11 @@ export function PaymentFormControls({
           required
           min="1"
           inputMode="numeric"
-          enterKeyHint="done"
+          enterKeyHint="go"
           value={amount}
           onChange={(e) => onAmountChange(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !saving) {
+            if ((e.key === 'Enter' || e.keyCode === 13) && !saving) {
               e.preventDefault()
               e.currentTarget.form?.requestSubmit()
             }

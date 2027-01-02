@@ -25,7 +25,7 @@ import {
 import { useLanguage } from '@/components/language-provider'
 import { MonthPicker } from '@/components/month-picker'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
-import { RoomRenterPicker } from '@/components/room-renter-picker'
+import { pickNextRoomByFloor, RoomRenterPicker } from '@/components/room-renter-picker'
 import { Button } from '@/components/ui/button'
 import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
@@ -309,14 +309,9 @@ export function UtilitiesPage() {
   const [subMeterError, setSubMeterError] = useState('')
   const [savingSubMeter, setSavingSubMeter] = useState(false)
 
-  // Monthly Electricity Workspace state (Sections 2 & 3)
-  // Default to PREVIOUS month because electricity is calculated in the following month
-  // (e.g. November electricity consumption is calculated & billed in December as "November Electricity Bill")
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const now = new Date()
-    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-    return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`
-  })
+  // Smart Active Month: auto-resolves to latest unfinalized month on first load
+  const [selectedMonth, setSelectedMonth] = useState('')
+  const lastLoadedMonthRef = useRef('')
   const [monthlyData, setMonthlyData] = useState<MonthlyWorkspace | null>(null)
   const [loadingMonthly, setLoadingMonthly] = useState(true)
   const [monthlyError, setMonthlyError] = useState('')
@@ -458,19 +453,16 @@ export function UtilitiesPage() {
     const isPending = (r: MonthlyRoomRow) =>
       r.roomId !== qrRoomId && !r.reading && !qrDrafts[r.roomId]?.currentReading
 
-    const pendingOnFloor = rows.filter(
-      (r) => isPending(r) && (qrFloor === 0 || r.floor === qrFloor),
-    )
     const pendingAnywhere = rows.filter((r) => isPending(r))
 
     const curRoomNo = curRow?.roomNumber ?? 0
     const curFloor = curRow?.floor ?? qrFloor
 
-    let nextRoom =
-      pendingOnFloor.find((r) => r.roomNumber > curRoomNo) ??
-      pendingOnFloor[0] ??
-      pendingAnywhere.find((r) => r.floor > curFloor) ??
-      pendingAnywhere[0]
+    let nextRoom = pickNextRoomByFloor(
+      pendingAnywhere,
+      { floor: curFloor, roomNumber: curRoomNo },
+      qrFloor,
+    )
 
     if (!nextRoom) {
       const curIdx = rows.findIndex((r) => r.roomId === qrRoomId)
@@ -530,13 +522,19 @@ export function UtilitiesPage() {
       if (!response.ok) {
         setQrError(data.error ?? (isBn ? 'রিডিং সেভ করা যায়নি।' : 'Unable to save readings.'))
       } else {
-        setMonthlyData(data)
-        syncMonthlyInputs(data)
+        if (!data.offlineQueued && Array.isArray(data.roomRows)) {
+          setMonthlyData(data)
+          syncMonthlyInputs(data)
+        }
         setQrDrafts({})
         setMonthlyNotice(
-          isBn
-            ? `${entries.length}টি রুমের মিটার রিডিং একসাথে সেভ হয়েছে!`
-            : `Saved ${entries.length} room reading(s) at once.`,
+          data.offlineQueued
+            ? isBn
+              ? `${entries.length}টি রুমের রিডিং অফলাইনে সেভ হয়েছে (ইন্টারনেট এলে অটো সিঙ্ক হবে)।`
+              : `Saved ${entries.length} reading(s) offline (will auto-sync when online).`
+            : isBn
+              ? `${entries.length}টি রুমের মিটার রিডিং একসাথে সেভ হয়েছে!`
+              : `Saved ${entries.length} room reading(s) at once.`,
         )
         setQuickReadingOpen(false)
       }
@@ -727,13 +725,18 @@ export function UtilitiesPage() {
   const loadMonthlyWorkspace = async (month = selectedMonth) => {
     setLoadingMonthly(true)
     try {
-      const response = await fetch(`/api/utilities/monthly?month=${encodeURIComponent(month)}`)
+      const query = month ? `?month=${encodeURIComponent(month)}` : '?month=auto'
+      const response = await fetch(`/api/utilities/monthly${query}`)
       const data = await response.json()
       if (!response.ok) {
         setMonthlyError(data.error ?? 'Unable to load monthly electricity workspace.')
       } else {
         setMonthlyData(data)
         syncMonthlyInputs(data)
+        if (data.billingMonth) {
+          lastLoadedMonthRef.current = data.billingMonth
+          if (!month) setSelectedMonth(data.billingMonth)
+        }
         setMonthlyError('')
       }
     } catch {
@@ -768,6 +771,7 @@ export function UtilitiesPage() {
   }, [])
 
   useEffect(() => {
+    if (selectedMonth && selectedMonth === lastLoadedMonthRef.current) return
     loadMonthlyWorkspace(selectedMonth)
   }, [selectedMonth])
 
@@ -3089,12 +3093,12 @@ export function UtilitiesPage() {
                           ref={qrCurrInputRef}
                           type="number"
                           inputMode="decimal"
-                          enterKeyHint="next"
+                          enterKeyHint="go"
                           step="0.01"
                           value={qrCurr}
                           onChange={(e) => updateQrField('currentReading', e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
+                            if (e.key === 'Enter' || e.keyCode === 13) {
                               e.preventDefault()
                               goNextQuickReadingRoom()
                             }
@@ -3363,13 +3367,13 @@ export function UtilitiesPage() {
                         ref={qbAmountInputRef}
                         type="number"
                         inputMode="numeric"
-                        enterKeyHint="next"
+                        enterKeyHint="go"
                         min="0"
                         step="1"
                         value={qbAmount}
                         onChange={(e) => updateQbField('billAmount', e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
+                          if (e.key === 'Enter' || e.keyCode === 13) {
                             e.preventDefault()
                             goNextQuickBillMeter()
                           }

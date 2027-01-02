@@ -14,7 +14,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
-import { RoomRenterPicker } from '@/components/room-renter-picker'
+import { pickNextRoomByFloor, RoomRenterPicker } from '@/components/room-renter-picker'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
 import { useModalBackHandler } from '@/lib/use-modal-back-handler'
@@ -550,23 +550,10 @@ export function QuickCollectModal({
           nextDoneSet.add(selectedRoom._id)
           setCollectedThisSession(nextDoneSet)
 
-          const remainingOnFloor = eligibleRooms
-            .filter(
-              (r) =>
-                !nextDoneSet.has(r._id) &&
-                (floorFilter === 0 || r.floor === floorFilter) &&
-                !r.reading,
-            )
-            .sort((a, b) => a.roomNumber - b.roomNumber)
-          const remainingAnywhere = eligibleRooms
-            .filter((r) => !nextDoneSet.has(r._id) && !r.reading)
-            .sort((a, b) => a.floor - b.floor || a.roomNumber - b.roomNumber)
-          const nextRoom =
-            remainingOnFloor.find((r) => r.roomNumber > selectedRoom.roomNumber) ??
-            remainingOnFloor[0] ??
-            remainingAnywhere.find((r) => r.floor > selectedRoom.floor) ??
-            remainingAnywhere[0] ??
-            null
+          const remainingAnywhere = eligibleRooms.filter(
+            (r) => !nextDoneSet.has(r._id) && !r.reading,
+          )
+          const nextRoom = pickNextRoomByFloor(remainingAnywhere, selectedRoom, floorFilter)
 
           await onCompleted()
 
@@ -690,23 +677,10 @@ export function QuickCollectModal({
         nextCollectedSet.add(paidRoom._id)
         setCollectedThisSession(nextCollectedSet)
 
-        const otherDueOnFloor = eligibleRooms
-          .filter(
-            (r) =>
-              !nextCollectedSet.has(r._id) &&
-              (floorFilter === 0 || r.floor === floorFilter) &&
-              getCategoryDue(r, mode) > 0,
-          )
-          .sort((a, b) => a.roomNumber - b.roomNumber)
-        const otherDueAnywhere = eligibleRooms
-          .filter((r) => !nextCollectedSet.has(r._id) && getCategoryDue(r, mode) > 0)
-          .sort((a, b) => a.floor - b.floor || a.roomNumber - b.roomNumber)
-        const nextRoom =
-          otherDueOnFloor.find((r) => r.roomNumber > paidRoom.roomNumber) ??
-          otherDueOnFloor[0] ??
-          otherDueAnywhere.find((r) => r.floor > paidRoom.floor) ??
-          otherDueAnywhere[0] ??
-          null
+        const otherDueAnywhere = eligibleRooms.filter(
+          (r) => !nextCollectedSet.has(r._id) && getCategoryDue(r, mode) > 0,
+        )
+        const nextRoom = pickNextRoomByFloor(otherDueAnywhere, paidRoom, floorFilter)
 
         if (nextRoom) {
           if (floorFilter !== 0 && nextRoom.floor !== floorFilter) {
@@ -1089,14 +1063,14 @@ export function QuickCollectModal({
                     ref={readingInputRef}
                     type="number"
                     inputMode="decimal"
-                    enterKeyHint="done"
+                    enterKeyHint="go"
                     required
                     min={prevReading}
                     step="0.01"
                     value={currReading}
                     onChange={(e) => setCurrReading(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !saving) {
+                      if ((e.key === 'Enter' || e.keyCode === 13) && !saving) {
                         e.preventDefault()
                         e.currentTarget.form?.requestSubmit()
                       }
@@ -1338,14 +1312,14 @@ export function QuickCollectModal({
                       ref={amountInputRef}
                       type="number"
                       inputMode="numeric"
-                      enterKeyHint="done"
+                      enterKeyHint="go"
                       required
                       min="1"
                       step="1"
                       value={amount}
                       onChange={(e) => setAmount(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !saving) {
+                        if ((e.key === 'Enter' || e.keyCode === 13) && !saving) {
                           e.preventDefault()
                           e.currentTarget.form?.requestSubmit()
                         }
