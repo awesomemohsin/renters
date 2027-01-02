@@ -709,8 +709,8 @@ export function LogsAndAccountsPage() {
                       onChange={(e) => setNewRole(e.target.value as 'manager' | 'owner')}
                       className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-900 focus:border-indigo-600 focus:outline-none"
                     >
-                      <option value="manager">Manager (Staff)</option>
-                      <option value="owner">Owner (Full Admin)</option>
+                      <option value="manager">{lang === 'bn' ? 'ম্যানেজার (স্টাফ)' : 'Manager (Staff)'}</option>
+                      <option value="owner">{lang === 'bn' ? 'মালিক (ফুল অ্যাডমিন)' : 'Owner (Full Admin)'}</option>
                     </select>
                   </div>
                 </div>

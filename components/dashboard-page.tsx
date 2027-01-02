@@ -1636,29 +1636,33 @@ export function DashboardPage() {
 
                         {/* Room Shift Form Modal / Section */}
                         {showShiftModal && (
-                          <div className="mt-4 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 space-y-3">
+                          <div className="mt-4 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3.5 sm:p-4 space-y-3">
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
                                 <RefreshCw className="size-3.5 text-indigo-600" />
-                                <span>Shift Renter to Another Room</span>
+                                <span>
+                                  {lang === 'bn' ? 'অন্য রুমে শিফট করুন' : 'Shift Renter to Another Room'}
+                                </span>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => setShowShiftModal(false)}
-                                className="text-xs text-slate-400 hover:text-slate-600"
+                                className="text-xs font-semibold text-slate-500 hover:text-slate-700"
                               >
-                                Cancel
+                                {lang === 'bn' ? 'বাতিল' : 'Cancel'}
                               </button>
                             </div>
 
                             <p className="text-[11px] text-indigo-700/80 leading-relaxed">
-                              Move {activeRoom.resident.fullName} to a vacant room. All unpaid dues (including past electricity bills arriving 1 month late) automatically carry forward to the new room.
+                              {lang === 'bn'
+                                ? `${activeRoom.resident.fullName}-কে খালি রুমে শিফট করুন। সব বকেয়া (পূর্বের বিদ্যুৎ বিলসহ) নতুন রুমে স্বয়ংক্রিয়ভাবে স্থানান্তর হবে।`
+                                : `Move ${activeRoom.resident.fullName} to a vacant room. All unpaid dues (including past electricity bills arriving 1 month late) automatically carry forward to the new room.`}
                             </p>
 
                             <form onSubmit={handleShiftRoom} className="space-y-3 pt-1">
                               <div>
                                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                  Destination Room *
+                                  {lang === 'bn' ? 'নতুন রুম নির্বাচন করুন *' : 'Destination Room *'}
                                 </label>
                                 <select
                                   required
@@ -1672,56 +1676,59 @@ export function DashboardPage() {
                                   }}
                                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-slate-950 focus:outline-none"
                                 >
-                                  <option value="">-- Choose Vacant Room --</option>
+                                  <option value="">
+                                    {lang === 'bn' ? '-- খালি রুম বাছুন --' : '-- Choose Vacant Room --'}
+                                  </option>
                                   {data?.rooms
                                     .filter((r) => r.status === 'vacant' && r._id !== activeRoom._id)
                                     .map((r) => (
                                       <option key={r._id} value={r._id}>
-                                        Room {formatRoomNumber(r.roomNumber)} (Floor {r.floor}) — ৳
-                                        {r.monthlyRent ? r.monthlyRent.toLocaleString() : 'N/A'}/mo
+                                        {lang === 'bn'
+                                          ? `রুম ${formatRoomNumber(r.roomNumber)} (${r.floor} তলা) — ৳${r.monthlyRent ? r.monthlyRent.toLocaleString() : 'সেট নেই'}/মাস`
+                                          : `Room ${formatRoomNumber(r.roomNumber)} (Floor ${r.floor}) — ৳${r.monthlyRent ? r.monthlyRent.toLocaleString() : 'N/A'}/mo`}
                                       </option>
                                     ))}
                                 </select>
                               </div>
 
-                              <div className="grid grid-cols-2 gap-3">
+                              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                                 <div>
                                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                    Effective Shift Date *
+                                    {lang === 'bn' ? 'শিফটের তারিখ *' : 'Effective Shift Date *'}
                                   </label>
                                   <input
                                     type="date"
                                     required
                                     value={shiftDate}
                                     onChange={(e) => setShiftDate(e.target.value)}
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
                                   />
                                 </div>
                                 <div>
                                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                    New Monthly Rent (৳)
+                                    {lang === 'bn' ? 'নতুন মাসিক ভাড়া (৳)' : 'New Monthly Rent (৳)'}
                                   </label>
                                   <input
                                     type="number"
                                     min="0"
                                     value={shiftRent}
                                     onChange={(e) => setShiftRent(e.target.value)}
-                                    placeholder="Keep or override rent"
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
+                                    placeholder={lang === 'bn' ? 'ভাড়া লিখুন' : 'Keep or override rent'}
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
                                   />
                                 </div>
                               </div>
 
                               <div>
                                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                  Shift Reason / Note
+                                  {lang === 'bn' ? 'শিফটের কারণ / নোট' : 'Shift Reason / Note'}
                                 </label>
                                 <input
                                   type="text"
                                   value={shiftNotes}
                                   onChange={(e) => setShiftNotes(e.target.value)}
-                                  placeholder="e.g. Shifted to larger room"
-                                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
+                                  placeholder={lang === 'bn' ? 'যেমন: বড় রুমে স্থানান্তর' : 'e.g. Shifted to larger room'}
+                                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-slate-950 focus:outline-none"
                                 />
                               </div>
 
@@ -1742,7 +1749,13 @@ export function DashboardPage() {
                                 disabled={shiftingResident || !shiftTargetRoomId}
                                 className="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 transition disabled:opacity-50"
                               >
-                                {shiftingResident ? 'Shifting Renter...' : 'Confirm Room Shift & Transfer Dues'}
+                                {shiftingResident
+                                  ? lang === 'bn'
+                                    ? 'শিফট হচ্ছে...'
+                                    : 'Shifting Renter...'
+                                  : lang === 'bn'
+                                    ? 'রুম শিফট ও বকেয়া স্থানান্তর নিশ্চিত করুন'
+                                    : 'Confirm Room Shift & Transfer Dues'}
                               </button>
                             </form>
                           </div>
