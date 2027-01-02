@@ -15,6 +15,14 @@ let pendingProgrammaticPops = 0
 let queuedBackSteps = 0
 let queuedBackPathname = ''
 let backFlushScheduled = false
+let lastLinkClickAt = 0
+
+function handleCaptureClick(event: MouseEvent) {
+  const target = event.target as Element | null
+  if (target && typeof target.closest === 'function' && target.closest('a[href]')) {
+    lastLinkClickAt = Date.now()
+  }
+}
 
 function flushProgrammaticBacks() {
   backFlushScheduled = false
@@ -23,6 +31,7 @@ function flushProgrammaticBacks() {
   queuedBackSteps = 0
   queuedBackPathname = ''
   if (steps <= 0 || typeof window === 'undefined') return
+  if (Date.now() - lastLinkClickAt < 300) return
   if (window.location.pathname !== expectedPath) return
   if (!window.history.state || typeof window.history.state !== 'object' || !('__modalId' in window.history.state)) {
     return
@@ -56,6 +65,7 @@ function handlePopState() {
 function ensureListener() {
   if (listenerAttached || typeof window === 'undefined') return
   window.addEventListener('popstate', handlePopState)
+  document.addEventListener('click', handleCaptureClick, true)
   listenerAttached = true
 }
 
@@ -99,9 +109,10 @@ export function useModalBackHandler(open: boolean, onClose: () => boolean | void
       }
       modalStack.splice(idx, 1)
 
-      // Only roll back the synthetic history entry if we are still on the same route
-      // and the browser history is still sitting on a modal entry (not a new <Link> route).
+      // Only roll back the synthetic history entry if we are still on the same route,
+      // not navigating via an in-modal <Link>, and history is still on a modal entry.
       if (
+        Date.now() - lastLinkClickAt >= 300 &&
         window.location.pathname === pathname &&
         window.history.state &&
         typeof window.history.state === 'object' &&
