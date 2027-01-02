@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { Search } from 'lucide-react'
+import { FloorFilterPills } from '@/components/floor-filter-pills'
 import { useLanguage } from '@/components/language-provider'
 import { formatRoomNumber } from '@/lib/utils'
 
@@ -12,7 +13,8 @@ export type RoomRenterPickerItem = {
   name: string
   dropdownLabel?: string
   subLabel?: string
-  tone?: 'default' | 'paid' | 'due' | 'draft'
+  badge?: string
+  tone?: 'default' | 'paid' | 'due' | 'draft' | 'inactive'
 }
 
 type RoomRenterPickerProps = {
@@ -147,22 +149,7 @@ export function RoomRenterPicker({
       )}
 
       {/* Zero-Scroll 6-Col Floor Filter Pills */}
-      <div className="grid grid-cols-6 gap-1">
-        {[0, 1, 2, 3, 4, 5].map((fl) => (
-          <button
-            key={fl}
-            type="button"
-            onClick={() => onFloorChange(fl)}
-            className={`rounded-full px-1 py-1 text-[10.5px] font-bold text-center whitespace-nowrap transition ${
-              floorFilter === fl
-                ? `${activeGradient} shadow-2xs`
-                : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
-            }`}
-          >
-            {fl === 0 ? (isBn ? 'সব' : 'All') : isBn ? `${fl} তলা` : `F${fl}`}
-          </button>
-        ))}
-      </div>
+      <FloorFilterPills value={floorFilter} onChange={onFloorChange} accent={accent} compact />
 
       {/* Unified Room / Renter Chip Grid (4 cols on All, 3 cols on Floor, auto-scrolls selected into view) */}
       {items.length === 0 ? (
@@ -177,15 +164,20 @@ export function RoomRenterPicker({
         >
           {items.map((item) => {
             const isSelected = selectedItem?.id === item.id
+            const isInactive = item.tone === 'inactive'
             const toneClass = isSelected
-              ? activeChipClass
-              : item.tone === 'draft'
-                ? 'border-slate-300 bg-slate-200/90 text-slate-800'
-                : item.tone === 'paid'
-                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
-                  : item.tone === 'due'
-                    ? 'border-rose-200 bg-rose-50/50 text-slate-800 hover:border-sky-400'
-                    : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
+              ? isInactive
+                ? 'border-slate-700 bg-slate-700 text-white shadow-sm'
+                : activeChipClass
+              : isInactive
+                ? 'border-slate-300 bg-slate-200/80 text-slate-600 hover:bg-slate-200'
+                : item.tone === 'draft'
+                  ? 'border-slate-300 bg-slate-200/90 text-slate-800'
+                  : item.tone === 'paid'
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
+                    : item.tone === 'due'
+                      ? 'border-rose-200 bg-rose-50/50 text-slate-800 hover:border-sky-400'
+                      : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
 
             return (
               <button
@@ -195,16 +187,29 @@ export function RoomRenterPicker({
                 onClick={() => onSelect(item.id)}
                 className={`flex flex-col items-center justify-center rounded-xl border px-1 py-1 text-center transition active:scale-95 ${toneClass}`}
               >
-                <span className="text-[11px] font-extrabold leading-tight">
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-extrabold leading-tight">
                   {formatRoomNumber(item.roomNumber)}
+                  {item.badge && (
+                    <span
+                      className={`rounded px-1 text-[8px] font-bold ${
+                        isSelected
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-300/90 text-slate-700'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
                 </span>
                 <span
                   className={`text-[8.5px] font-semibold leading-tight truncate max-w-full ${
                     isSelected
                       ? 'text-white/90'
-                      : item.tone === 'paid'
-                        ? 'text-emerald-700'
-                        : 'text-slate-600'
+                      : isInactive
+                        ? 'text-slate-600'
+                        : item.tone === 'paid'
+                          ? 'text-emerald-700'
+                          : 'text-slate-600'
                   }`}
                 >
                   {item.name || '—'}
@@ -214,11 +219,13 @@ export function RoomRenterPicker({
                     className={`text-[9px] font-bold leading-tight truncate max-w-full ${
                       isSelected
                         ? 'text-amber-200'
-                        : item.tone === 'due'
-                          ? 'text-rose-600'
-                          : item.tone === 'paid'
-                            ? 'text-emerald-700'
-                            : 'text-slate-500'
+                        : isInactive
+                          ? 'text-slate-700'
+                          : item.tone === 'due'
+                            ? 'text-rose-600'
+                            : item.tone === 'paid'
+                              ? 'text-emerald-700'
+                              : 'text-slate-500'
                     }`}
                   >
                     {item.subLabel}
