@@ -17,6 +17,32 @@ export type RoomRenterPickerItem = {
   tone?: 'default' | 'paid' | 'due' | 'draft' | 'inactive'
 }
 
+/**
+ * Picks the next room to focus after saving/collecting:
+ * 1. Next higher room on the current floor
+ * 2. First remaining room on the next floor up (even if earlier rooms on the current floor were skipped)
+ * 3. Wrap around to the earliest remaining room only after the highest floor is done
+ */
+export function pickNextRoomByFloor<T extends { floor: number; roomNumber: number }>(
+  candidates: T[],
+  current: { floor: number; roomNumber: number },
+  activeFloor: number,
+): T | null {
+  if (candidates.length === 0) return null
+  const sorted = [...candidates].sort((a, b) => a.floor - b.floor || a.roomNumber - b.roomNumber)
+  const targetFloor = activeFloor || current.floor
+
+  const nextSameFloor = sorted.find(
+    (r) => r.floor === targetFloor && r.roomNumber > current.roomNumber,
+  )
+  if (nextSameFloor) return nextSameFloor
+
+  const nextFloorUp = sorted.find((r) => r.floor > targetFloor)
+  if (nextFloorUp) return nextFloorUp
+
+  return sorted[0] ?? null
+}
+
 type RoomRenterPickerProps = {
   items: RoomRenterPickerItem[]
   selectedId: string

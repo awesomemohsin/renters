@@ -26,7 +26,7 @@ import { MonthlyLedgerList } from '@/components/monthly-ledger-list'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PaymentFormControls } from '@/components/payment-form-controls'
 import { ResidentAvatar } from '@/components/resident-avatar'
-import { RoomRenterPicker } from '@/components/room-renter-picker'
+import { pickNextRoomByFloor, RoomRenterPicker } from '@/components/room-renter-picker'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { WifiDisableModal } from '@/components/wifi/wifi-disable-modal'
 import { Button } from '@/components/ui/button'
@@ -348,23 +348,10 @@ export function WiFiManagementPage() {
         const freshSubs = (fresh?.subscribers ?? []).filter(
           (s) => s.status === 'active' || s.dueForMonth > 0,
         )
-        const remainingOnFloor = freshSubs
-          .filter(
-            (s) =>
-              !nextCollectedSet.has(s._id) &&
-              (qcFloor === 0 || s.floor === qcFloor) &&
-              s.dueForMonth > 0,
-          )
-          .sort((a, b) => a.roomNumber - b.roomNumber)
-        const remainingAnywhere = freshSubs
-          .filter((s) => !nextCollectedSet.has(s._id) && s.dueForMonth > 0)
-          .sort((a, b) => a.floor - b.floor || a.roomNumber - b.roomNumber)
-        const nextSub =
-          remainingOnFloor.find((s) => s.roomNumber > target.roomNumber) ??
-          remainingOnFloor[0] ??
-          remainingAnywhere.find((s) => s.floor > target.floor) ??
-          remainingAnywhere[0] ??
-          null
+        const remainingAnywhere = freshSubs.filter(
+          (s) => !nextCollectedSet.has(s._id) && s.dueForMonth > 0,
+        )
+        const nextSub = pickNextRoomByFloor(remainingAnywhere, target, qcFloor)
 
         if (nextSub) {
           if (qcFloor !== 0 && nextSub.floor !== qcFloor) {
