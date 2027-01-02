@@ -1,8 +1,12 @@
-const CACHE_NAME = 'renters-v4'
+const CACHE_NAME = 'renters-v5'
 const API_CACHE = 'renters-api-v1'
+const OFFLINE_DB_NAME = 'renters_offline_db'
+const OFFLINE_STORE_NAME = 'pending_mutations'
+const OFFLINE_DB_VERSION = 1
+const OFFLINE_SYNC_TAG = 'renters-offline-sync'
+const NETWORK_TIMEOUT_MS = 3500
 
-const PRECACHE_URLS = [
-  '/',
+const STATIC_ASSETS = [
   '/logo.png',
   '/icon-192.png',
   '/icon-512.png',
@@ -11,9 +15,53 @@ const PRECACHE_URLS = [
   '/manifest.webmanifest',
 ]
 
+const CORE_PAGES = [
+  '/',
+  '/monthly-records',
+  '/utilities',
+  '/wifi',
+  '/residents',
+  '/rooms',
+  '/reports',
+]
+
+async function cacheUrlsIndividually(cacheName, urls) {
+  const cache = await caches.open(cacheName)
+  await Promise.allSettled(
+    urls.map(async (url) => {
+      try {
+        const res = await fetch(url, { credentials: 'same-origin' })
+        if (res.ok && !res.redirected) {
+          await cache.put(url, res.clone())
+        }
+      } catch {
+        // Ignore individual precache failures (e.g. offline or not yet logged in)
+      }
+    }),
+  )
+}
+
+function fetchWithTimeout(req, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Network timeout')), timeoutMs)
+    fetch(req)
+      .then((res) => {
+        clearTimeout(timer)
+        resolve(res)
+      })
+      .catch((err) => {
+        clearTimeout(timer)
+        reject(err)
+      })
+  })
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {})),
+    Promise.all([
+      cacheUrlsIndividually(CACHE_NAME, STATIC_ASSETS),
+      cacheUrlsIndividually(CACHE_NAME, CORE_PAGES),
+    ]),
   )
   self.skipWaiting()
 })
@@ -31,7 +79,27 @@ self.addEventListener('activate', (event) => {
   self.clients.claim()
 })
 
-// Network-first with offline cache fallback for pages & read-only GET APIs
+// Allow the app to warm core pages + current-month API snapshots once logged in
+self.addEventListener('message', (event) => {
+  const data = event.data
+  if (!data || typeof data !== 'object') return
+
+  if (data.type === 'WARM_OFFLINE_CACHE') {
+    const apiUrls = Array.isArray(data.apiUrls) ? data.apiUrls : []
+    event.waitUntil(
+      Promise.all([
+        cacheUrlsIndividually(CACHE_NAME, CORE_PAGES),
+        apiUrls.length > 0 ? cacheUrlsIndividually(API_CACHE, apiUrls) : Promise.resolve(),
+      ]),
+    )
+  }
+
+  if (data.type === 'TRIGGER_OFFLINE_SYNC') {
+    event.waitUntil(replayOfflineMutationsSequentially().catch(() => {}))
+  }
+})
+
+// Cache-first for immutable Next.js static chunks; fast network-first with timeout for pages & GET APIs
 self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET') return
@@ -43,15 +111,38 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/api/cron/') ||
     url.pathname.startsWith('/api/users') ||
     url.pathname.startsWith('/api/upload') ||
-    url.pathname.startsWith('/api/backup')
+    url.pathname.startsWith('/api/backup') ||
+    url.pathname.startsWith('/api/push/')
   ) {
     return
   }
 
-  // GET /api/* -> network first, fallback to cached JSON when offline
+  // 1. Immutable Next.js static chunks & icons -> Cache First (instant offline launch, 0 bandwidth)
+  if (
+    url.pathname.startsWith('/_next/static/') ||
+    STATIC_ASSETS.includes(url.pathname)
+  ) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached
+        return fetch(req)
+          .then((res) => {
+            if (res.ok) {
+              const copy = res.clone()
+              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {})
+            }
+            return res
+          })
+          .catch(() => new Response('Offline', { status: 503 }))
+      }),
+    )
+    return
+  }
+
+  // 2. GET /api/* -> Network-first with 3.5s timeout, fallback to cached JSON when offline
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
-      fetch(req)
+      fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
         .then((res) => {
           if (res.ok) {
             const copy = res.clone()
@@ -59,30 +150,159 @@ self.addEventListener('fetch', (event) => {
           }
           return res
         })
-        .catch(() => caches.match(req)),
+        .catch(async () => {
+          const cached = await caches.match(req)
+          if (cached) return cached
+          return new Response(
+            JSON.stringify({ error: 'Offline — no cached data available yet.' }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } },
+          )
+        }),
     )
     return
   }
 
-  // App pages & static assets -> network first, fallback to cache when offline
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok && (req.mode === 'navigate' || url.pathname.startsWith('/_next/static/'))) {
-          const copy = res.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {})
-        }
-        return res
-      })
-      .catch(async () => {
-        const cached = await caches.match(req)
-        if (cached) return cached
-        if (req.mode === 'navigate') {
-          return caches.match('/')
-        }
-        return new Response('Offline', { status: 503 })
-      }),
-  )
+  // 3. App pages & Next.js RSC client navigations -> Network-first with timeout, fallback to cached page
+  const isRsc = req.headers.get('RSC') === '1' || url.searchParams.has('_rsc')
+  if (req.mode === 'navigate' || isRsc) {
+    event.respondWith(
+      fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
+        .then((res) => {
+          if (res.ok && !res.redirected) {
+            const copy = res.clone()
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {})
+          }
+          return res
+        })
+        .catch(async () => {
+          const exact = await caches.match(req)
+          if (exact) return exact
+          if (req.mode === 'navigate') {
+            const byPath = await caches.match(url.pathname)
+            if (byPath) return byPath
+            const home = await caches.match('/')
+            if (home) return home
+          }
+          return new Response('Offline', { status: 503 })
+        }),
+    )
+  }
+})
+
+// ---------------- IndexedDB Sequential Background Sync ----------------
+function openSwOfflineDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(OFFLINE_DB_NAME, OFFLINE_DB_VERSION)
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains(OFFLINE_STORE_NAME)) {
+        db.createObjectStore(OFFLINE_STORE_NAME, { keyPath: 'id' })
+      }
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+async function getSwQueuedMutations() {
+  const db = await openSwOfflineDb()
+  const items = await new Promise((resolve, reject) => {
+    const tx = db.transaction(OFFLINE_STORE_NAME, 'readonly')
+    const req = tx.objectStore(OFFLINE_STORE_NAME).getAll()
+    req.onsuccess = () => resolve(req.result || [])
+    req.onerror = () => reject(req.error)
+  })
+  db.close()
+  return items.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+}
+
+async function deleteSwQueuedMutation(id) {
+  const db = await openSwOfflineDb()
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(OFFLINE_STORE_NAME, 'readwrite')
+    tx.objectStore(OFFLINE_STORE_NAME).delete(id)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+  db.close()
+}
+
+let swSyncInProgress = false
+
+async function replayOfflineMutationsSequentially() {
+  if (swSyncInProgress) return
+  swSyncInProgress = true
+
+  let syncedCount = 0
+  let stoppedEarly = false
+
+  try {
+    const items = await getSwQueuedMutations()
+    if (items.length === 0) return
+
+    // Replay strictly 1-by-1 in chronological order so balances & ledgers stay consistent
+    for (const item of items) {
+      let res
+      try {
+        res = await fetch(item.url, {
+          method: item.method,
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Offline-Sync-Id': item.id,
+          },
+          body: item.body,
+        })
+      } catch {
+        // Still offline or network dropped mid-sync -> retry later via Background Sync
+        stoppedEarly = true
+        break
+      }
+
+      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401)) {
+        await deleteSwQueuedMutation(item.id)
+        syncedCount += 1
+      } else {
+        // 5xx or 401 -> keep in queue and retry later
+        stoppedEarly = true
+        break
+      }
+    }
+
+    if (syncedCount > 0) {
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      let anyVisible = false
+      for (const client of clients) {
+        if (client.visibilityState === 'visible') anyVisible = true
+        client.postMessage({ type: 'OFFLINE_SYNC_COMPLETE', syncedCount, stoppedEarly })
+      }
+
+      // If synced in the background while the app was closed, notify the user
+      if (!anyVisible && !stoppedEarly && self.Notification && self.Notification.permission === 'granted') {
+        await self.registration.showNotification('Renters অফলাইন সিঙ্ক সম্পন্ন', {
+          body: `${syncedCount}টি অফলাইন এন্ট্রি সফলভাবে সার্ভারে সেভ হয়েছে।`,
+          icon: '/logo.png',
+          badge: '/logo.png',
+          tag: 'renters-offline-synced',
+          data: { url: '/' },
+        })
+      }
+    }
+
+    // Throwing rejects event.waitUntil so the OS retries Background Sync automatically
+    if (stoppedEarly) {
+      throw new Error('Offline sync interrupted; will retry automatically')
+    }
+  } finally {
+    swSyncInProgress = false
+  }
+}
+
+// Chrome / Android Background Sync: runs even when the app is completely closed!
+self.addEventListener('sync', (event) => {
+  if (event.tag === OFFLINE_SYNC_TAG) {
+    event.waitUntil(replayOfflineMutationsSequentially())
+  }
 })
 
 // Web Push Notification handler (shows native Android lock-screen notification)

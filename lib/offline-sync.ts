@@ -8,16 +8,27 @@ export type QueuedOfflineMutation = {
   createdAt: number
 }
 
-const DB_NAME = 'renters_offline_db'
-const STORE_NAME = 'pending_mutations'
-const DB_VERSION = 1
+export const OFFLINE_DB_NAME = 'renters_offline_db'
+export const OFFLINE_STORE_NAME = 'pending_mutations'
+export const OFFLINE_DB_VERSION = 1
+export const OFFLINE_SYNC_TAG = 'renters-offline-sync'
 
-const OFFLINE_QUEUEABLE_PATHS = [
+const OFFLINE_EXACT_PATHS = [
   '/api/utilities/readings',
   '/api/utilities/bills',
+  '/api/monthly-bills',
   '/api/monthly-bills/payments',
   '/api/wifi/subscribers',
   '/api/rooms',
+  '/api/residents',
+  '/api/tasks/reminders',
+]
+
+const OFFLINE_PREFIX_PATHS = [
+  '/api/monthly-bills/',
+  '/api/residents/',
+  '/api/utilities/main-meters/',
+  '/api/utilities/sub-meters/',
 ]
 
 export function isOfflineQueueableRequest(url: string, method: string): boolean {
@@ -26,7 +37,22 @@ export function isOfflineQueueableRequest(url: string, method: string): boolean 
   try {
     const parsed = new URL(url, window.location.origin)
     if (parsed.origin !== window.location.origin) return false
-    return OFFLINE_QUEUEABLE_PATHS.some((p) => parsed.pathname === p)
+    const path = parsed.pathname
+    if (
+      path.startsWith('/api/auth/') ||
+      path.startsWith('/api/upload') ||
+      path.startsWith('/api/nid-ocr') ||
+      path.startsWith('/api/backup') ||
+      path.startsWith('/api/users') ||
+      path.startsWith('/api/push/') ||
+      path.startsWith('/api/cron/')
+    ) {
+      return false
+    }
+    return (
+      OFFLINE_EXACT_PATHS.includes(path) ||
+      OFFLINE_PREFIX_PATHS.some((prefix) => path.startsWith(prefix))
+    )
   } catch {
     return false
   }
@@ -34,11 +60,11 @@ export function isOfflineQueueableRequest(url: string, method: string): boolean 
 
 function openOfflineDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION)
+    const req = indexedDB.open(OFFLINE_DB_NAME, OFFLINE_DB_VERSION)
     req.onupgradeneeded = () => {
       const db = req.result
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'id' })
+      if (!db.objectStoreNames.contains(OFFLINE_STORE_NAME)) {
+        db.createObjectStore(OFFLINE_STORE_NAME, { keyPath: 'id' })
       }
     }
     req.onsuccess = () => resolve(req.result)
@@ -46,22 +72,38 @@ function openOfflineDb(): Promise<IDBDatabase> {
   })
 }
 
+export async function registerBackgroundSync(): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
+  try {
+    const reg = (await navigator.serviceWorker.ready) as ServiceWorkerRegistration & {
+      sync?: { register: (tag: string) => Promise<void> }
+    }
+    if (reg.sync && typeof reg.sync.register === 'function') {
+      await reg.sync.register(OFFLINE_SYNC_TAG)
+    }
+  } catch {
+    // Background Sync not supported on this browser; foreground online listener will still sync
+  }
+}
+
 export async function enqueueOfflineMutation(
   item: Omit<QueuedOfflineMutation, 'id' | 'createdAt'>,
 ): Promise<QueuedOfflineMutation> {
   const db = await openOfflineDb()
+  const now = Date.now()
   const record: QueuedOfflineMutation = {
     ...item,
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-    createdAt: Date.now(),
+    id: `${now}-${Math.random().toString(36).slice(2, 9)}`,
+    createdAt: now,
   }
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite')
-    tx.objectStore(STORE_NAME).put(record)
+    const tx = db.transaction(OFFLINE_STORE_NAME, 'readwrite')
+    tx.objectStore(OFFLINE_STORE_NAME).put(record)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
   db.close()
+  void registerBackgroundSync()
   return record
 }
 
@@ -69,8 +111,8 @@ export async function getAllOfflineMutations(): Promise<QueuedOfflineMutation[]>
   if (typeof indexedDB === 'undefined') return []
   const db = await openOfflineDb()
   const items = await new Promise<QueuedOfflineMutation[]>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly')
-    const req = tx.objectStore(STORE_NAME).getAll()
+    const tx = db.transaction(OFFLINE_STORE_NAME, 'readonly')
+    const req = tx.objectStore(OFFLINE_STORE_NAME).getAll()
     req.onsuccess = () => resolve((req.result as QueuedOfflineMutation[]) || [])
     req.onerror = () => reject(req.error)
   })
@@ -81,8 +123,8 @@ export async function getAllOfflineMutations(): Promise<QueuedOfflineMutation[]>
 export async function removeOfflineMutation(id: string): Promise<void> {
   const db = await openOfflineDb()
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite')
-    tx.objectStore(STORE_NAME).delete(id)
+    const tx = db.transaction(OFFLINE_STORE_NAME, 'readwrite')
+    tx.objectStore(OFFLINE_STORE_NAME).delete(id)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
