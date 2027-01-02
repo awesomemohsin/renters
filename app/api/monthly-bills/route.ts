@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
 import { recordActivity } from '@/lib/activity-log'
-import { isValidBillingMonth } from '@/lib/electricity-calculations'
+import { getPreviousBillingMonth, isValidBillingMonth } from '@/lib/electricity-calculations'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
 import {
   computeBillCategoryState,
@@ -24,17 +24,24 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url)
     const monthParam = url.searchParams.get('month')?.trim()
-    const billingMonth = monthParam || new Date().toISOString().slice(0, 7)
-
-    if (!isValidBillingMonth(billingMonth)) {
-      return NextResponse.json(
-        { error: 'Invalid billing month format. Expected YYYY-MM.' },
-        { status: 400 },
-      )
-    }
 
     await connectToDatabase()
     await ensureRoomsExist()
+
+    let billingMonth: string
+    if (monthParam && monthParam !== 'auto') {
+      if (!isValidBillingMonth(monthParam)) {
+        return NextResponse.json(
+          { error: 'Invalid billing month format. Expected YYYY-MM.' },
+          { status: 400 },
+        )
+      }
+      billingMonth = monthParam
+    } else {
+      const billMonths = (await MonthlyBill.distinct('billingMonth')) as string[]
+      const sorted = [...billMonths].filter(isValidBillingMonth).sort().reverse()
+      billingMonth = sorted[0] || getPreviousBillingMonth()
+    }
 
     const workspace = await getMonthlyBillingWorkspace(billingMonth)
     return NextResponse.json(workspace)

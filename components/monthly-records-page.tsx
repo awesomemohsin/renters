@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle,
@@ -225,12 +225,8 @@ function formatStatusLabel(status: 'paid' | 'partially_paid' | 'unpaid', isBn = 
 export function MonthlyRecordsPage() {
   const { lang } = useLanguage()
   const isBn = lang === 'bn'
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const d = new Date()
-    d.setDate(1)
-    d.setMonth(d.getMonth() - 1)
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-  })
+  const [selectedMonth, setSelectedMonth] = useState('')
+  const lastLoadedMonthRef = useRef('')
   const [workspace, setWorkspace] = useState<WorkspaceResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -291,7 +287,8 @@ export function MonthlyRecordsPage() {
     if (!silent) setLoading(true)
     setError('')
     try {
-      const response = await fetch(`/api/monthly-bills?month=${encodeURIComponent(month)}`, {
+      const query = month ? `?month=${encodeURIComponent(month)}` : '?month=auto'
+      const response = await fetch(`/api/monthly-bills${query}`, {
         cache: 'no-store',
       })
       const data = await response.json()
@@ -299,6 +296,10 @@ export function MonthlyRecordsPage() {
         setError(data.error ?? 'Failed to load monthly billing workspace.')
       } else {
         setWorkspace(data)
+        if (data.billingMonth) {
+          lastLoadedMonthRef.current = data.billingMonth
+          if (!month) setSelectedMonth(data.billingMonth)
+        }
         const initialOverrides: Record<string, string> = {}
         for (const item of data.generationPreview?.residents ?? []) {
           initialOverrides[item.residentId] = String(item.wifiCharge ?? 0)
@@ -332,6 +333,7 @@ export function MonthlyRecordsPage() {
   }, [refreshQuickRooms, selectedMonth])
 
   useEffect(() => {
+    if (selectedMonth && selectedMonth === lastLoadedMonthRef.current) return
     setQuickRooms([])
     loadWorkspace(selectedMonth)
   }, [selectedMonth, loadWorkspace])
@@ -565,7 +567,7 @@ export function MonthlyRecordsPage() {
       </div>
 
       {/* Fast 1-Tap Quick Collect Bar (Same as Overview!) */}
-      <section aria-label="Quick bill collection" className="mt-2.5 sm:mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+      <section aria-label="Quick bill collection" className="mt-2.5 sm:mt-4 grid grid-cols-4 gap-1.5 sm:gap-3">
         {[
           {
             mode: 'rent' as QuickActionMode,
@@ -587,6 +589,13 @@ export function MonthlyRecordsPage() {
             icon: Banknote,
             card: 'border-indigo-200/90 bg-gradient-to-br from-indigo-50 via-white to-violet-50',
             iconBg: 'bg-gradient-to-br from-indigo-600 to-violet-600 shadow-indigo-500/25',
+          },
+          {
+            mode: 'advance' as QuickActionMode,
+            label: isBn ? 'অ্যাডভান্স' : 'Advance',
+            icon: Wallet,
+            card: 'border-sky-200/90 bg-gradient-to-br from-sky-50 via-white to-cyan-50',
+            iconBg: 'bg-gradient-to-br from-sky-500 to-cyan-600 shadow-sky-500/25',
           },
         ].map((item) => {
           const Icon = item.icon

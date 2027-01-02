@@ -21,10 +21,18 @@ export async function GET(request: Request) {
     const url = new URL(request.url)
     const monthParam = url.searchParams.get('month')?.trim()
     const currentMonth = new Date().toISOString().slice(0, 7)
-    const billingMonth = monthParam && isValidBillingMonth(monthParam) ? monthParam : currentMonth
 
     await connectToDatabase()
     await Promise.all([ensureRoomsExist(), ensureSubMetersExist()])
+
+    const billMonths = (await MonthlyBill.distinct('billingMonth')) as string[]
+    let billingMonth: string
+    if (monthParam && monthParam !== 'auto' && isValidBillingMonth(monthParam)) {
+      billingMonth = monthParam
+    } else {
+      const sortedBillMonths = [...billMonths].filter(isValidBillingMonth).sort().reverse()
+      billingMonth = sortedBillMonths[0] || getPreviousBillingMonth()
+    }
 
     const [
       rooms,
@@ -36,7 +44,6 @@ export async function GET(request: Request) {
       wifiSubscribers,
       bills,
       readingMonths,
-      billMonths,
     ] = await Promise.all([
       Room.find().select('roomNumber floor status monthlyRent currentResident currentResidentNickname').sort({ roomNumber: 1 }).lean(),
       Resident.find()
@@ -60,7 +67,6 @@ export async function GET(request: Request) {
         .lean(),
       MonthlyBill.find({ billingMonth }).select('-revisionHistory').lean(),
       MonthlySubMeterReading.distinct('billingMonth'),
-      MonthlyBill.distinct('billingMonth'),
     ])
 
     // Distinct billing months available for dropdown (always include previous & current month)

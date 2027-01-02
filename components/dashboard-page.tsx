@@ -194,12 +194,8 @@ export function DashboardPage() {
   const router = useRouter()
   const { t, lang } = useLanguage()
   const currentMonth = new Date().toISOString().slice(0, 7)
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const d = new Date()
-    d.setDate(1)
-    d.setMonth(d.getMonth() - 1)
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-  })
+  const [selectedMonth, setSelectedMonth] = useState('')
+  const lastLoadedMonthRef = useRef('')
   const [data, setData] = useState<DashboardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -292,10 +288,15 @@ export function DashboardPage() {
     try {
       setLoading(true)
       setError('')
-      const res = await fetch(`/api/dashboard/rooms?month=${month}`)
+      const query = month ? `?month=${encodeURIComponent(month)}` : '?month=auto'
+      const res = await fetch(`/api/dashboard/rooms${query}`)
       if (!res.ok) throw new Error('Unable to load rooms data')
       const json = await res.json()
       setData(json)
+      if (json.billingMonth) {
+        lastLoadedMonthRef.current = json.billingMonth
+        if (!month) setSelectedMonth(json.billingMonth)
+      }
     } catch {
       setError('Unable to load building rooms. Please refresh.')
     } finally {
@@ -304,6 +305,7 @@ export function DashboardPage() {
   }
 
   useEffect(() => {
+    if (selectedMonth && selectedMonth === lastLoadedMonthRef.current) return
     loadDashboard(selectedMonth)
   }, [selectedMonth])
 
@@ -975,7 +977,7 @@ export function DashboardPage() {
           <h2 className="text-xs sm:text-sm font-bold text-slate-800">{t('quickActionsTitle')}</h2>
           <span className="text-[11px] font-medium text-indigo-500">{t('quickActionsHint')}</span>
         </div>
-        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="grid grid-cols-4 gap-1.5 sm:gap-3">
           {[
             {
               mode: 'rent' as QuickActionMode,
@@ -997,6 +999,13 @@ export function DashboardPage() {
               icon: Banknote,
               cardCls: 'border-indigo-200 bg-gradient-to-br from-indigo-50 to-violet-50/80 hover:from-indigo-100 hover:to-violet-100 text-indigo-950 shadow-indigo-500/10',
               iconCls: 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-indigo-500/30',
+            },
+            {
+              mode: 'advance' as QuickActionMode,
+              label: lang === 'bn' ? 'অ্যাডভান্স' : 'Advance',
+              icon: Wallet,
+              cardCls: 'border-sky-200 bg-gradient-to-br from-sky-50 to-cyan-50/80 hover:from-sky-100 hover:to-cyan-100 text-sky-950 shadow-sky-500/10',
+              iconCls: 'bg-gradient-to-br from-sky-500 to-cyan-600 text-white shadow-sky-500/30',
             },
           ].map((btn) => {
             const Icon = btn.icon

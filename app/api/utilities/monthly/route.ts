@@ -5,6 +5,7 @@ import {
   computeRoomAdjustedElectricity,
   type ElectricityAdjustmentType,
   getMonthlyElectricityWorkspace,
+  getPreviousBillingMonth,
   isValidBillingMonth,
   recalculateMonthlyAllocations,
   roundMoney,
@@ -26,17 +27,27 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url)
     const monthParam = url.searchParams.get('month')?.trim()
-    const billingMonth = monthParam || new Date().toISOString().slice(0, 7)
-
-    if (!isValidBillingMonth(billingMonth)) {
-      return NextResponse.json(
-        { error: 'Invalid billing month format. Expected YYYY-MM.' },
-        { status: 400 },
-      )
-    }
 
     await connectToDatabase()
     await Promise.all([ensureRoomsExist(), ensureMainMetersExist(), ensureSubMetersExist()])
+
+    let billingMonth: string
+    if (monthParam && monthParam !== 'auto') {
+      if (!isValidBillingMonth(monthParam)) {
+        return NextResponse.json(
+          { error: 'Invalid billing month format. Expected YYYY-MM.' },
+          { status: 400 },
+        )
+      }
+      billingMonth = monthParam
+    } else {
+      const prevMonth = getPreviousBillingMonth()
+      const currentMonth = new Date().toISOString().slice(0, 7)
+      const prevCycle = await MonthlyElectricityCycle.findOne({ billingMonth: prevMonth })
+        .select('status')
+        .lean()
+      billingMonth = prevCycle?.status === 'finalized' ? currentMonth : prevMonth
+    }
 
     const workspace = await getMonthlyElectricityWorkspace(billingMonth)
     return NextResponse.json(workspace)
