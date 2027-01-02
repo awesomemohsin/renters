@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { RoomRenterPicker } from '@/components/room-renter-picker'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
 import { formatRoomNumber } from '@/lib/utils'
@@ -129,8 +130,21 @@ export function QuickCollectModal({
 
   const [search, setSearch] = useState('')
   const [floorFilter, setFloorFilter] = useState<number>(0)
-  const [onlyDue, setOnlyDue] = useState<boolean>(false)
-  const [selectedRoomId, setSelectedRoomId] = useState<string>(() => eligibleRooms[0]?._id ?? '')
+  const [onlyDue, setOnlyDue] = useState<boolean>(() => {
+    if (mode === 'advance') return false
+    if (mode === 'reading') return eligibleRooms.some((r) => !r.reading)
+    return true
+  })
+  const [selectedRoomId, setSelectedRoomId] = useState<string>(() => {
+    if (mode === 'reading') {
+      const firstMissing = eligibleRooms.find((r) => !r.reading)
+      if (firstMissing) return firstMissing._id
+    } else if (mode !== 'advance') {
+      const firstDue = eligibleRooms.find((r) => getCategoryDue(r, mode) > 0)
+      if (firstDue) return firstDue._id
+    }
+    return eligibleRooms[0]?._id ?? ''
+  })
   const [amount, setAmount] = useState<string>('')
   const [remainingAction, setRemainingAction] = useState<'due' | 'adjustment'>('due')
   const [includeWifiInAll, setIncludeWifiInAll] = useState(false)
@@ -149,6 +163,13 @@ export function QuickCollectModal({
   const [applyingAdvance, setApplyingAdvance] = useState(false)
   const [advanceApplyAmt, setAdvanceApplyAmt] = useState('')
   const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null)
+  const [collectedThisSession, setCollectedThisSession] = useState<Set<string>>(() => new Set())
+
+  useEffect(() => {
+    if (!feedback || feedback.isError) return
+    const timer = window.setTimeout(() => setFeedback(null), 2500)
+    return () => window.clearTimeout(timer)
+  }, [feedback])
 
   // Bulk Rent Collection mode (Fill All + Edit 2/3 + Save All at once)
   const [bulkMode, setBulkMode] = useState(false)
@@ -157,16 +178,14 @@ export function QuickCollectModal({
   const readingInputRef = useRef<HTMLInputElement>(null)
   const amountInputRef = useRef<HTMLInputElement>(null)
 
-  const selectedRoom = useMemo(
-    () => eligibleRooms.find((r) => r._id === selectedRoomId) ?? eligibleRooms[0] ?? null,
-    [eligibleRooms, selectedRoomId],
-  )
-
   const filteredRooms = useMemo(() => {
     const q = search.trim().toLowerCase()
     return eligibleRooms.filter((r) => {
       if (floorFilter !== 0 && r.floor !== floorFilter) return false
-      if (onlyDue && mode !== 'reading' && mode !== 'advance') {
+      if (onlyDue && collectedThisSession.has(r._id)) return false
+      if (onlyDue && mode === 'reading') {
+        if (r.reading) return false
+      } else if (onlyDue && mode !== 'advance') {
         if (getCategoryDue(r, mode) <= 0) return false
       }
       if (!q) return true
@@ -174,7 +193,18 @@ export function QuickCollectModal({
       const nameStr = `${r.resident?.fullName ?? ''} ${r.resident?.nickname ?? ''} ${r.resident?.en?.fullName ?? ''} ${r.resident?.en?.nickname ?? ''} ${r.resident?.phone ?? ''}`.toLowerCase()
       return roomStr.includes(q) || nameStr.includes(q)
     })
-  }, [eligibleRooms, search, floorFilter, onlyDue, mode, t])
+  }, [eligibleRooms, search, floorFilter, onlyDue, collectedThisSession, mode, t])
+
+  const selectedRoom = useMemo(() => {
+    if (onlyDue && mode !== 'advance') {
+      return (
+        filteredRooms.find((r) => r._id === selectedRoomId) ??
+        filteredRooms[0] ??
+        null
+      )
+    }
+    return eligibleRooms.find((r) => r._id === selectedRoomId) ?? eligibleRooms[0] ?? null
+  }, [eligibleRooms, filteredRooms, selectedRoomId, onlyDue, mode])
 
   const bulkFilledEntries = useMemo(() => {
     if (!bulkMode) return []
@@ -500,9 +530,54 @@ export function QuickCollectModal({
         if (!res.ok) {
           setFeedback({ text: json.error || 'Failed to save reading.', isError: true })
         } else {
-          setFeedback({ text: t('qcReadingSaved'), isError: false })
+          const savedName =
+            getResidentNickname(lang, selectedRoom.resident) ||
+            getResidentName(lang, selectedRoom.resident) ||
+            ''
+          setFeedback({
+            text:
+              lang === 'bn'
+                ? `রুম ${formatRoomNumber(selectedRoom.roomNumber)}${savedName ? ` · ${savedName}` : ''} — রিডিং সেভ হয়েছে!`
+                : `Room ${formatRoomNumber(selectedRoom.roomNumber)}${savedName ? ` · ${savedName}` : ''} — reading saved!`,
+            isError: false,
+          })
+
+          // Auto-advance to next unrecorded room on same floor -> next floor
+          const nextDoneSet = new Set(collectedThisSession)
+          nextDoneSet.add(selectedRoom._id)
+          setCollectedThisSession(nextDoneSet)
+
+          const remainingOnFloor = eligibleRooms
+            .filter(
+              (r) =>
+                !nextDoneSet.has(r._id) &&
+                (floorFilter === 0 || r.floor === floorFilter) &&
+                !r.reading,
+            )
+            .sort((a, b) => a.roomNumber - b.roomNumber)
+          const remainingAnywhere = eligibleRooms
+            .filter((r) => !nextDoneSet.has(r._id) && !r.reading)
+            .sort((a, b) => a.floor - b.floor || a.roomNumber - b.roomNumber)
+          const nextRoom =
+            remainingOnFloor.find((r) => r.roomNumber > selectedRoom.roomNumber) ??
+            remainingOnFloor[0] ??
+            remainingAnywhere.find((r) => r.floor > selectedRoom.floor) ??
+            remainingAnywhere[0] ??
+            null
+
           await onCompleted()
-          setTimeout(() => onClose(), 700)
+
+          if (nextRoom) {
+            if (floorFilter !== 0 && nextRoom.floor !== floorFilter) {
+              setFloorFilter(nextRoom.floor)
+            }
+            setSelectedRoomId(nextRoom._id)
+            setCurrReading(nextRoom.reading ? String(nextRoom.reading.currentReading) : '')
+            setTimeout(() => {
+              readingInputRef.current?.focus()
+              readingInputRef.current?.select()
+            }, 60)
+          }
         }
       } catch {
         setFeedback({ text: 'Error saving reading.', isError: true })
@@ -593,11 +668,55 @@ export function QuickCollectModal({
         }
       }
 
-      if (remainingToBill <= 0) {
-        setFeedback({ text: t('qcSuccess'), isError: false })
+      const advanceToNextDueRoom = (paidRoom: QuickRoomItem, paidAmt: number) => {
+        const displayName =
+          getResidentNickname(lang, paidRoom.resident) ||
+          getResidentName(lang, paidRoom.resident) ||
+          ''
+        const savedText =
+          lang === 'bn'
+            ? `রুম ${formatRoomNumber(paidRoom.roomNumber)}${displayName ? ` · ${displayName}` : ''} — ৳${paidAmt.toLocaleString()} জমা হয়েছে!`
+            : `Room ${formatRoomNumber(paidRoom.roomNumber)}${displayName ? ` · ${displayName}` : ''} — ৳${paidAmt.toLocaleString()} collected!`
+        setFeedback({ text: savedText, isError: false })
         setAmount('')
+        setNote('')
+        setRemainingAction('due')
+        setIncludeWifiInAll(false)
+
+        const nextCollectedSet = new Set(collectedThisSession)
+        nextCollectedSet.add(paidRoom._id)
+        setCollectedThisSession(nextCollectedSet)
+
+        const otherDueOnFloor = eligibleRooms
+          .filter(
+            (r) =>
+              !nextCollectedSet.has(r._id) &&
+              (floorFilter === 0 || r.floor === floorFilter) &&
+              getCategoryDue(r, mode) > 0,
+          )
+          .sort((a, b) => a.roomNumber - b.roomNumber)
+        const otherDueAnywhere = eligibleRooms
+          .filter((r) => !nextCollectedSet.has(r._id) && getCategoryDue(r, mode) > 0)
+          .sort((a, b) => a.floor - b.floor || a.roomNumber - b.roomNumber)
+        const nextRoom =
+          otherDueOnFloor.find((r) => r.roomNumber > paidRoom.roomNumber) ??
+          otherDueOnFloor[0] ??
+          otherDueAnywhere.find((r) => r.floor > paidRoom.floor) ??
+          otherDueAnywhere[0] ??
+          null
+
+        if (nextRoom) {
+          if (floorFilter !== 0 && nextRoom.floor !== floorFilter) {
+            setFloorFilter(nextRoom.floor)
+          }
+          setSelectedRoomId(nextRoom._id)
+          setTimeout(() => amountInputRef.current?.focus(), 60)
+        }
+      }
+
+      if (remainingToBill <= 0) {
+        advanceToNextDueRoom(selectedRoom, numAmount)
         await onCompleted()
-        setTimeout(() => onClose(), 700)
         return
       }
 
@@ -666,9 +785,8 @@ export function QuickCollectModal({
         return
       }
 
-      setFeedback({ text: t('qcSuccess'), isError: false })
+      advanceToNextDueRoom(selectedRoom, numAmount)
       await onCompleted()
-      setTimeout(() => onClose(), 700)
     } catch {
       setFeedback({ text: 'Unable to save right now. Please try again.', isError: true })
     } finally {
@@ -898,154 +1016,52 @@ export function QuickCollectModal({
         ) : (
         /* Body */
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
-          {/* Step 1: Fast Room Picker (Dropdown + Floor Pills + Compact Number Chips) */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-bold text-slate-800">{t('qcSelectRoom')}</label>
-              <div className="flex items-center gap-1.5">
-                {mode !== 'reading' && mode !== 'advance' && (
-                  <button
-                    type="button"
-                    onClick={() => setOnlyDue((v) => !v)}
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold border transition ${
-                      onlyDue
-                        ? 'bg-rose-600 text-white border-rose-600'
-                        : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                    }`}
-                  >
-                    {lang === 'bn' ? 'শুধু বাকি' : 'Due only'}
-                  </button>
-                )}
-                <span className="text-[11px] font-semibold text-slate-400">
-                  {filteredRooms.length} {t('kpiRoomsUnit')}
-                </span>
-              </div>
-            </div>
-
-            {/* Instant 1-Tap Dropdown + Quick Search */}
-            <div className="flex items-center gap-1.5">
-              <select
-                aria-label={t('qcSelectRoom')}
-                value={selectedRoom?._id ?? ''}
-                onChange={(e) => {
-                  const found = eligibleRooms.find((r) => r._id === e.target.value)
-                  if (found) handleSelectRoom(found)
-                }}
-                className="h-9 flex-1 min-w-0 rounded-xl border-2 border-indigo-200 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-indigo-600 focus:outline-none"
-              >
-                {filteredRooms.length === 0 ? (
-                  <option value="">{t('qcNoOccupiedRooms')}</option>
-                ) : (
-                  filteredRooms.map((r) => {
-                    const due = getCategoryDue(r, mode)
-                    const label = r.resident?.nickname
-                      ? `(${r.resident.nickname} - ${t('roomPrefix')} ${formatRoomNumber(r.roomNumber)})`
-                      : `${t('roomPrefix')} ${formatRoomNumber(r.roomNumber)}${r.resident ? ` · ${r.resident.fullName}` : ''}`
-                    const suffix =
-                      mode === 'reading'
-                        ? r.reading
-                          ? ` (${r.reading.consumption}u)`
-                          : ''
-                        : mode === 'advance'
-                          ? ` (Adv ৳${(r.resident?.advanceBalance ?? 0).toLocaleString()})`
-                          : due > 0
-                            ? ` — ৳${due.toLocaleString()}`
-                            : ` — ${t('paidBadge')}`
-                    return (
-                      <option key={r._id} value={r._id}>
-                        {label}
-                        {suffix}
-                      </option>
-                    )
-                  })
-                )}
-              </select>
-
-              {eligibleRooms.length > 5 && (
-                <div className="relative w-28 sm:w-36 shrink-0">
-                  <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-slate-400" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={lang === 'bn' ? 'খুঁজুন...' : 'Search...'}
-                    className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-7 pr-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Floor Filter Pills — All 6 fit in 1 row with zero scroll */}
-            {eligibleRooms.length > 5 && (
-              <div className="grid grid-cols-6 gap-1">
-                {[0, 1, 2, 3, 4, 5].map((fl) => (
-                  <button
-                    key={fl}
-                    type="button"
-                    onClick={() => setFloorFilter(fl)}
-                    className={`rounded-full px-1 py-0.5 text-[10.5px] font-bold text-center whitespace-nowrap transition ${
-                      floorFilter === fl
-                        ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-2xs'
-                        : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
-                    }`}
-                  >
-                    {fl === 0
-                      ? lang === 'bn'
-                        ? 'সব'
-                        : 'All'
-                      : lang === 'bn'
-                        ? `${fl} ${t('floorPrefix')}`
-                        : `F${fl}`}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Ultra-Compact 5-Per-Row Room Chips (Fits 26 Rooms Effortlessly) */}
-            {filteredRooms.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-200 py-3 text-center text-xs text-slate-400">
-                {t('qcNoOccupiedRooms')}
-              </p>
-            ) : (
-              <div
-                className={`grid gap-1 max-h-40 overflow-y-auto pr-0.5 ${
-                  floorFilter === 0 ? 'grid-cols-4' : 'grid-cols-3'
-                }`}
-              >
-                {filteredRooms.map((r) => {
-                  const isSelected = selectedRoom?._id === r._id
-                  const due = getCategoryDue(r, mode)
-                  const isPaid = mode !== 'reading' && mode !== 'advance' && due <= 0
-
-                  return (
-                    <button
-                      key={r._id}
-                      type="button"
-                      onClick={() => handleSelectRoom(r)}
-                      className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-center transition active:scale-95 ${
-                        isSelected
-                          ? 'border-indigo-600 bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs'
-                          : isPaid
-                            ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
-                            : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
-                      }`}
-                    >
-                      <span className="text-xs font-extrabold leading-none">
-                        {formatRoomNumber(r.roomNumber)}
-                      </span>
-                      <span
-                        className={`mt-0.5 text-[10px] leading-tight truncate max-w-full ${
-                          isSelected ? 'text-indigo-100' : isPaid ? 'text-emerald-700' : 'text-slate-500'
-                        }`}
-                      >
-                        {getResidentNickname(lang, r.resident) || getResidentName(lang, r.resident) || '—'}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+          {/* Step 1: Shared Unified Room / Renter Picker */}
+          <RoomRenterPicker
+            label={t('qcSelectRoom')}
+            items={filteredRooms.map((r) => {
+              const due = getCategoryDue(r, mode)
+              const isPaid = mode !== 'reading' && mode !== 'advance' && due <= 0
+              const displayName =
+                getResidentNickname(lang, r.resident) ||
+                getResidentName(lang, r.resident) ||
+                '—'
+              const dropdownLabel =
+                mode === 'reading'
+                  ? r.reading
+                    ? `(${r.reading.consumption}u)`
+                    : undefined
+                  : mode === 'advance'
+                    ? `(Adv ৳${(r.resident?.advanceBalance ?? 0).toLocaleString()})`
+                    : due > 0
+                      ? `— ৳${due.toLocaleString()}`
+                      : `— ${t('paidBadge')}`
+              return {
+                id: r._id,
+                roomNumber: r.roomNumber,
+                floor: r.floor,
+                name: displayName,
+                dropdownLabel,
+                tone: isPaid ? 'paid' : 'default',
+              }
+            })}
+            selectedId={selectedRoom?._id ?? ''}
+            onSelect={(id) => {
+              const found = eligibleRooms.find((r) => r._id === id)
+              if (found) handleSelectRoom(found)
+            }}
+            floorFilter={floorFilter}
+            onFloorChange={setFloorFilter}
+            search={search}
+            onSearchChange={eligibleRooms.length > 5 ? setSearch : undefined}
+            onlyDue={onlyDue}
+            onToggleOnlyDue={
+              mode !== 'advance'
+                ? () => setOnlyDue((v) => !v)
+                : undefined
+            }
+            emptyText={t('qcNoOccupiedRooms')}
+          />
 
           {/* Selected Room Breakdown / Reading Inputs */}
           {selectedRoom && mode === 'reading' && (
@@ -1070,11 +1086,18 @@ export function QuickCollectModal({
                     ref={readingInputRef}
                     type="number"
                     inputMode="decimal"
+                    enterKeyHint="done"
                     required
                     min={prevReading}
                     step="0.01"
                     value={currReading}
                     onChange={(e) => setCurrReading(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !saving) {
+                        e.preventDefault()
+                        e.currentTarget.form?.requestSubmit()
+                      }
+                    }}
                     placeholder={String(prevReading)}
                     className="w-full rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-sm font-bold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
                   />
@@ -1312,11 +1335,18 @@ export function QuickCollectModal({
                       ref={amountInputRef}
                       type="number"
                       inputMode="numeric"
+                      enterKeyHint="done"
                       required
                       min="1"
                       step="1"
                       value={amount}
                       onChange={(e) => setAmount(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !saving) {
+                          e.preventDefault()
+                          e.currentTarget.form?.requestSubmit()
+                        }
+                      }}
                       placeholder="0"
                       className="h-10 w-full rounded-xl border-2 border-indigo-200 bg-white pl-7 pr-3 text-base font-bold text-slate-950 focus:border-indigo-600 focus:outline-none"
                     />

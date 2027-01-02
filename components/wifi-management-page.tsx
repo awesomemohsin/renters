@@ -20,6 +20,7 @@ import {
 import { useLanguage } from '@/components/language-provider'
 import { MonthlyLedgerList } from '@/components/monthly-ledger-list'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
+import { RoomRenterPicker } from '@/components/room-renter-picker'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { Button } from '@/components/ui/button'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
@@ -178,6 +179,7 @@ export function WiFiManagementPage() {
   const [qcSaving, setQcSaving] = useState(false)
   const [qcError, setQcError] = useState('')
   const [qcSuccess, setQcSuccess] = useState('')
+  const [qcCollectedThisSession, setQcCollectedThisSession] = useState<Set<string>>(() => new Set())
   const qcAmountRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -252,6 +254,7 @@ export function WiFiManagementPage() {
     setQcNotes('')
     setQcError('')
     setQcSuccess('')
+    setQcCollectedThisSession(new Set())
     setQuickCollectOpen(true)
     if (initialList[0]) {
       setTimeout(() => qcAmountRef.current?.focus(), 80)
@@ -319,24 +322,30 @@ export function WiFiManagementPage() {
         setQcNotes('')
         setQcRemainingAction('due')
 
+        const nextCollectedSet = new Set(qcCollectedThisSession)
+        nextCollectedSet.add(target._id)
+        setQcCollectedThisSession(nextCollectedSet)
+
         // Reload silently so the modal stays open and immediately advances to the next due room
         const fresh = await loadData(selectedMonth, true)
         const freshSubs = (fresh?.subscribers ?? []).filter(
           (s) => s.status === 'active' || s.dueForMonth > 0,
         )
-        const remainingOnFloor = freshSubs.filter(
-          (s) =>
-            s._id !== target._id &&
-            (qcFloor === 0 || s.floor === qcFloor) &&
-            s.dueForMonth > 0,
-        )
-        const remainingAnywhere = freshSubs.filter(
-          (s) => s._id !== target._id && s.dueForMonth > 0,
-        )
+        const remainingOnFloor = freshSubs
+          .filter(
+            (s) =>
+              !nextCollectedSet.has(s._id) &&
+              (qcFloor === 0 || s.floor === qcFloor) &&
+              s.dueForMonth > 0,
+          )
+          .sort((a, b) => a.roomNumber - b.roomNumber)
+        const remainingAnywhere = freshSubs
+          .filter((s) => !nextCollectedSet.has(s._id) && s.dueForMonth > 0)
+          .sort((a, b) => a.floor - b.floor || a.roomNumber - b.roomNumber)
         const nextSub =
           remainingOnFloor.find((s) => s.roomNumber > target.roomNumber) ??
           remainingOnFloor[0] ??
-          remainingAnywhere.find((s) => s.roomNumber > target.roomNumber) ??
+          remainingAnywhere.find((s) => s.floor > target.floor) ??
           remainingAnywhere[0] ??
           null
 
@@ -1354,10 +1363,18 @@ export function WiFiManagementPage() {
                 </div>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  enterKeyHint="done"
                   required
                   min="1"
                   value={payAmount}
                   onChange={(e) => setPayAmount(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !savingPay) {
+                      e.preventDefault()
+                      e.currentTarget.form?.requestSubmit()
+                    }
+                  }}
                   placeholder="0"
                   className="w-full rounded-xl border-2 border-sky-200 px-3 py-2 text-lg font-extrabold text-slate-950 focus:border-sky-600 focus:outline-none"
                 />
@@ -1452,10 +1469,14 @@ export function WiFiManagementPage() {
         )
         const visibleSubs = activeSubs.filter((s) => {
           if (qcFloor !== 0 && s.floor !== qcFloor) return false
+          if (qcDueOnly && qcCollectedThisSession.has(s._id)) return false
           if (qcDueOnly && s.dueForMonth <= 0) return false
           return true
         })
-        const selectedSub = activeSubs.find((s) => s._id === qcSelectedId) ?? visibleSubs[0] ?? null
+        const selectedSub =
+          visibleSubs.find((s) => s._id === qcSelectedId) ??
+          visibleSubs[0] ??
+          null
 
         return (
           <div
@@ -1495,108 +1516,57 @@ export function WiFiManagementPage() {
                 </div>
               )}
 
-              {/* Floor Filter + Due Only Toggle */}
-              <div className="mt-3 space-y-2">
-                <div className="grid grid-cols-6 gap-1">
-                  {[0, 1, 2, 3, 4, 5].map((fl) => (
-                    <button
-                      key={fl}
-                      type="button"
-                      onClick={() => setQcFloor(fl)}
-                      className={`rounded-lg py-1.5 text-[11px] font-bold transition-all ${
-                        qcFloor === fl
-                          ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-xs'
-                          : 'bg-slate-100 text-slate-600 hover:bg-sky-50'
-                      }`}
-                    >
-                      {fl === 0 ? (lang === 'bn' ? 'সব' : 'All') : lang === 'bn' ? `${fl} তলা` : `F${fl}`}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-600">
-                    {lang === 'bn' ? `ইউজার বাছুন (${visibleSubs.length})` : `Select User (${visibleSubs.length})`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setQcDueOnly((v) => !v)}
-                    className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold border transition-all ${
-                      qcDueOnly
-                        ? 'border-rose-300 bg-rose-50 text-rose-700'
-                        : 'border-slate-200 bg-slate-50 text-slate-600'
-                    }`}
-                  >
-                    {qcDueOnly ? (lang === 'bn' ? 'শুধু বাকি ✓' : 'Due Only ✓') : lang === 'bn' ? 'সব ইউজার' : 'All Users'}
-                  </button>
-                </div>
+              {/* Shared Unified Room / Renter Picker */}
+              <div className="mt-3">
+                <RoomRenterPicker
+                  accent="sky"
+                  showDropdown={false}
+                  showSelectedBanner={false}
+                  label={lang === 'bn' ? 'ইউজার বাছুন' : 'Select User'}
+                  items={visibleSubs.map((sub) => ({
+                    id: sub._id,
+                    roomNumber: sub.roomNumber,
+                    floor: sub.floor,
+                    name: sub.personName,
+                    subLabel:
+                      sub.dueForMonth > 0
+                        ? `৳${sub.dueForMonth}`
+                        : lang === 'bn'
+                          ? 'পরিশোধ'
+                          : 'Paid',
+                    tone: sub.dueForMonth > 0 ? 'due' : 'paid',
+                  }))}
+                  selectedId={selectedSub?._id ?? ''}
+                  onSelect={(id) => {
+                    const found = activeSubs.find((s) => s._id === id)
+                    if (found) selectQcSubscriber(found)
+                  }}
+                  floorFilter={qcFloor}
+                  onFloorChange={setQcFloor}
+                  onlyDue={qcDueOnly}
+                  onToggleOnlyDue={() => setQcDueOnly((v) => !v)}
+                  emptyText={
+                    activeSubs.length === 0
+                      ? lang === 'bn'
+                        ? 'এখনো কোনো ওয়াইফাই ইউজার যোগ করা হয়নি।'
+                        : 'No WiFi users added yet.'
+                      : lang === 'bn'
+                        ? 'এই ফিল্টারে কোনো বকেয়া ইউজার নেই।'
+                        : 'No matching users with due balance.'
+                  }
+                />
               </div>
-
-              {/* Compact 4-Col Room / User Chips */}
-              {visibleSubs.length === 0 ? (
-                <div className="mt-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-xs text-slate-500">
-                  {activeSubs.length === 0
-                    ? lang === 'bn'
-                      ? 'এখনো কোনো ওয়াইফাই ইউজার যোগ করা হয়নি।'
-                      : 'No WiFi users added yet.'
-                    : lang === 'bn'
-                      ? 'এই ফিল্টারে কোনো বকেয়া ইউজার নেই।'
-                      : 'No matching users with due balance.'}
-                </div>
-              ) : (
-                <div
-                  className={`mt-2 grid gap-1.5 max-h-48 overflow-y-auto pr-0.5 ${
-                    qcFloor === 0 ? 'grid-cols-4' : 'grid-cols-3'
-                  }`}
-                >
-                  {visibleSubs.map((sub) => {
-                    const active = selectedSub?._id === sub._id
-                    return (
-                      <button
-                        key={sub._id}
-                        type="button"
-                        onClick={() => selectQcSubscriber(sub)}
-                        className={`rounded-xl border px-1 py-1.5 text-center transition-all ${
-                          active
-                            ? 'border-sky-600 bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm'
-                            : sub.dueForMonth > 0
-                              ? 'border-rose-200 bg-rose-50/50 text-slate-800 hover:border-sky-400'
-                              : 'border-emerald-200 bg-emerald-50/50 text-emerald-900 hover:border-sky-400'
-                        }`}
-                      >
-                        <span className="block text-[10.5px] font-extrabold leading-tight">
-                          R{formatRoomNumber(sub.roomNumber)}
-                        </span>
-                        <span
-                          className={`block text-[8.5px] font-semibold leading-tight truncate ${
-                            active ? 'text-white/90' : 'text-slate-600'
-                          }`}
-                        >
-                          {sub.personName}
-                        </span>
-                        <span
-                          className={`block text-[9px] font-bold leading-tight ${
-                            active ? 'text-amber-200' : sub.dueForMonth > 0 ? 'text-rose-600' : 'text-emerald-700'
-                          }`}
-                        >
-                          {sub.dueForMonth > 0 ? `৳${sub.dueForMonth}` : lang === 'bn' ? 'পরিশোধ' : 'Paid'}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
 
               {selectedSub && (
                 <form onSubmit={handleQuickCollectSubmit} className="mt-3 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-900 truncate">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/90 px-2.5 py-1.5 text-xs">
+                    <span className="font-extrabold text-sky-950 truncate">
                       {lang === 'bn' ? 'রুম' : 'Room'} {formatRoomNumber(selectedSub.roomNumber)} · {selectedSub.personName}
                     </span>
                     <button
                       type="button"
                       onClick={() => setQcAmount(String(selectedSub.dueForMonth))}
-                      className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-extrabold text-sky-800 hover:bg-sky-200"
+                      className="shrink-0 rounded-full bg-white border border-sky-200 px-2 py-0.5 text-[11px] font-extrabold text-sky-800 hover:bg-sky-100"
                     >
                       {lang === 'bn' ? 'বাকি:' : 'Due:'} {formatCurrency(selectedSub.dueForMonth)}
                     </button>
@@ -1612,8 +1582,15 @@ export function WiFiManagementPage() {
                       required
                       min="1"
                       inputMode="numeric"
+                      enterKeyHint="done"
                       value={qcAmount}
                       onChange={(e) => setQcAmount(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !qcSaving) {
+                          e.preventDefault()
+                          e.currentTarget.form?.requestSubmit()
+                        }
+                      }}
                       placeholder={lang === 'bn' ? 'টাকা লিখুন...' : 'Enter amount...'}
                       className="mt-1 w-full rounded-xl border-2 border-sky-300 bg-white px-3 py-2 text-base font-extrabold text-slate-950 focus:border-sky-600 focus:outline-none"
                     />

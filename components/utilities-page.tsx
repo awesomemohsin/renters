@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
+import { RoomRenterPicker } from '@/components/room-renter-picker'
 import { Button } from '@/components/ui/button'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -349,6 +350,7 @@ export function UtilitiesPage() {
   // Quick Meter Reading Modal state
   const [quickReadingOpen, setQuickReadingOpen] = useState(false)
   const [qrFloor, setQrFloor] = useState(0)
+  const [qrMissingOnly, setQrMissingOnly] = useState(true)
   const [qrSearch, setQrSearch] = useState('')
   const [qrRoomId, setQrRoomId] = useState('')
   const [qrPrev, setQrPrev] = useState('')
@@ -429,6 +431,8 @@ export function UtilitiesPage() {
     setQrError('')
     setQrDrafts({})
     const rows = monthlyData?.roomRows ?? []
+    const hasMissing = rows.some((r) => !r.reading)
+    setQrMissingOnly(hasMissing)
     const firstMissing = rows.find((r) => !r.reading) ?? rows[0]
     if (firstMissing) {
       selectQuickReadingRoom(firstMissing, true, {})
@@ -438,12 +442,38 @@ export function UtilitiesPage() {
 
   const goNextQuickReadingRoom = () => {
     if (!monthlyData) return
-    const rows = monthlyData.roomRows
-    const curIdx = rows.findIndex((r) => r.roomId === qrRoomId)
-    const nextRoom =
-      rows.slice(curIdx + 1).find((r) => !r.reading && !qrDrafts[r.roomId]?.currentReading) ??
-      rows[(curIdx + 1) % rows.length]
-    if (nextRoom) selectQuickReadingRoom(nextRoom, true)
+    const rows = [...monthlyData.roomRows].sort(
+      (a, b) => a.floor - b.floor || a.roomNumber - b.roomNumber,
+    )
+    const curRow = rows.find((r) => r.roomId === qrRoomId)
+    const isPending = (r: MonthlyRoomRow) =>
+      r.roomId !== qrRoomId && !r.reading && !qrDrafts[r.roomId]?.currentReading
+
+    const pendingOnFloor = rows.filter(
+      (r) => isPending(r) && (qrFloor === 0 || r.floor === qrFloor),
+    )
+    const pendingAnywhere = rows.filter((r) => isPending(r))
+
+    const curRoomNo = curRow?.roomNumber ?? 0
+    const curFloor = curRow?.floor ?? qrFloor
+
+    let nextRoom =
+      pendingOnFloor.find((r) => r.roomNumber > curRoomNo) ??
+      pendingOnFloor[0] ??
+      pendingAnywhere.find((r) => r.floor > curFloor) ??
+      pendingAnywhere[0]
+
+    if (!nextRoom) {
+      const curIdx = rows.findIndex((r) => r.roomId === qrRoomId)
+      nextRoom = rows[(curIdx + 1) % rows.length]
+    }
+
+    if (nextRoom) {
+      if (qrFloor !== 0 && nextRoom.floor !== qrFloor) {
+        setQrFloor(nextRoom.floor)
+      }
+      selectQuickReadingRoom(nextRoom, true)
+    }
   }
 
   const handleQuickReadingSave = async (e: React.FormEvent) => {
@@ -2044,6 +2074,15 @@ export function UtilitiesPage() {
                             if (idx >= 0 && idx + 1 < all.length) {
                               all[idx + 1].focus()
                               all[idx + 1].select()
+                            } else if (readingFloorFilter >= 1 && readingFloorFilter < 5) {
+                              setReadingFloorFilter(readingFloorFilter + 1)
+                              setTimeout(() => {
+                                const nextFloorFirst = document.querySelector<HTMLInputElement>(
+                                  'input[data-submeter-input="mobile"]:not(:disabled)',
+                                )
+                                nextFloorFirst?.focus()
+                                nextFloorFirst?.select()
+                              }, 60)
                             }
                           }
                         }}
@@ -2165,6 +2204,15 @@ export function UtilitiesPage() {
                                 if (idx >= 0 && idx + 1 < all.length) {
                                   all[idx + 1].focus()
                                   all[idx + 1].select()
+                                } else if (readingFloorFilter >= 1 && readingFloorFilter < 5) {
+                                  setReadingFloorFilter(readingFloorFilter + 1)
+                                  setTimeout(() => {
+                                    const nextFloorFirst = document.querySelector<HTMLInputElement>(
+                                      'input[data-submeter-input="desktop"]:not(:disabled)',
+                                    )
+                                    nextFloorFirst?.focus()
+                                    nextFloorFirst?.select()
+                                  }, 60)
                                 }
                               }
                             }}
@@ -2928,6 +2976,7 @@ export function UtilitiesPage() {
         const q = qrSearch.trim().toLowerCase()
         const filteredQrRows = monthlyData.roomRows.filter((r) => {
           if (qrFloor !== 0 && r.floor !== qrFloor) return false
+          if (qrMissingOnly && r.reading) return false
           if (!q) return true
           return (
             String(r.roomNumber).includes(q) ||
@@ -2979,105 +3028,38 @@ export function UtilitiesPage() {
 
               {/* Body */}
               <form onSubmit={handleQuickReadingSave} className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
-                {/* Step 1: Fast Room Picker (Dropdown + Search + Floor Pills + Compact Number Chips) */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-slate-800">
-                      {isBn ? '১. রুম / ভাড়াটিয়া বাছুন' : '1. Select Room / Resident'}
-                    </label>
-                    <span className="text-[11px] font-semibold text-slate-400">
-                      {filteredQrRows.length} {isBn ? 'রুম' : 'rooms'}
-                    </span>
-                  </div>
-
-                  {/* Instant 1-Tap Dropdown + Quick Search */}
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      aria-label={isBn ? 'রুম বাছুন' : 'Select room'}
-                      value={qrRoomId}
-                      onChange={(e) => {
-                        const found = monthlyData.roomRows.find((r) => r.roomId === e.target.value)
-                        if (found) selectQuickReadingRoom(found, true)
-                      }}
-                      className="h-9 flex-1 min-w-0 rounded-xl border-2 border-indigo-200 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-indigo-600 focus:outline-none"
-                    >
-                      {filteredQrRows.map((r) => (
-                        <option key={r.roomId} value={r.roomId}>
-                          {isBn ? 'রুম' : 'Room'} {formatRoomNumber(r.roomNumber)}
-                          {r.residentName ? ` · ${r.residentName}` : ''}
-                          {r.reading ? ` (${r.reading.consumption}u)` : ''}
-                        </option>
-                      ))}
-                    </select>
-
-                    <div className="relative w-28 sm:w-36 shrink-0">
-                      <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-slate-400" />
-                      <input
-                        type="text"
-                        value={qrSearch}
-                        onChange={(e) => setQrSearch(e.target.value)}
-                        placeholder={isBn ? 'খুঁজুন...' : 'Search...'}
-                        className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-7 pr-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Floor Filter Pills — All 6 fit in 1 row with zero scroll */}
-                  <div className="grid grid-cols-6 gap-1">
-                    {[0, 1, 2, 3, 4, 5].map((fl) => (
-                      <button
-                        key={fl}
-                        type="button"
-                        onClick={() => setQrFloor(fl)}
-                        className={`rounded-full px-1 py-0.5 text-[10.5px] font-bold text-center whitespace-nowrap transition ${qrFloor === fl
-                            ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-2xs'
-                            : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
-                          }`}
-                      >
-                        {fl === 0 ? (isBn ? 'সব' : 'All') : isBn ? `${fl} তলা` : `F${fl}`}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Ultra-Compact 5-Per-Row Room Chips */}
-                  <div className="grid grid-cols-5 sm:grid-cols-6 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
-                    {filteredQrRows.map((row) => {
-                      const isSelected = row.roomId === qrRoomId
-                      const draft = qrDrafts[row.roomId]
-                      const hasDraft = Boolean(draft && draft.currentReading !== '')
-                      const done = Boolean(row.reading)
-                      return (
-                        <button
-                          key={row.roomId}
-                          type="button"
-                          onClick={() => selectQuickReadingRoom(row, true)}
-                          className={`flex flex-col items-center justify-center rounded-xl border px-1 py-1.5 text-center transition active:scale-95 ${isSelected
-                              ? 'border-indigo-600 bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs'
-                              : hasDraft
-                                ? 'border-slate-300 bg-slate-200/90 text-slate-800'
-                                : done
-                                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
-                                  : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
-                            }`}
-                        >
-                          <span className="text-xs font-extrabold leading-none">
-                            {formatRoomNumber(row.roomNumber)}
-                          </span>
-                          <span
-                            className={`mt-0.5 text-[9px] leading-tight truncate max-w-full ${isSelected ? 'text-indigo-100' : hasDraft ? 'text-slate-600 font-bold' : done ? 'text-emerald-700' : 'text-slate-500'
-                              }`}
-                          >
-                            {hasDraft
-                              ? `${draft.currentReading}•`
-                              : done
-                                ? `${row.reading?.consumption}u`
-                                : row.residentName?.split(' ')[0] || '—'}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
+                {/* Step 1: Shared Unified Room / Renter Picker */}
+                <RoomRenterPicker
+                  items={filteredQrRows.map((row) => {
+                    const draft = qrDrafts[row.roomId]
+                    const hasDraft = Boolean(draft && draft.currentReading !== '')
+                    const done = Boolean(row.reading)
+                    return {
+                      id: row.roomId,
+                      roomNumber: row.roomNumber,
+                      floor: row.floor,
+                      name: row.residentName || '—',
+                      dropdownLabel: row.reading ? `(${row.reading.consumption}u)` : undefined,
+                      subLabel: hasDraft
+                        ? `${draft.currentReading}•`
+                        : done
+                          ? `${row.reading?.consumption}u`
+                          : undefined,
+                      tone: hasDraft ? 'draft' : done ? 'paid' : 'default',
+                    }
+                  })}
+                  selectedId={qrRoomId}
+                  onSelect={(id) => {
+                    const found = monthlyData.roomRows.find((r) => r.roomId === id)
+                    if (found) selectQuickReadingRoom(found, true)
+                  }}
+                  floorFilter={qrFloor}
+                  onFloorChange={setQrFloor}
+                  search={qrSearch}
+                  onSearchChange={setQrSearch}
+                  onlyDue={qrMissingOnly}
+                  onToggleOnlyDue={() => setQrMissingOnly((v) => !v)}
+                />
 
                 {/* Selected Room Reading Inputs */}
                 {selectedQrRow && (
