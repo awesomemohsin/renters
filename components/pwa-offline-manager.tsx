@@ -45,8 +45,9 @@ export function PwaOfflineManager() {
     const rawFetch = nativeFetchRef.current || window.fetch.bind(window)
     let syncedAny = false
 
-    try {
-      for (const item of items) {
+    const runSync = async () => {
+      const freshItems = await getAllOfflineMutations().catch(() => [])
+      for (const item of freshItems) {
         if (!navigator.onLine) break
         try {
           const res = await rawFetch(item.url, {
@@ -69,9 +70,20 @@ export function PwaOfflineManager() {
           break
         }
       }
+    }
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+        await navigator.locks.request('renters-offline-sync-lock', runSync)
+      } else {
+        await runSync()
+      }
     } finally {
       syncingRef.current = false
       setSyncing(false)
+      if (syncedAny) {
+        getCacheRef.current.clear()
+      }
       const remaining = await refreshPendingCount()
       if (syncedAny && remaining === 0) {
         setSyncedNotice(true)
@@ -101,10 +113,10 @@ export function PwaOfflineManager() {
               const warmPayload = {
                 type: 'WARM_OFFLINE_CACHE',
                 apiUrls: [
-                  `/api/dashboard/rooms?month=${prevMonth}`,
-                  `/api/monthly-bills?month=${prevMonth}`,
-                  `/api/utilities/monthly?month=${prevMonth}`,
-                  `/api/wifi/subscribers?month=${prevMonth}`,
+                  '/api/dashboard/rooms?month=auto',
+                  '/api/monthly-bills?month=auto',
+                  '/api/utilities/monthly?month=auto',
+                  `/api/wifi/subscribers?month=${new Date().toISOString().slice(0, 7)}`,
                   '/api/residents',
                   '/api/rooms',
                 ],
@@ -237,8 +249,15 @@ export function PwaOfflineManager() {
       }
     }
 
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void syncPendingQueue()
+      }
+    }
+
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
+    document.addEventListener('visibilitychange', handleVisibility)
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', handleSwMessage)
       void getAllOfflineMutations().then((items) => {
@@ -249,6 +268,7 @@ export function PwaOfflineManager() {
     return () => {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
+      document.removeEventListener('visibilitychange', handleVisibility)
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', handleSwMessage)
       }

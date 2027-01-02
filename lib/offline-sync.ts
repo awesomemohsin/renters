@@ -80,6 +80,8 @@ export async function registerBackgroundSync(): Promise<void> {
     }
     if (reg.sync && typeof reg.sync.register === 'function') {
       await reg.sync.register(OFFLINE_SYNC_TAG)
+    } else if (reg.active) {
+      reg.active.postMessage({ type: 'ENSURE_SYNC_REGISTERED' })
     }
   } catch {
     // Background Sync not supported on this browser; foreground online listener will still sync

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'renters-v5'
+const CACHE_NAME = 'renters-v6'
 const API_CACHE = 'renters-api-v1'
 const OFFLINE_DB_NAME = 'renters_offline_db'
 const OFFLINE_STORE_NAME = 'pending_mutations'
@@ -96,6 +96,12 @@ self.addEventListener('message', (event) => {
 
   if (data.type === 'TRIGGER_OFFLINE_SYNC') {
     event.waitUntil(replayOfflineMutationsSequentially().catch(() => {}))
+  }
+
+  if (data.type === 'ENSURE_SYNC_REGISTERED') {
+    if (self.registration && self.registration.sync) {
+      event.waitUntil(self.registration.sync.register(OFFLINE_SYNC_TAG).catch(() => {}))
+    }
   }
 })
 
@@ -227,49 +233,77 @@ async function deleteSwQueuedMutation(id) {
   db.close()
 }
 
-let swSyncInProgress = false
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function runWithSyncLock(fn) {
+  if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+    return navigator.locks.request('renters-offline-sync-lock', fn)
+  }
+  return fn()
+}
 
 async function replayOfflineMutationsSequentially() {
-  if (swSyncInProgress) return
-  swSyncInProgress = true
+  return runWithSyncLock(async () => {
+    let syncedCount = 0
+    let stoppedEarly = false
 
-  let syncedCount = 0
-  let stoppedEarly = false
+    // Loop until IndexedDB queue is completely drained (catches items added while syncing)
+    while (true) {
+      const items = await getSwQueuedMutations()
+      if (items.length === 0) break
 
-  try {
-    const items = await getSwQueuedMutations()
-    if (items.length === 0) return
+      for (const item of items) {
+        let res = null
+        let lastErr = null
 
-    // Replay strictly 1-by-1 in chronological order so balances & ledgers stay consistent
-    for (const item of items) {
-      let res
-      try {
-        res = await fetch(item.url, {
-          method: item.method,
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Offline-Sync-Id': item.id,
-          },
-          body: item.body,
-        })
-      } catch {
-        // Still offline or network dropped mid-sync -> retry later via Background Sync
-        stoppedEarly = true
-        break
+        // Retry transient reconnect hiccups up to 2 times inside this sync wake-up
+        // so we don't fall into Chrome's 5-minute Background Sync backoff.
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            res = await fetch(item.url, {
+              method: item.method,
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Offline-Sync-Id': item.id,
+              },
+              body: item.body,
+            })
+            if (res.ok || (res.status >= 400 && res.status < 500)) {
+              break
+            }
+          } catch (err) {
+            lastErr = err
+          }
+          if (attempt < 2) {
+            await sleep(2500)
+          }
+        }
+
+        if (!res) {
+          stoppedEarly = true
+          break
+        }
+
+        if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401)) {
+          await deleteSwQueuedMutation(item.id)
+          syncedCount += 1
+        } else {
+          // 5xx or 401 -> keep in queue and retry later
+          stoppedEarly = true
+          break
+        }
       }
 
-      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401)) {
-        await deleteSwQueuedMutation(item.id)
-        syncedCount += 1
-      } else {
-        // 5xx or 401 -> keep in queue and retry later
-        stoppedEarly = true
-        break
-      }
+      if (stoppedEarly) break
     }
 
     if (syncedCount > 0) {
+      // Clear cached GET API responses so next view fetches fresh post-sync balances
+      await caches.delete(API_CACHE).catch(() => {})
+
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       let anyVisible = false
       for (const client of clients) {
@@ -293,9 +327,7 @@ async function replayOfflineMutationsSequentially() {
     if (stoppedEarly) {
       throw new Error('Offline sync interrupted; will retry automatically')
     }
-  } finally {
-    swSyncInProgress = false
-  }
+  })
 }
 
 // Chrome / Android Background Sync: runs even when the app is completely closed!
