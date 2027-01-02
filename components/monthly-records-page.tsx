@@ -25,6 +25,7 @@ import { AutoDismissBanner } from '@/components/auto-dismiss-banner'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
 import { useLanguage } from '@/components/language-provider'
 import { MonthPicker } from '@/components/month-picker'
+import { MonthlyPaymentHistory, type PaymentHistoryRow } from '@/components/monthly-payment-history'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { QuickCollectBar } from '@/components/quick-collect-bar'
 import { QuickCollectModal, type QuickActionMode, type QuickRoomItem } from '@/components/quick-collect-modal'
@@ -277,6 +278,84 @@ export function MonthlyRecordsPage() {
   // Overview-style 1-Tap Quick Collect Modal state
   const [quickRooms, setQuickRooms] = useState<QuickRoomItem[]>([])
   const [quickActionMode, setQuickActionMode] = useState<QuickActionMode | null>(null)
+
+  // Lazy-loaded monthly collection history dropdown
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyRows, setHistoryRows] = useState<PaymentHistoryRow[]>([])
+  const historyLoadedMonthRef = useRef('')
+
+  const loadMonthPaymentHistory = useCallback(
+    async (month: string, bills: WorkspaceResponse['bills']) => {
+      if (!month) return
+      setHistoryLoading(true)
+      try {
+        const res = await fetch(`/api/monthly-bills/payments?month=${encodeURIComponent(month)}`)
+        const json = await res.json()
+        if (res.ok && Array.isArray(json.payments)) {
+          const billById = new Map(bills.map((b) => [b._id, b]))
+          const rows: PaymentHistoryRow[] = json.payments
+            .filter((p: { status?: string }) => p.status !== 'reversed')
+            .map((p: {
+              _id: string
+              billId?: string
+              roomNumber?: number
+              residentName?: string
+              paymentDate?: string
+              createdAt?: string
+              amountReceived?: number
+              paymentMethod?: string
+              notes?: string
+              isAdvanceOnly?: boolean
+              allocations?: { rent?: number; electricity?: number; wifi?: number; advance?: number }
+            }) => {
+              const matchedBill = p.billId ? billById.get(String(p.billId)) : undefined
+              const alloc = p.allocations || {}
+              let category: PaymentHistoryRow['category'] = 'all'
+              if (p.isAdvanceOnly || ((alloc.advance ?? 0) > 0 && !(alloc.rent ?? 0) && !(alloc.electricity ?? 0))) {
+                category = 'advance'
+              } else if ((alloc.electricity ?? 0) > 0 && !(alloc.rent ?? 0)) {
+                category = 'electricity'
+              } else if ((alloc.rent ?? 0) > 0 && !(alloc.electricity ?? 0)) {
+                category = 'rent'
+              }
+              return {
+                id: String(p._id),
+                roomNumber: Number(p.roomNumber ?? matchedBill?.roomNumber ?? 0),
+                personName: p.residentName || matchedBill?.residentName || '—',
+                date: p.paymentDate || (p.createdAt ? String(p.createdAt).slice(0, 10) : ''),
+                sortTime: p.createdAt ? Date.parse(p.createdAt) : Date.parse(p.paymentDate || '') || 0,
+                billAmount: Number(matchedBill?.totalPayable ?? 0),
+                paidAmount: Number(p.amountReceived ?? 0),
+                dueAmount: Number(matchedBill?.remainingDue ?? 0),
+                method: p.paymentMethod,
+                notes: p.notes,
+                category,
+                onClick: matchedBill ? () => setActiveBillId(matchedBill._id) : undefined,
+              }
+            })
+          setHistoryRows(rows)
+          historyLoadedMonthRef.current = month
+        }
+      } catch {
+        // ignore
+      } finally {
+        setHistoryLoading(false)
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!historyOpen || !selectedMonth) return
+    if (historyLoadedMonthRef.current === selectedMonth && historyRows.length > 0) return
+    void loadMonthPaymentHistory(selectedMonth, workspace?.bills ?? [])
+  }, [historyOpen, selectedMonth, workspace?.bills, historyRows.length, loadMonthPaymentHistory])
+
+  useEffect(() => {
+    historyLoadedMonthRef.current = ''
+    setHistoryRows([])
+  }, [selectedMonth, workspace])
 
   const loadWorkspace = useCallback(async (month: string, silent = false) => {
     if (!silent) setLoading(true)
@@ -940,6 +1019,21 @@ export function MonthlyRecordsPage() {
         </div>
       </div>
 
+      {/* Collapsible Monthly Collection History (Rent / Electricity / Advance, Latest on top) */}
+      <MonthlyPaymentHistory
+        id="bills-payment-history"
+        month={selectedMonth}
+        title={isBn ? 'এই মাসের আদায় হিস্ট্রি (ভাড়া ও বিদ্যুৎ)' : 'Monthly Collection History (Rent & Electricity)'}
+        accent="indigo"
+        showCategoryTabs
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        loading={historyLoading}
+        items={historyRows}
+        totalCollectedSummary={summary.totalCollected}
+        className="mt-4"
+      />
+
       {/* Generate Monthly Bills Modal */}
       {generateOpen && workspace && (
         <div
@@ -1168,39 +1262,40 @@ export function MonthlyRecordsPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="bill-detail-title"
-            className="my-8 max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl sm:p-7"
+            className="my-4 sm:my-8 max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-3.5 sm:p-6 shadow-xl"
           >
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                    Monthly Bill · {formatMonthLabel(activeBill.billingMonth)}
+            <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-4 border-b border-slate-100 pb-3 sm:pb-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    {isBn ? 'মাসিক বিল' : 'Monthly Bill'} · {formatMonthLabel(activeBill.billingMonth)}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${getStatusBadgeClass(
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${getStatusBadgeClass(
                       activeBill.status,
                     )}`}
                   >
-                    {formatStatusLabel(activeBill.status)}
+                    {formatStatusLabel(activeBill.status, isBn)}
                   </span>
                 </div>
-                <h3 id="bill-detail-title" className="mt-1 text-2xl font-semibold text-slate-950">
-                  {activeBill.residentName} · Room {formatRoomNumber(activeBill.roomNumber)}
+                <h3 id="bill-detail-title" className="mt-1 text-lg sm:text-2xl font-bold text-slate-950 truncate">
+                  {activeBill.residentName} · {isBn ? `রুম ${formatRoomNumber(activeBill.roomNumber)}` : `Room ${formatRoomNumber(activeBill.roomNumber)}`}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Floor {activeBill.floor} · Phone: {activeBill.residentPhone}
+                <p className="text-[11px] sm:text-xs text-slate-500">
+                  {isBn ? `${activeBill.floor} তলা` : `Floor ${activeBill.floor}`} · {isBn ? 'ফোন:' : 'Phone:'} {activeBill.residentPhone}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 {!activeBill.isLocked && (
-                  <Button size="sm" onClick={() => openCollectModalForBill(activeBill)}>
-                    <CreditCard data-icon="inline-start" /> Collect Payment
+                  <Button size="sm" className="h-8 px-2.5 text-xs" onClick={() => openCollectModalForBill(activeBill)}>
+                    <CreditCard data-icon="inline-start" className="size-3.5" /> {isBn ? 'পেমেন্ট নিন' : 'Collect Payment'}
                   </Button>
                 )}
                 <Button
                   size="sm"
                   variant="outline"
+                  className="h-8 px-2.5 text-xs"
                   disabled={billActionBusy}
                   onClick={() =>
                     mutateBill({
@@ -1211,106 +1306,124 @@ export function MonthlyRecordsPage() {
                 >
                   {activeBill.isLocked ? (
                     <>
-                      <Unlock data-icon="inline-start" /> Unlock Bill
+                      <Unlock data-icon="inline-start" className="size-3.5" /> {isBn ? 'আনলক' : 'Unlock Bill'}
                     </>
                   ) : (
                     <>
-                      <Lock data-icon="inline-start" /> Lock Bill
+                      <Lock data-icon="inline-start" className="size-3.5" /> {isBn ? 'লক করুন' : 'Lock Bill'}
                     </>
                   )}
                 </Button>
-                <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setActiveBillId(null)}>
-                  <X />
+                <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={() => setActiveBillId(null)}>
+                  <X className="size-4" />
                 </Button>
               </div>
             </div>
 
             {billDetailError && (
-              <div className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{billDetailError}</div>
+              <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{billDetailError}</div>
             )}
 
-            {/* Formula Summary Breakdown */}
-            <div className="mt-5 grid gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <p className="text-xs text-slate-500">Current Month Total</p>
-                <p className="mt-1 text-lg font-semibold text-slate-900">
+            {/* Formula Summary Breakdown (Compact 2x2 on Mobile) */}
+            <div className="mt-3 sm:mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 sm:p-3.5">
+                <p className="text-[11px] sm:text-xs font-medium text-slate-500">
+                  {isBn ? 'এই মাসের মোট বিল' : 'Current Month Total'}
+                </p>
+                <p className="mt-0.5 sm:mt-1 text-base sm:text-lg font-bold text-slate-900">
                   {formatCurrency(activeBill.currentMonthTotal)}
                 </p>
-                <p className="text-[11px] text-slate-400">
-                  Unpaid this month: {formatCurrency(activeBill.currentMonthUnpaid)}
+                <p className="text-[10px] sm:text-[11px] text-slate-400">
+                  {isBn ? 'বাকি:' : 'Unpaid:'} {formatCurrency(activeBill.currentMonthUnpaid)}
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <p className="text-xs text-slate-500">Previous Outstanding</p>
-                <p className="mt-1 text-lg font-semibold text-amber-700">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 sm:p-3.5">
+                <p className="text-[11px] sm:text-xs font-medium text-slate-500">
+                  {isBn ? 'পূর্বের বকেয়া' : 'Previous Outstanding'}
+                </p>
+                <p className="mt-0.5 sm:mt-1 text-base sm:text-lg font-bold text-amber-700">
                   {formatCurrency(activeBill.previousOutstanding)}
                 </p>
-                <p className="text-[11px] text-slate-400">
-                  Paid toward prior: {formatCurrency(activeBill.previousOutstandingPaid)}
+                <p className="text-[10px] sm:text-[11px] text-slate-400">
+                  {isBn ? 'আগের জমা:' : 'Paid prior:'} {formatCurrency(activeBill.previousOutstandingPaid)}
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <p className="text-xs text-slate-500">Total Payable / Paid</p>
-                <p className="mt-1 text-lg font-semibold text-slate-950">
-                  {formatCurrency(activeBill.totalPayable)}{' '}
-                  <span className="text-xs font-normal text-emerald-700">
-                    ({formatCurrency(activeBill.totalPaid)} paid)
-                  </span>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 sm:p-3.5">
+                <p className="text-[11px] sm:text-xs font-medium text-slate-500">
+                  {isBn ? 'মোট প্রদেয় / জমা' : 'Total Payable / Paid'}
                 </p>
-                {activeBill.advanceApplied > 0 && (
-                  <p className="text-[11px] text-emerald-600">
-                    Includes {formatCurrency(activeBill.advanceApplied)} advance credit
-                  </p>
-                )}
+                <p className="mt-0.5 sm:mt-1 text-base sm:text-lg font-bold text-slate-950">
+                  {formatCurrency(activeBill.totalPayable)}
+                </p>
+                <p className="text-[10px] sm:text-[11px] font-semibold text-emerald-700">
+                  {isBn ? 'জমা:' : 'Paid:'} {formatCurrency(activeBill.totalPaid)}
+                  {activeBill.advanceApplied > 0 && ` (+${formatCurrency(activeBill.advanceApplied)} ${isBn ? 'অগ্রিম' : 'adv'})`}
+                </p>
               </div>
-              <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5">
-                <p className="text-xs text-rose-700">Remaining Due</p>
-                <p className="mt-1 text-lg font-semibold text-rose-700">{formatCurrency(activeBill.remainingDue)}</p>
-                <p className="text-[11px] text-rose-600">Carries forward if unpaid</p>
+              <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-2.5 sm:p-3.5">
+                <p className="text-[11px] sm:text-xs font-medium text-rose-700">
+                  {isBn ? 'অবশিষ্ট বাকি' : 'Remaining Due'}
+                </p>
+                <p className="mt-0.5 sm:mt-1 text-base sm:text-lg font-bold text-rose-700">
+                  {formatCurrency(activeBill.remainingDue)}
+                </p>
+                <p className="text-[10px] sm:text-[11px] text-rose-600">
+                  {isBn ? 'পরের মাসে যোগ হবে' : 'Carries forward if unpaid'}
+                </p>
               </div>
             </div>
 
             {/* Category Breakdown & WiFi edit */}
-            <div className="mt-6 grid gap-5 lg:grid-cols-2">
-              <div className="rounded-xl border border-slate-200 p-4">
-                <h4 className="text-sm font-semibold text-slate-900">
+            <div className="mt-3.5 sm:mt-5 grid gap-3 sm:gap-5 lg:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 p-3 sm:p-4">
+                <h4 className="text-xs sm:text-sm font-bold text-slate-900">
                   {isBn ? 'মূল বিল ও খাতভিত্তিক বকেয়া' : 'Core Charges & Category Balances'}
                 </h4>
-                <dl className="mt-3 divide-y divide-slate-100 text-xs">
-                  <div className="flex items-center justify-between py-2.5">
+                <dl className="mt-2 divide-y divide-slate-100 text-xs">
+                  <div className="flex items-center justify-between py-2">
                     <div>
-                      <dt className="font-medium text-slate-800">A. Monthly Rent</dt>
-                      <dd className="text-slate-400">Paid: {formatCurrency(activeBill.rentPaid)}</dd>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-semibold text-slate-900">{formatCurrency(activeBill.monthlyRent)}</p>
-                      <p className="text-rose-600">Due: {formatCurrency(activeBill.categoryDue.rentDue)}</p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between py-2.5">
-                    <div>
-                      <dt className="font-medium text-slate-800">
-                        B. Electricity ({activeBill.electricityUnits} units)
-                      </dt>
-                      <dd className="text-slate-400">
-                        Main share {formatCurrency(activeBill.electricityMainMeterShare)} + Extra charge{' '}
-                        {formatCurrency(activeBill.electricityAdditionalCharge)} · Paid:{' '}
-                        {formatCurrency(activeBill.electricityPaid)}
+                      <dt className="font-semibold text-slate-800">{isBn ? '১. মাসিক ভাড়া' : 'A. Monthly Rent'}</dt>
+                      <dd className="text-[11px] text-slate-400">
+                        {isBn ? 'জমা:' : 'Paid:'} {formatCurrency(activeBill.rentPaid)}
                       </dd>
                     </div>
                     <div className="text-right">
-                      <p className="font-semibold text-slate-900">{formatCurrency(activeBill.totalElectricity)}</p>
-                      <p className="text-rose-600">Due: {formatCurrency(activeBill.categoryDue.electricityDue)}</p>
+                      <p className="font-bold text-slate-900">{formatCurrency(activeBill.monthlyRent)}</p>
+                      <p className="text-[11px] font-semibold text-rose-600">
+                        {isBn ? 'বাকি:' : 'Due:'} {formatCurrency(activeBill.categoryDue.rentDue)}
+                      </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 py-2.5">
-                    <div>
-                      <dt className="font-medium text-slate-800">C. WiFi Charge</dt>
-                      <dd className="text-slate-400">Paid: {formatCurrency(activeBill.wifiPaid)}</dd>
+                  <div className="flex items-center justify-between py-2">
+                    <div className="min-w-0 pr-2">
+                      <dt className="font-semibold text-slate-800">
+                        {isBn
+                          ? `২. বিদ্যুৎ বিল (${activeBill.electricityUnits} ইউনিট)`
+                          : `B. Electricity (${activeBill.electricityUnits} units)`}
+                      </dt>
+                      <dd className="text-[10.5px] text-slate-400">
+                        {isBn ? 'মেইন শেয়ার' : 'Main'} {formatCurrency(activeBill.electricityMainMeterShare)} +{' '}
+                        {isBn ? 'অতিরিক্ত' : 'Extra'} {formatCurrency(activeBill.electricityAdditionalCharge)} ·{' '}
+                        {isBn ? 'জমা:' : 'Paid:'} {formatCurrency(activeBill.electricityPaid)}
+                      </dd>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="text-right shrink-0">
+                      <p className="font-bold text-slate-900">{formatCurrency(activeBill.totalElectricity)}</p>
+                      <p className="text-[11px] font-semibold text-rose-600">
+                        {isBn ? 'বাকি:' : 'Due:'} {formatCurrency(activeBill.categoryDue.electricityDue)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <div>
+                      <dt className="font-semibold text-slate-800">{isBn ? '৩. ওয়াইফাই বিল' : 'C. WiFi Charge'}</dt>
+                      <dd className="text-[11px] text-slate-400">
+                        {isBn ? 'জমা:' : 'Paid:'} {formatCurrency(activeBill.wifiPaid)}
+                      </dd>
+                    </div>
+                    <div className="flex items-center gap-1.5">
                       {!activeBill.isLocked ? (
                         <>
                           <input
@@ -1319,7 +1432,7 @@ export function MonthlyRecordsPage() {
                             step="0.01"
                             value={wifiEditValue}
                             onChange={(e) => setWifiEditValue(e.target.value)}
-                            className="h-7 w-24 rounded border border-slate-200 px-2 text-xs"
+                            className="h-7 w-20 rounded border border-slate-200 px-2 text-xs"
                           />
                           <Button
                             size="xs"
@@ -1333,23 +1446,26 @@ export function MonthlyRecordsPage() {
                               })
                             }
                           >
-                            Save WiFi
+                            {isBn ? 'সেভ' : 'Save'}
                           </Button>
                         </>
                       ) : (
-                        <span className="font-semibold text-slate-900">{formatCurrency(activeBill.wifiCharge)}</span>
+                        <span className="font-bold text-slate-900">{formatCurrency(activeBill.wifiCharge)}</span>
                       )}
-                      <span className="text-rose-600">Due: {formatCurrency(activeBill.categoryDue.wifiDue)}</span>
+                      <span className="text-[11px] font-semibold text-rose-600">
+                        {isBn ? 'বাকি:' : 'Due:'} {formatCurrency(activeBill.categoryDue.wifiDue)}
+                      </span>
                     </div>
                   </div>
                 </dl>
 
                 {/* Advance Balance Application */}
                 {activeBill.residentAdvanceBalance > 0 && !activeBill.isLocked && activeBill.currentMonthUnpaid > 0 && (
-                  <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-xs">
+                  <div className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-900">
-                        <Wallet className="size-3.5" /> Resident Advance Credit Available:{' '}
+                        <Wallet className="size-3.5" />{' '}
+                        {isBn ? 'উপলব্ধ অ্যাডভান্স ব্যালেন্স:' : 'Advance Credit Available:'}{' '}
                         {formatCurrency(activeBill.residentAdvanceBalance)}
                       </span>
                     </div>
@@ -1361,7 +1477,7 @@ export function MonthlyRecordsPage() {
                         max={Math.min(activeBill.residentAdvanceBalance, activeBill.currentMonthUnpaid)}
                         value={advanceToApply}
                         onChange={(e) => setAdvanceToApply(e.target.value)}
-                        className="h-7 w-28 rounded border border-emerald-300 bg-white px-2 text-xs"
+                        className="h-7 w-24 rounded border border-emerald-300 bg-white px-2 text-xs"
                       />
                       <Button
                         size="xs"
@@ -1373,7 +1489,7 @@ export function MonthlyRecordsPage() {
                           })
                         }
                       >
-                        Apply Advance Credit
+                        {isBn ? 'অ্যাডভান্স সমন্বয় করুন' : 'Apply Advance'}
                       </Button>
                     </div>
                   </div>
@@ -1381,19 +1497,25 @@ export function MonthlyRecordsPage() {
               </div>
 
               {/* Previous Outstanding Breakdown */}
-              <div className="rounded-xl border border-slate-200 p-4">
-                <h4 className="text-sm font-semibold text-slate-900">
-                  Carried-Forward Previous Outstanding ({formatCurrency(activeBill.previousOutstanding)})
+              <div className="rounded-xl border border-slate-200 p-3 sm:p-4">
+                <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                  {isBn
+                    ? `পূর্বের বকেয়ার বিবরণ (${formatCurrency(activeBill.previousOutstanding)})`
+                    : `Carried-Forward Previous Outstanding (${formatCurrency(activeBill.previousOutstanding)})`}
                 </h4>
-                <p className="mt-1 text-xs text-slate-500">
-                  Preserves original billing month and charge categories without overwriting prior bills.
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {isBn
+                    ? 'আগের মাসগুলোর অপরিশোধিত ভাড়া ও বিলের হিসাব।'
+                    : 'Preserves original billing month and charge categories without overwriting prior bills.'}
                 </p>
                 {activeBill.previousOutstandingBreakdown.length === 0 ? (
-                  <p className="mt-4 text-xs text-slate-400">No unpaid balances carried forward from previous months.</p>
+                  <p className="mt-3 text-xs text-slate-400">
+                    {isBn ? 'আগের মাসের কোনো বকেয়া নেই।' : 'No unpaid balances carried forward from previous months.'}
+                  </p>
                 ) : (
-                  <div className="mt-3 overflow-x-auto">
+                  <div className="mt-2.5 overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-100 text-[11px] uppercase text-slate-400">
+                      <thead className="border-b border-slate-100 text-[10.5px] uppercase text-slate-400">
                         <tr>
                           <th className="py-1.5">{isBn ? 'আগের মাস' : 'Origin Month'}</th>
                           <th className="py-1.5">{isBn ? 'ভাড়া' : 'Rent'}</th>
@@ -1406,12 +1528,12 @@ export function MonthlyRecordsPage() {
                       <tbody className="divide-y divide-slate-100">
                         {activeBill.previousOutstandingBreakdown.map((item) => (
                           <tr key={item.billId || item.billingMonth}>
-                            <td className="py-2 font-medium">{item.billingMonth}</td>
-                            <td className="py-2">{formatCurrency(item.unpaidRent)}</td>
-                            <td className="py-2">{formatCurrency(item.unpaidElectricity)}</td>
-                            <td className="py-2">{formatCurrency(item.unpaidWifi)}</td>
-                            <td className="py-2">{formatCurrency(item.unpaidOther)}</td>
-                            <td className="py-2 text-right font-semibold text-amber-700">
+                            <td className="py-1.5 font-medium">{item.billingMonth}</td>
+                            <td className="py-1.5">{formatCurrency(item.unpaidRent)}</td>
+                            <td className="py-1.5">{formatCurrency(item.unpaidElectricity)}</td>
+                            <td className="py-1.5">{formatCurrency(item.unpaidWifi)}</td>
+                            <td className="py-1.5">{formatCurrency(item.unpaidOther)}</td>
+                            <td className="py-1.5 text-right font-semibold text-amber-700">
                               {formatCurrency(item.unpaidTotal)}
                             </td>
                           </tr>
@@ -1424,23 +1546,25 @@ export function MonthlyRecordsPage() {
             </div>
 
             {/* Additional Charges & Discounts/Adjustments */}
-            <div className="mt-5 grid gap-5 lg:grid-cols-2">
+            <div className="mt-3.5 sm:mt-5 grid gap-3 sm:gap-5 lg:grid-cols-2">
               {/* D. Additional Charges */}
-              <div className="rounded-xl border border-slate-200 p-4">
+              <div className="rounded-xl border border-slate-200 p-3 sm:p-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-semibold text-slate-900">
-                    D. Additional Charges ({formatCurrency(activeBill.totalAdditionalCharges)})
+                  <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                    {isBn
+                      ? `অতিরিক্ত চার্জ (${formatCurrency(activeBill.totalAdditionalCharges)})`
+                      : `D. Additional Charges (${formatCurrency(activeBill.totalAdditionalCharges)})`}
                   </h4>
                 </div>
-                <div className="mt-3 space-y-2">
+                <div className="mt-2.5 space-y-2">
                   {activeBill.additionalCharges.map((charge) => (
                     <div
                       key={charge._id}
-                      className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                      className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2 text-xs"
                     >
                       <div>
                         <p className="font-medium text-slate-800">{charge.description}</p>
-                        <p className="text-[11px] text-slate-400">
+                        <p className="text-[10.5px] text-slate-400">
                           {charge.date}
                           {charge.notes ? ` · ${charge.notes}` : ''}
                         </p>
@@ -1461,27 +1585,29 @@ export function MonthlyRecordsPage() {
                     </div>
                   ))}
                   {activeBill.additionalCharges.length === 0 && (
-                    <p className="text-xs text-slate-400">No additional charges recorded.</p>
+                    <p className="text-xs text-slate-400">
+                      {isBn ? 'কোনো অতিরিক্ত চার্জ নেই।' : 'No additional charges recorded.'}
+                    </p>
                   )}
                 </div>
 
                 {!activeBill.isLocked && (
-                  <div className="mt-3 grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-3">
+                  <div className="mt-2.5 grid grid-cols-2 gap-1.5 border-t border-slate-100 pt-2.5 sm:grid-cols-3">
                     <input
                       type="text"
-                      placeholder="Description (e.g. Repair)"
+                      placeholder={isBn ? 'বিবরণ (যেমন: মেরামত)' : 'Description (e.g. Repair)'}
                       value={newChargeDesc}
                       onChange={(e) => setNewChargeDesc(e.target.value)}
-                      className="h-8 rounded border border-slate-200 px-2.5 text-xs"
+                      className="col-span-2 sm:col-span-1 h-8 rounded border border-slate-200 px-2 text-xs"
                     />
                     <input
                       type="number"
                       min="0.01"
                       step="0.01"
-                      placeholder="Amount (৳)"
+                      placeholder={isBn ? 'টাকা (৳)' : 'Amount (৳)'}
                       value={newChargeAmount}
                       onChange={(e) => setNewChargeAmount(e.target.value)}
-                      className="h-8 rounded border border-slate-200 px-2.5 text-xs"
+                      className="h-8 rounded border border-slate-200 px-2 text-xs"
                     />
                     <Button
                       size="xs"
@@ -1502,37 +1628,41 @@ export function MonthlyRecordsPage() {
                         }
                       }}
                     >
-                      <Plus className="size-3" /> Add Charge
+                      <Plus className="size-3" /> {isBn ? 'যোগ করুন' : 'Add Charge'}
                     </Button>
                   </div>
                 )}
               </div>
 
               {/* E. Discounts & Adjustments */}
-              <div className="rounded-xl border border-slate-200 p-4">
+              <div className="rounded-xl border border-slate-200 p-3 sm:p-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-semibold text-slate-900">
+                  <h4 className="text-xs sm:text-sm font-bold text-slate-900">
                     {isBn ? 'ডিসকাউন্ট ও অ্যাডজাস্টমেন্ট' : 'Discounts & Adjustments'}
                   </h4>
-                  <span className="text-xs text-slate-500">
+                  <span className="text-[11px] text-slate-500">
                     +{formatCurrency(activeBill.totalPositiveAdjustments)} / -
                     {formatCurrency(activeBill.totalDiscounts + activeBill.totalNegativeAdjustments)}
                   </span>
                 </div>
-                <div className="mt-3 space-y-2">
+                <div className="mt-2.5 space-y-2">
                   {activeBill.adjustments.map((adj) => (
                     <div
                       key={adj._id}
-                      className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                      className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2 text-xs"
                     >
                       <div>
                         <p className="font-medium text-slate-800">
                           <span className="mr-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] uppercase">
-                            {adj.type}
+                            {adj.type === 'discount'
+                              ? isBn ? 'ডিসকাউন্ট' : 'Discount'
+                              : adj.type === 'positive'
+                                ? isBn ? 'যোগ' : 'Plus'
+                                : isBn ? 'বিয়োগ' : 'Minus'}
                           </span>
                           {adj.description}
                         </p>
-                        <p className="text-[11px] text-slate-400">
+                        <p className="text-[10.5px] text-slate-400">
                           {adj.date}
                           {adj.notes ? ` · ${adj.notes}` : ''}
                         </p>
@@ -1560,36 +1690,38 @@ export function MonthlyRecordsPage() {
                     </div>
                   ))}
                   {activeBill.adjustments.length === 0 && (
-                    <p className="text-xs text-slate-400">No discounts or adjustments applied.</p>
+                    <p className="text-xs text-slate-400">
+                      {isBn ? 'কোনো ডিসকাউন্ট বা অ্যাডজাস্টমেন্ট নেই।' : 'No discounts or adjustments applied.'}
+                    </p>
                   )}
                 </div>
 
                 {!activeBill.isLocked && (
-                  <div className="mt-3 grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-4">
+                  <div className="mt-2.5 grid grid-cols-2 gap-1.5 border-t border-slate-100 pt-2.5 sm:grid-cols-4">
                     <select
                       value={newAdjType}
                       onChange={(e) => setNewAdjType(e.target.value as typeof newAdjType)}
                       className="h-8 rounded border border-slate-200 bg-white px-2 text-xs"
                     >
-                      <option value="discount">Discount (-)</option>
-                      <option value="negative">Negative Adj (-)</option>
-                      <option value="positive">Positive Adj (+)</option>
+                      <option value="discount">{isBn ? 'ডিসকাউন্ট (-)' : 'Discount (-)'}</option>
+                      <option value="negative">{isBn ? 'মাইনাস (-)' : 'Negative Adj (-)'}</option>
+                      <option value="positive">{isBn ? 'প্লাস (+)' : 'Positive Adj (+)'}</option>
                     </select>
                     <input
                       type="text"
-                      placeholder="Reason / Description"
+                      placeholder={isBn ? 'কারণ / বিবরণ' : 'Reason / Description'}
                       value={newAdjDesc}
                       onChange={(e) => setNewAdjDesc(e.target.value)}
-                      className="h-8 rounded border border-slate-200 px-2.5 text-xs"
+                      className="h-8 rounded border border-slate-200 px-2 text-xs"
                     />
                     <input
                       type="number"
                       min="0.01"
                       step="0.01"
-                      placeholder="Amount (৳)"
+                      placeholder={isBn ? 'টাকা (৳)' : 'Amount (৳)'}
                       value={newAdjAmount}
                       onChange={(e) => setNewAdjAmount(e.target.value)}
-                      className="h-8 rounded border border-slate-200 px-2.5 text-xs"
+                      className="h-8 rounded border border-slate-200 px-2 text-xs"
                     />
                     <Button
                       size="xs"
@@ -1611,7 +1743,7 @@ export function MonthlyRecordsPage() {
                         }
                       }}
                     >
-                      <Plus className="size-3" /> Apply
+                      <Plus className="size-3" /> {isBn ? 'প্রয়োগ' : 'Apply'}
                     </Button>
                   </div>
                 )}
@@ -1619,81 +1751,134 @@ export function MonthlyRecordsPage() {
             </div>
 
             {/* Payments History for this Bill */}
-            <div className="mt-5 rounded-xl border border-slate-200 p-4">
-              <h4 className="text-sm font-semibold text-slate-900">
+            <div className="mt-3.5 sm:mt-5 rounded-xl border border-slate-200 p-3 sm:p-4">
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
                 {isBn ? 'এই বিলে জমা হওয়া পেমেন্ট' : 'Payments Recorded on This Bill'}
               </h4>
               {billPayments.length === 0 ? (
-                <p className="mt-2 text-xs text-slate-400">No payments recorded for this bill yet.</p>
+                <p className="mt-2 text-xs text-slate-400">
+                  {isBn ? 'এই বিলে এখনো কোনো পেমেন্ট জমা হয়নি।' : 'No payments recorded for this bill yet.'}
+                </p>
               ) : (
-                <div className="mt-3 overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-100 text-[11px] uppercase text-slate-400">
-                      <tr>
-                        <th className="py-2">{isBn ? 'তারিখ' : 'Date'}</th>
-                        <th className="py-2">{isBn ? 'টাকা' : 'Amount'}</th>
-                        <th className="py-2">{isBn ? 'মাধ্যম / নোট' : 'Method / Ref'}</th>
-                        <th className="py-2">{isBn ? 'ভাড়া' : 'Rent'}</th>
-                        <th className="py-2">{isBn ? 'বিদ্যুৎ' : 'Elec.'}</th>
-                        <th className="py-2">{isBn ? 'ওয়াইফাই' : 'WiFi'}</th>
-                        <th className="py-2">{isBn ? 'অন্যান্য' : 'Other'}</th>
-                        <th className="py-2">{isBn ? 'আগের বকেয়া' : 'Prev. Due'}</th>
-                        <th className="py-2">{isBn ? 'অগ্রিম' : 'Advance'}</th>
-                        <th className="py-2">{isBn ? 'অবস্থা' : 'Status'}</th>
-                        <th className="py-2 text-right">{isBn ? 'অ্যাকশন' : 'Action'}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {billPayments.map((pmt) => (
-                        <tr key={pmt._id} className={pmt.status === 'reversed' ? 'opacity-50' : ''}>
-                          <td className="py-2">{pmt.paymentDate}</td>
-                          <td className="py-2 font-semibold">{formatCurrency(pmt.amountReceived)}</td>
-                          <td className="py-2">
-                            {pmt.paymentMethod}
-                            {pmt.transactionReference ? ` · ${pmt.transactionReference}` : ''}
-                          </td>
-                          <td className="py-2">{formatCurrency(pmt.rentAllocation)}</td>
-                          <td className="py-2">{formatCurrency(pmt.electricityAllocation)}</td>
-                          <td className="py-2">{formatCurrency(pmt.wifiAllocation)}</td>
-                          <td className="py-2">{formatCurrency(pmt.otherAllocation)}</td>
-                          <td className="py-2">{formatCurrency(pmt.previousDueAllocation)}</td>
-                          <td className="py-2">{formatCurrency(pmt.advanceAllocation)}</td>
-                          <td className="py-2">
-                            {pmt.status === 'reversed' ? (
-                              <span className="text-rose-600" title={pmt.reversalReason}>
-                                Reversed
-                              </span>
-                            ) : (
-                              <span className="text-emerald-700">Completed</span>
-                            )}
-                          </td>
-                          <td className="py-2 text-right">
-                            {pmt.status === 'completed' && !activeBill.isLocked && (
-                              <Button
-                                size="xs"
-                                variant="ghost"
-                                onClick={() => {
-                                  setReversingPaymentId(pmt._id)
-                                  setReversalReason('')
-                                }}
-                              >
-                                <RotateCcw className="size-3" /> Reverse
-                              </Button>
-                            )}
-                          </td>
+                <>
+                  {/* Mobile Compact Payment Cards */}
+                  <div className="mt-2.5 space-y-2 sm:hidden">
+                    {billPayments.map((pmt) => (
+                      <div
+                        key={pmt._id}
+                        className={`rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 text-xs ${
+                          pmt.status === 'reversed' ? 'opacity-50' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-emerald-700">
+                              +{formatCurrency(pmt.amountReceived)}
+                            </span>
+                            <span className="ml-1.5 text-[11px] text-slate-500">
+                              {pmt.paymentDate} · {pmt.paymentMethod}
+                            </span>
+                          </div>
+                          {pmt.status === 'reversed' ? (
+                            <span className="text-[10.5px] font-semibold text-rose-600">
+                              {isBn ? 'বাতিল' : 'Reversed'}
+                            </span>
+                          ) : !activeBill.isLocked ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReversingPaymentId(pmt._id)
+                                setReversalReason('')
+                              }}
+                              className="inline-flex items-center gap-0.5 rounded-md border border-rose-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-rose-600"
+                            >
+                              <RotateCcw className="size-2.5" /> {isBn ? 'বাতিল' : 'Undo'}
+                            </button>
+                          ) : null}
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-500">
+                          {pmt.rentAllocation > 0 && <span>{isBn ? 'ভাড়া' : 'Rent'}: {formatCurrency(pmt.rentAllocation)}</span>}
+                          {pmt.electricityAllocation > 0 && <span>{isBn ? 'বিদ্যুৎ' : 'Elec'}: {formatCurrency(pmt.electricityAllocation)}</span>}
+                          {pmt.wifiAllocation > 0 && <span>{isBn ? 'ওয়াইফাই' : 'WiFi'}: {formatCurrency(pmt.wifiAllocation)}</span>}
+                          {pmt.previousDueAllocation > 0 && <span>{isBn ? 'পূর্বের' : 'Prev'}: {formatCurrency(pmt.previousDueAllocation)}</span>}
+                          {pmt.advanceAllocation > 0 && <span>{isBn ? 'অগ্রিম' : 'Adv'}: {formatCurrency(pmt.advanceAllocation)}</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden sm:block mt-3 overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-100 text-[11px] uppercase text-slate-400">
+                        <tr>
+                          <th className="py-2">{isBn ? 'তারিখ' : 'Date'}</th>
+                          <th className="py-2">{isBn ? 'টাকা' : 'Amount'}</th>
+                          <th className="py-2">{isBn ? 'মাধ্যম / নোট' : 'Method / Ref'}</th>
+                          <th className="py-2">{isBn ? 'ভাড়া' : 'Rent'}</th>
+                          <th className="py-2">{isBn ? 'বিদ্যুৎ' : 'Elec.'}</th>
+                          <th className="py-2">{isBn ? 'ওয়াইফাই' : 'WiFi'}</th>
+                          <th className="py-2">{isBn ? 'অন্যান্য' : 'Other'}</th>
+                          <th className="py-2">{isBn ? 'আগের বকেয়া' : 'Prev. Due'}</th>
+                          <th className="py-2">{isBn ? 'অগ্রিম' : 'Advance'}</th>
+                          <th className="py-2">{isBn ? 'অবস্থা' : 'Status'}</th>
+                          <th className="py-2 text-right">{isBn ? 'অ্যাকশন' : 'Action'}</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {billPayments.map((pmt) => (
+                          <tr key={pmt._id} className={pmt.status === 'reversed' ? 'opacity-50' : ''}>
+                            <td className="py-2">{pmt.paymentDate}</td>
+                            <td className="py-2 font-semibold">{formatCurrency(pmt.amountReceived)}</td>
+                            <td className="py-2">
+                              {pmt.paymentMethod}
+                              {pmt.transactionReference ? ` · ${pmt.transactionReference}` : ''}
+                            </td>
+                            <td className="py-2">{formatCurrency(pmt.rentAllocation)}</td>
+                            <td className="py-2">{formatCurrency(pmt.electricityAllocation)}</td>
+                            <td className="py-2">{formatCurrency(pmt.wifiAllocation)}</td>
+                            <td className="py-2">{formatCurrency(pmt.otherAllocation)}</td>
+                            <td className="py-2">{formatCurrency(pmt.previousDueAllocation)}</td>
+                            <td className="py-2">{formatCurrency(pmt.advanceAllocation)}</td>
+                            <td className="py-2">
+                              {pmt.status === 'reversed' ? (
+                                <span className="text-rose-600" title={pmt.reversalReason}>
+                                  {isBn ? 'বাতিল' : 'Reversed'}
+                                </span>
+                              ) : (
+                                <span className="text-emerald-700">{isBn ? 'সম্পন্ন' : 'Completed'}</span>
+                              )}
+                            </td>
+                            <td className="py-2 text-right">
+                              {pmt.status === 'completed' && !activeBill.isLocked && (
+                                <Button
+                                  size="xs"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setReversingPaymentId(pmt._id)
+                                    setReversalReason('')
+                                  }}
+                                >
+                                  <RotateCcw className="size-3" /> {isBn ? 'বাতিল' : 'Reverse'}
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
 
               {reversingPaymentId && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs">
-                  <span className="font-semibold text-rose-800">Reverse payment (preserves audit record):</span>
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs">
+                  <span className="font-semibold text-rose-800">
+                    {isBn ? 'পেমেন্ট বাতিলের কারণ:' : 'Reverse payment (preserves audit record):'}
+                  </span>
                   <input
                     type="text"
-                    placeholder="Reason for reversal *"
+                    placeholder={isBn ? 'বাতিলের কারণ লিখুন *' : 'Reason for reversal *'}
                     value={reversalReason}
                     onChange={(e) => setReversalReason(e.target.value)}
                     className="h-7 flex-1 rounded border border-rose-300 bg-white px-2.5 text-xs"
