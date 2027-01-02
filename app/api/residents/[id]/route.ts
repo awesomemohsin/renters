@@ -22,7 +22,12 @@ import { recordActivity } from '@/lib/activity-log'
 import { ensureBilingualResidentFields } from '@/lib/gemini-translate'
 import { sanitizeBlobFolderName } from '@/lib/resident-i18n'
 import { connectToDatabase, isTransactionUnsupportedError } from '@/lib/mongodb'
-import { computeBillCategoryState } from '@/lib/monthly-billing'
+import {
+  computeBillCategoryState,
+  fromPaisa,
+  recalculateResidentBillChain,
+  toPaisa,
+} from '@/lib/monthly-billing'
 import { MonthlyBill } from '@/models/monthly-bill'
 import { Payment } from '@/models/payment'
 import { Resident } from '@/models/resident'
@@ -130,6 +135,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
     const session = await mongoose.startSession()
     const blobUrlsToDelete: string[] = []
+    let depositSettled = 0
+    let refundableDeposit = 0
     try {
       await session.withTransaction(async () => {
         const resident = await Resident.findById(id).session(session)
@@ -142,6 +149,144 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             throw new Error('ALREADY_VACATED')
           }
 
+          const today = new Date().toISOString().slice(0, 10)
+          const rawMoveOut = typeof body.moveOutDate === 'string' ? body.moveOutDate.trim() : ''
+          const moveOutDate = /^\d{4}-\d{2}-\d{2}$/.test(rawMoveOut) ? rawMoveOut : today
+
+          const roomDoc = resident.roomId
+            ? await Room.findById(resident.roomId).session(session)
+            : null
+
+          // Optional: Settle unpaid bills using securityDeposit before vacating
+          const currentDepositPaisa = toPaisa(resident.securityDeposit ?? 0)
+          const settleWithDeposit = Boolean(body.settleWithDeposit)
+          depositSettled = 0
+          refundableDeposit = fromPaisa(currentDepositPaisa)
+
+          if (settleWithDeposit && currentDepositPaisa > 0) {
+            const unpaidBills = await MonthlyBill.find({
+              residentId: resident._id,
+              remainingDue: { $gt: 0 },
+            })
+              .sort({ billingMonth: 1 })
+              .session(session)
+
+            const latestBill = unpaidBills[unpaidBills.length - 1]
+            const totalDuePaisa = latestBill ? toPaisa(latestBill.remainingDue) : 0
+            const requestedPaisa =
+              body.depositUsedAmount !== undefined && Number(body.depositUsedAmount) > 0
+                ? toPaisa(body.depositUsedAmount)
+                : currentDepositPaisa
+            const maxApplyPaisa = Math.min(currentDepositPaisa, requestedPaisa, totalDuePaisa)
+
+            if (maxApplyPaisa > 0 && unpaidBills.length > 0) {
+              let remainingApply = maxApplyPaisa
+              let totalElecPaisa = 0
+              let totalRentPaisa = 0
+              let totalWifiPaisa = 0
+              let totalOtherPaisa = 0
+              const allocDetails: {
+                targetBillId: mongoose.Types.ObjectId
+                billingMonth: string
+                category: 'rent' | 'electricity' | 'wifi' | 'other' | 'advance'
+                amount: number
+              }[] = []
+
+              for (const bill of unpaidBills) {
+                if (remainingApply <= 0) break
+                const cat = computeBillCategoryState(bill)
+
+                const elecPay = Math.min(remainingApply, toPaisa(cat.unpaidElectricity))
+                if (elecPay > 0) {
+                  bill.electricityPaid = fromPaisa(toPaisa(bill.electricityPaid) + elecPay)
+                  remainingApply -= elecPay
+                  totalElecPaisa += elecPay
+                  allocDetails.push({
+                    targetBillId: bill._id,
+                    billingMonth: bill.billingMonth,
+                    category: 'electricity',
+                    amount: fromPaisa(elecPay),
+                  })
+                }
+
+                const rentPay = Math.min(remainingApply, toPaisa(cat.unpaidRent))
+                if (rentPay > 0) {
+                  bill.rentPaid = fromPaisa(toPaisa(bill.rentPaid) + rentPay)
+                  remainingApply -= rentPay
+                  totalRentPaisa += rentPay
+                  allocDetails.push({
+                    targetBillId: bill._id,
+                    billingMonth: bill.billingMonth,
+                    category: 'rent',
+                    amount: fromPaisa(rentPay),
+                  })
+                }
+
+                const wifiPay = Math.min(remainingApply, toPaisa(cat.unpaidWifi))
+                if (wifiPay > 0) {
+                  bill.wifiPaid = fromPaisa(toPaisa(bill.wifiPaid) + wifiPay)
+                  remainingApply -= wifiPay
+                  totalWifiPaisa += wifiPay
+                  allocDetails.push({
+                    targetBillId: bill._id,
+                    billingMonth: bill.billingMonth,
+                    category: 'wifi',
+                    amount: fromPaisa(wifiPay),
+                  })
+                }
+
+                const otherPay = Math.min(remainingApply, toPaisa(cat.unpaidOther))
+                if (otherPay > 0) {
+                  bill.otherChargesPaid = fromPaisa(toPaisa(bill.otherChargesPaid) + otherPay)
+                  remainingApply -= otherPay
+                  totalOtherPaisa += otherPay
+                  allocDetails.push({
+                    targetBillId: bill._id,
+                    billingMonth: bill.billingMonth,
+                    category: 'other',
+                    amount: fromPaisa(otherPay),
+                  })
+                }
+
+                await bill.save({ session })
+              }
+
+              const actualAppliedPaisa = maxApplyPaisa - remainingApply
+              if (actualAppliedPaisa > 0 && latestBill) {
+                await Payment.create(
+                  [
+                    {
+                      residentId: resident._id,
+                      roomId: resident.roomId || latestBill.roomId,
+                      billId: latestBill._id,
+                      residentName: resident.fullName,
+                      roomNumber: roomDoc?.roomNumber ?? latestBill.roomNumber,
+                      paymentDate: moveOutDate,
+                      billingMonth: latestBill.billingMonth,
+                      amountReceived: fromPaisa(actualAppliedPaisa),
+                      paymentMethod: 'Advance Credit',
+                      notes: 'জামানত / সিকিউরিটি ডিপোজিট থেকে সমন্বয় (Vacate Settlement)',
+                      rentAllocation: fromPaisa(totalRentPaisa),
+                      electricityAllocation: fromPaisa(totalElecPaisa),
+                      wifiAllocation: fromPaisa(totalWifiPaisa),
+                      otherAllocation: fromPaisa(totalOtherPaisa),
+                      previousDueAllocation: 0,
+                      advanceAllocation: 0,
+                      allocationDetails: allocDetails,
+                      status: 'completed',
+                    },
+                  ],
+                  { session },
+                )
+
+                await recalculateResidentBillChain(resident._id, session)
+                depositSettled = fromPaisa(actualAppliedPaisa)
+                refundableDeposit = fromPaisa(Math.max(0, currentDepositPaisa - actualAppliedPaisa))
+                resident.securityDeposit = refundableDeposit
+              }
+            }
+          }
+
           if (resident.roomId) {
             await Room.findByIdAndUpdate(
               resident.roomId,
@@ -150,9 +295,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             )
           }
 
-          const today = new Date().toISOString().slice(0, 10)
           resident.status = 'inactive'
-          resident.moveOutDate = today
+          resident.moveOutDate = moveOutDate
           resident.wifiCharge = 0
           // Historical roomId is preserved intentionally for historical records.
 
@@ -361,12 +505,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         category: 'resident',
         summary:
           body.action === 'vacate'
-            ? `Vacated resident ${updatedResident.fullName}${rmNum ? ` from Room ${rmNum}` : ''}`
+            ? `Vacated resident ${updatedResident.fullName}${rmNum ? ` from Room ${rmNum}` : ''}${depositSettled > 0 ? ` (settled ৳${depositSettled} from deposit, refund ৳${refundableDeposit})` : ''}`
             : `Updated profile for ${updatedResident.fullName}${rmNum ? ` (Room ${rmNum})` : ''}`,
         roomNumber: rmNum,
+        amount: depositSettled > 0 ? depositSettled : null,
       })
     }
-    return NextResponse.json({ resident: updatedResident })
+    return NextResponse.json({ resident: updatedResident, depositSettled, refundableDeposit })
   } catch {
     return NextResponse.json({ error: 'Unable to update resident.' }, { status: 500 })
   }

@@ -18,6 +18,7 @@ import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { RentersShell } from '@/components/renters-shell'
 import { Button } from '@/components/ui/button'
+import { VacateResidentModal, type VacateSettlementPayload } from '@/components/vacate-resident-modal'
 import { getResidentName, getResidentNickname, pickLocalized, type ResidentEnFields } from '@/lib/resident-i18n'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
@@ -68,6 +69,7 @@ type PaymentAllocationDetail = {
 type BillHistoryItem = {
   _id: string
   billingMonth: string
+  remainingDue?: number
   totalElectricity: number
   electricityPaid: number
   previousOutstandingBreakdown?: {
@@ -340,14 +342,18 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
     setSavingEdit(false)
   }
 
-  const vacate = async () => {
+  const vacate = async (payload: VacateSettlementPayload) => {
     if (!resident) return
     setBusy(true)
     setError('')
     const r = await fetch(`/api/residents/${resident._id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'vacate' }),
+      body: JSON.stringify({
+        action: 'vacate',
+        moveOutDate: payload.moveOutDate,
+        settleWithDeposit: payload.settleWithDeposit,
+      }),
     })
     const d = await r.json()
     if (r.ok) {
@@ -1324,61 +1330,20 @@ export default function ResidentProfile({ params }: { params: Promise<{ id: stri
           )
         })()}
 
-        {/* Vacate Room Confirmation Modal */}
-        {vacateConfirmOpen && resident.status === 'active' && (
-          <div
-            role="presentation"
-            onClick={() => !busy && setVacateConfirmOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-4"
-          >
-            <div
-              role="dialog"
-              aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl border border-rose-100 space-y-4"
-            >
-              <div>
-                <h3 className="text-base font-bold text-slate-950">
-                  {lang === 'bn' ? 'রুম খালি নিশ্চিত করুন' : 'Confirm Vacate Room'}
-                </h3>
-                <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
-                  {lang === 'bn'
-                    ? `আপনি কি নিশ্চিতভাবে ${displayName}-কে ${resident.roomId ? `রুম ${formatRoomNumber(resident.roomId.roomNumber)}` : 'এই রুম'} থেকে খালি করতে চান? তাদের সকল পুরনো হিসাব ও ছবি সংরক্ষিত থাকবে।`
-                    : `Are you sure you want to vacate ${displayName} from ${resident.roomId ? `Room ${formatRoomNumber(resident.roomId.roomNumber)}` : 'this room'}? All past records and photos will be preserved.`}
-                </p>
-              </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setVacateConfirmOpen(false)}
-                >
-                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={busy}
-                  onClick={async () => {
-                    await vacate()
-                    setVacateConfirmOpen(false)
-                  }}
-                  className="bg-rose-600 text-white hover:bg-rose-700"
-                >
-                  {busy
-                    ? lang === 'bn'
-                      ? 'খালি হচ্ছে...'
-                      : 'Vacating...'
-                    : lang === 'bn'
-                      ? 'হ্যাঁ, রুম খালি করুন'
-                      : 'Yes, Vacate Room'}
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* Vacate Room & Security Deposit Settlement Modal */}
+        <VacateResidentModal
+          open={vacateConfirmOpen && resident.status === 'active'}
+          residentName={displayName}
+          roomNumber={resident.roomId?.roomNumber ?? null}
+          securityDeposit={Number(resident.securityDeposit ?? 0)}
+          totalDue={Number(bills[0]?.remainingDue ?? 0)}
+          busy={busy}
+          onClose={() => setVacateConfirmOpen(false)}
+          onConfirm={async (payload) => {
+            await vacate(payload)
+            setVacateConfirmOpen(false)
+          }}
+        />
       </main>
     </RentersShell>
   )

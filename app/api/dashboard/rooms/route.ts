@@ -47,7 +47,7 @@ export async function GET(request: Request) {
     ] = await Promise.all([
       Room.find().select('roomNumber floor status monthlyRent currentResident currentResidentNickname').sort({ roomNumber: 1 }).lean(),
       Resident.find()
-        .select('fullName nickname en phone alternativePhone email nidNumber profilePhoto partnerName spouseName partnerPhone partnerNid permanentAddress nidFront nidBack moveInDate moveOutDate rentPaymentType advanceBalance monthlyRent roomId status')
+        .select('fullName nickname en phone alternativePhone email nidNumber profilePhoto partnerName spouseName partnerPhone partnerNid permanentAddress nidFront nidBack moveInDate moveOutDate rentPaymentType advanceBalance securityDeposit monthlyRent roomId status')
         .sort({ createdAt: -1 })
         .lean(),
       SubMeter.find().select('roomId roomNumber meterNumber initialReading').sort({ roomNumber: 1 }).lean(),
@@ -209,6 +209,7 @@ export async function GET(request: Request) {
               moveInDate: resident.moveInDate || '',
               rentPaymentType: resident.rentPaymentType === 'postpaid' ? 'postpaid' : 'running',
               advanceBalance: Number(resident.advanceBalance ?? 0),
+              securityDeposit: Number(resident.securityDeposit ?? 0),
               roomHistory: resident.roomHistory || [],
               status: resident.status,
             }

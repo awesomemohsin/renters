@@ -60,6 +60,7 @@ import { QuickCollectBar } from '@/components/quick-collect-bar'
 import { QuickCollectModal, type QuickActionMode } from '@/components/quick-collect-modal'
 import { ResidentAvatar } from '@/components/resident-avatar'
 import { SearchInput } from '@/components/search-input'
+import { VacateResidentModal, type VacateSettlementPayload } from '@/components/vacate-resident-modal'
 import { getResidentName, getResidentNickname, pickLocalized, type ResidentEnFields } from '@/lib/resident-i18n'
 import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
@@ -104,6 +105,7 @@ type RoomSummary = {
     moveInDate: string
     rentPaymentType?: 'running' | 'postpaid'
     advanceBalance?: number
+    securityDeposit?: number
     monthlyRent?: number
     roomHistory?: Array<{
       roomId: string
@@ -623,7 +625,7 @@ export function DashboardPage() {
     setVacateConfirmOpen(true)
   }
 
-  const executeVacateRenter = async () => {
+  const executeVacateRenter = async (payload: VacateSettlementPayload) => {
     if (!activeRoom || !activeRoom.resident) return
     setVacateConfirmOpen(false)
 
@@ -634,7 +636,11 @@ export function DashboardPage() {
       const res = await fetch(`/api/residents/${activeRoom.resident._id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'vacate' }),
+        body: JSON.stringify({
+          action: 'vacate',
+          moveOutDate: payload.moveOutDate,
+          settleWithDeposit: payload.settleWithDeposit,
+        }),
       })
 
       const result = await res.json()
@@ -2214,22 +2220,16 @@ export function DashboardPage() {
         onClose={() => setLightboxImage(null)}
       />
 
-      {/* Centered Vacate Renter Confirmation */}
-      <ConfirmDialog
+      {/* Vacate Renter & Security Deposit Settlement Modal */}
+      <VacateResidentModal
         open={vacateConfirmOpen && Boolean(activeRoom?.resident)}
-        title={lang === 'bn' ? 'ভাড়াটিয়া রুম ছাড়ার নিশ্চিতকরণ' : 'Confirm Vacate Resident'}
-        message={
-          activeRoom?.resident
-            ? lang === 'bn'
-              ? `আপনি কি নিশ্চিত যে ${activeRoom.resident.fullName} (রুম ${formatRoomNumber(activeRoom.roomNumber)}) রুম ছেড়ে দিচ্ছেন? তাদের পুরনো বিল, পেমেন্ট ও ডকুমেন্ট স্থায়ীভাবে ইতিহাসে সংরক্ষিত থাকবে।`
-              : `Are you sure you want to vacate ${activeRoom.resident.fullName} from Room ${formatRoomNumber(activeRoom.roomNumber)}? Their records, past bills, and documents will be preserved in room history permanently.`
-            : ''
-        }
-        confirmLabel={lang === 'bn' ? 'হ্যাঁ, খালি করুন' : 'Yes, Vacate'}
-        tone="danger"
+        residentName={activeRoom?.resident?.fullName ?? ''}
+        roomNumber={activeRoom?.roomNumber ?? null}
+        securityDeposit={Number(activeRoom?.resident?.securityDeposit ?? 0)}
+        totalDue={Number(activeRoom?.bill?.remainingDue ?? 0)}
         busy={vacatingRenter}
+        onClose={() => setVacateConfirmOpen(false)}
         onConfirm={executeVacateRenter}
-        onCancel={() => setVacateConfirmOpen(false)}
       />
     </div>
   )
