@@ -281,11 +281,13 @@ export function MonthlyRecordsPage() {
   const [quickRooms, setQuickRooms] = useState<QuickRoomItem[]>([])
   const [quickActionMode, setQuickActionMode] = useState<QuickActionMode | null>(null)
 
-  const loadWorkspace = useCallback(async (month: string) => {
-    setLoading(true)
+  const loadWorkspace = useCallback(async (month: string, silent = false) => {
+    if (!silent) setLoading(true)
     setError('')
     try {
-      const response = await fetch(`/api/monthly-bills?month=${encodeURIComponent(month)}`)
+      const response = await fetch(`/api/monthly-bills?month=${encodeURIComponent(month)}`, {
+        cache: 'no-store',
+      })
       const data = await response.json()
       if (!response.ok) {
         setError(data.error ?? 'Failed to load monthly billing workspace.')
@@ -300,24 +302,28 @@ export function MonthlyRecordsPage() {
     } catch {
       setError('Unable to load monthly billing workspace.')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
+    }
+  }, [])
+
+  const refreshQuickRooms = useCallback(async (month: string) => {
+    try {
+      const roomsRes = await fetch(`/api/dashboard/rooms?month=${encodeURIComponent(month)}`, {
+        cache: 'no-store',
+      })
+      if (roomsRes.ok) {
+        const roomsData = await roomsRes.json()
+        setQuickRooms(roomsData.rooms ?? [])
+      }
+    } catch {
+      // ignore
     }
   }, [])
 
   const openQuickCollect = useCallback(async (mode: QuickActionMode) => {
-    if (quickRooms.length === 0) {
-      try {
-        const roomsRes = await fetch(`/api/dashboard/rooms?month=${encodeURIComponent(selectedMonth)}`)
-        if (roomsRes.ok) {
-          const roomsData = await roomsRes.json()
-          setQuickRooms(roomsData.rooms ?? [])
-        }
-      } catch {
-        // ignore
-      }
-    }
+    await refreshQuickRooms(selectedMonth)
     setQuickActionMode(mode)
-  }, [quickRooms.length, selectedMonth])
+  }, [refreshQuickRooms, selectedMonth])
 
   useEffect(() => {
     setQuickRooms([])
@@ -1797,7 +1803,12 @@ export function MonthlyRecordsPage() {
           rooms={quickRooms}
           selectedMonth={selectedMonth}
           onClose={() => setQuickActionMode(null)}
-          onCompleted={() => loadWorkspace(selectedMonth)}
+          onCompleted={async () => {
+            await Promise.all([
+              loadWorkspace(selectedMonth, true),
+              refreshQuickRooms(selectedMonth),
+            ])
+          }}
         />
       )}
 
