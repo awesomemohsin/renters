@@ -44,6 +44,7 @@ export function PushNotificationToggle({ compact = false }: { compact?: boolean 
     setStatusMsg('')
 
     try {
+      await navigator.serviceWorker.register('/sw.js').catch(() => {})
       const reg = await navigator.serviceWorker.ready
       if (subscribed) {
         const existing = await reg.pushManager.getSubscription()
@@ -68,11 +69,26 @@ export function PushNotificationToggle({ compact = false }: { compact?: boolean 
           )
           return
         }
-        const key = publicKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || ''
+        let key = (publicKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || '').trim()
+        if (!key) {
+          const cfgRes = await fetch('/api/push/subscribe', { cache: 'no-store' })
+          if (cfgRes.ok) {
+            const cfg = await cfgRes.json()
+            key = String(cfg.publicKey || '').trim()
+            if (key) setPublicKey(key)
+          }
+        }
         if (!key) {
           setStatusMsg(isBn ? 'VAPID কী সেট করা নেই।' : 'Push keys not configured.')
           return
         }
+
+        // Clear any stale browser subscription (avoids InvalidStateError if VAPID key changed)
+        const staleSub = await reg.pushManager.getSubscription()
+        if (staleSub) {
+          await staleSub.unsubscribe().catch(() => {})
+        }
+
         const sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(key) as BufferSource,
@@ -83,13 +99,21 @@ export function PushNotificationToggle({ compact = false }: { compact?: boolean 
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'subscribe', subscription: json }),
         })
-        if (!res.ok) throw new Error('Failed to save')
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}))
+          throw new Error(errJson.error || `Server error (${res.status})`)
+        }
         setSubscribed(true)
         setEndpoint(sub.endpoint)
         setStatusMsg(isBn ? 'রিমাইন্ডার চালু হয়েছে!' : 'Reminders enabled!')
       }
-    } catch {
-      setStatusMsg(isBn ? 'চালু করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।' : 'Unable to update notifications.')
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : ''
+      setStatusMsg(
+        isBn
+          ? `চালু করতে সমস্যা হয়েছে${detail ? `: ${detail}` : '। আবার চেষ্টা করুন।'}`
+          : `Unable to update notifications${detail ? `: ${detail}` : '.'}`,
+      )
     } finally {
       setBusy(false)
     }
