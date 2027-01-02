@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, DollarSign, Sparkles, X } from 'lucide-react'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { Button } from '@/components/ui/button'
+import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
 export type CollectibleBillTarget = {
@@ -59,10 +60,12 @@ export function CollectPaymentModal({
   const requestClose = () => {
     if (hasUnsaved) {
       setShowUnsavedConfirm(true)
-      return
+      return false
     }
     onClose()
   }
+
+  useModalBackHandler(Boolean(target), requestClose)
 
   useEffect(() => {
     if (!target) return

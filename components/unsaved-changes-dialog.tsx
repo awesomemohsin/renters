@@ -3,6 +3,7 @@
 import { AlertTriangle } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
 import { Button } from '@/components/ui/button'
+import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 
 type UnsavedChangesDialogProps = {
   open: boolean
@@ -23,6 +24,11 @@ export function UnsavedChangesDialog({
 }: UnsavedChangesDialogProps) {
   const { lang } = useLanguage()
   const isBn = lang === 'bn'
+
+  useModalBackHandler(open, () => {
+    if (saving) return false
+    onCancel()
+  })
 
   if (!open) return null
 

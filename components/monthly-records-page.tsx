@@ -21,11 +21,14 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { AutoDismissBanner } from '@/components/auto-dismiss-banner'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
 import { useLanguage } from '@/components/language-provider'
+import { MonthPicker } from '@/components/month-picker'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { QuickCollectModal, type QuickActionMode, type QuickRoomItem } from '@/components/quick-collect-modal'
 import { Button } from '@/components/ui/button'
+import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 import { buildWhatsAppBillUrl } from '@/lib/whatsapp-bill'
 
@@ -260,6 +263,9 @@ export function MonthlyRecordsPage() {
   const [billDetailError, setBillDetailError] = useState('')
   const [billActionBusy, setBillActionBusy] = useState(false)
 
+  useModalBackHandler(generateOpen, () => setGenerateOpen(false))
+  useModalBackHandler(Boolean(activeBillId), () => setActiveBillId(null))
+
   // Detailed bill forms
   const [wifiEditValue, setWifiEditValue] = useState('')
   const [newChargeDesc, setNewChargeDesc] = useState('')
@@ -356,24 +362,6 @@ export function MonthlyRecordsPage() {
       loadBillPayments(activeBill._id)
     }
   }, [activeBill, loadBillPayments])
-
-  const monthOptions = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const preset of PRESET_MONTHS) {
-      map.set(preset.value, preset.label)
-    }
-    for (const m of workspace?.availableMonths ?? []) {
-      if (!map.has(m)) {
-        map.set(m, formatMonthLabel(m))
-      }
-    }
-    if (!map.has(selectedMonth)) {
-      map.set(selectedMonth, formatMonthLabel(selectedMonth))
-    }
-    return Array.from(map.entries())
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.value.localeCompare(b.value))
-  }, [workspace?.availableMonths, selectedMonth])
 
   const filteredBills = useMemo(() => {
     const list = workspace?.bills ?? []
@@ -555,29 +543,12 @@ export function MonthlyRecordsPage() {
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-3 w-full lg:w-auto">
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-xs flex-1 sm:flex-initial min-w-0">
-            <select
-              aria-label="Select billing month"
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="h-7 sm:h-8 flex-1 sm:flex-initial rounded-lg bg-transparent px-1.5 sm:px-2 text-[11px] sm:text-sm font-medium text-slate-800 outline-none min-w-0"
-            >
-              {monthOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label="Custom billing month"
-              type="month"
-              value={selectedMonth}
-              onChange={(e) => {
-                if (e.target.value) setSelectedMonth(e.target.value)
-              }}
-              className="hidden sm:block h-8 rounded-lg border border-slate-200 px-2 text-xs text-slate-600"
-            />
-          </div>
+          <MonthPicker
+            value={selectedMonth}
+            onChange={setSelectedMonth}
+            tone="indigo"
+            className="flex-1 sm:flex-initial min-w-0"
+          />
 
           <Button
             size="sm"
@@ -654,16 +625,7 @@ export function MonthlyRecordsPage() {
         </div>
       )}
 
-      {notice && (
-        <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="size-3.5" /> {notice}
-          </span>
-          <button type="button" onClick={() => setNotice('')} className="text-emerald-700 hover:text-emerald-950 font-semibold shrink-0">
-            {isBn ? 'বন্ধ' : 'Dismiss'}
-          </button>
-        </div>
-      )}
+      <AutoDismissBanner message={notice} onClear={() => setNotice('')} className="mt-2.5" />
 
       {error && (
         <div className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">

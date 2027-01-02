@@ -48,12 +48,15 @@ import {
   Zap,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { MonthPicker } from '@/components/month-picker'
 import { MonthlyLedgerList } from '@/components/monthly-ledger-list'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { QuickCollectModal, type QuickActionMode } from '@/components/quick-collect-modal'
+import { ResidentAvatar } from '@/components/resident-avatar'
 import { getResidentName, getResidentNickname, pickLocalized, type ResidentEnFields } from '@/lib/resident-i18n'
+import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 import { buildWhatsAppBillUrl } from '@/lib/whatsapp-bill'
 
@@ -212,6 +215,9 @@ export function DashboardPage() {
   const [activeRoom, setActiveRoom] = useState<RoomSummary | null>(null)
   const [drawerTab, setDrawerTab] = useState<'renter' | 'rent' | 'electricity' | 'wifi'>('renter')
   const [drawerRemainingAction, setDrawerRemainingAction] = useState<'due' | 'adjustment'>('due')
+
+  useModalBackHandler(Boolean(activeRoom), () => setActiveRoom(null))
+  useModalBackHandler(Boolean(lightboxImage), () => setLightboxImage(null))
 
   // --- Renter Form State (Add Renter) ---
   const [renterName, setRenterName] = useState('')
@@ -944,29 +950,23 @@ export function DashboardPage() {
           </p>
         </div>
 
-        {/* Month Picker Pills */}
-        <div className="flex items-center gap-1 rounded-xl border border-indigo-200/80 bg-white p-1 shadow-xs shrink-0">
-          <Calendar className="ml-1 size-3.5 text-indigo-500 shrink-0" />
-          <select
-            value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            className="cursor-pointer bg-transparent py-0.5 pr-1 text-xs font-semibold text-slate-800 focus:outline-none sm:text-sm"
-          >
-            {data?.availableMonths.map((m) => (
-              <option key={m} value={m}>
-                {formatBillingMonth(m)}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => loadDashboard(selectedMonth)}
-            title="Refresh dashboard"
-            className="rounded-lg p-1 text-indigo-500 hover:bg-indigo-50 hover:text-indigo-700 transition"
-          >
-            <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
+        {/* Month Picker Pill */}
+        <MonthPicker
+          value={selectedMonth}
+          onChange={setSelectedMonth}
+          tone="indigo"
+          className="shrink-0"
+          trailing={
+            <button
+              type="button"
+              onClick={() => loadDashboard(selectedMonth)}
+              title="Refresh dashboard"
+              className="rounded-lg p-1 text-indigo-500 hover:bg-indigo-50 hover:text-indigo-700 transition"
+            >
+              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          }
+        />
       </div>
 
       {/* ----------------- TOP QUICK COLLECT & ENTRY ACTIONS (Vibrant & Unclipped) ----------------- */}
@@ -1172,25 +1172,14 @@ export function DashboardPage() {
                 <div className="flex items-start justify-between gap-1.5">
                   <div className="flex items-center gap-2 min-w-0">
                     {/* Renter Photo / Avatar Thumbnail */}
-                    {isOccupied && room.resident?.photoUrl ? (
-                      <img
-                        src={room.resident.photoUrl}
-                        alt={room.resident.fullName}
-                        loading="lazy"
-                        decoding="async"
-                        className="size-8 sm:size-10 rounded-xl sm:rounded-2xl object-cover border-2 border-indigo-100 shadow-xs shrink-0"
-                      />
-                    ) : (
-                      <div
-                        className={`flex size-8 sm:size-10 items-center justify-center rounded-xl sm:rounded-2xl font-bold text-xs shadow-xs shrink-0 ${
-                          isOccupied
-                            ? 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white'
-                            : 'bg-slate-100 text-slate-600 border border-slate-200'
-                        }`}
-                      >
-                        {formatRoomNumber(room.roomNumber)}
-                      </div>
-                    )}
+                    <ResidentAvatar
+                      photoUrl={isOccupied ? room.resident?.photoUrl : null}
+                      roomNumber={room.roomNumber}
+                      name={room.resident?.fullName}
+                      size="md"
+                      shape="rounded"
+                      tone={isOccupied ? 'indigo' : 'slate'}
+                    />
                     <div className="min-w-0">
                       <h2 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
                         {isOccupied && room.resident?.nickname

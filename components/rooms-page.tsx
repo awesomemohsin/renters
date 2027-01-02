@@ -8,6 +8,7 @@ import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhoneActions } from '@/components/phone-actions'
 import { Button } from '@/components/ui/button'
 import { pickLocalized } from '@/lib/resident-i18n'
+import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
 type PastRoomResident = {
@@ -81,6 +82,12 @@ export function RoomsPage() {
   useEffect(() => {
     loadRooms()
   }, [])
+
+  useModalBackHandler(Boolean(selectedRoom), () => setSelectedRoom(null))
+  useModalBackHandler(bulkOpen, () => {
+    if (savingBulk) return false
+    setBulkOpen(false)
+  })
 
   const filteredRooms = useMemo(
     () => (selectedFloor ? rooms.filter((room) => room.floor === selectedFloor) : rooms),

@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import { Eye, Image as ImageIcon, ImagePlus, Loader2, RotateCw, Trash2, X } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 
 type PhotoUploadFieldProps = {
   label: string
@@ -41,6 +42,8 @@ export function PhotoUploadField({
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [lightboxOpen, setLightboxOpen] = useState(false)
+
+  useModalBackHandler(lightboxOpen, () => setLightboxOpen(false))
 
   const rotateImageUrl90 = async (src: string): Promise<File> => {
     const res = await fetch(src)

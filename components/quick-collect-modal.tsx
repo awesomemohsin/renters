@@ -17,6 +17,7 @@ import { useLanguage } from '@/components/language-provider'
 import { RoomRenterPicker } from '@/components/room-renter-picker'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
+import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatRoomNumber } from '@/lib/utils'
 
 export type QuickActionMode = 'rent' | 'electricity' | 'wifi' | 'all' | 'advance' | 'reading'
@@ -271,10 +272,12 @@ export function QuickCollectModal({
   const requestClose = () => {
     if (hasUnsavedAmount) {
       setPendingAction(() => () => onClose())
-      return
+      return false
     }
     onClose()
   }
+
+  useModalBackHandler(true, requestClose)
 
   const handleApplyAdvanceHere = async () => {
     if (!selectedRoom?.resident) return

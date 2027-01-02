@@ -23,9 +23,11 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { MonthPicker } from '@/components/month-picker'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { RoomRenterPicker } from '@/components/room-renter-picker'
 import { Button } from '@/components/ui/button'
+import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
 
 type RoomRef = {
@@ -376,6 +378,13 @@ export function UtilitiesPage() {
     Record<string, { billAmount: string; billDate: string; billReference: string }>
   >({})
   const qbAmountInputRef = useRef<HTMLInputElement>(null)
+
+  useModalBackHandler(quickReadingOpen, () => setQuickReadingOpen(false))
+  useModalBackHandler(quickBillOpen, () => setQuickBillOpen(false))
+  useModalBackHandler(finalizeConfirmOpen, () => setFinalizeConfirmOpen(false))
+  useModalBackHandler(reopenModalOpen, () => setReopenModalOpen(false))
+  useModalBackHandler(Boolean(editingMainMeter), () => setEditingMainMeter(null))
+  useModalBackHandler(Boolean(editingSubMeter), () => setEditingSubMeter(null))
 
   const selectQuickReadingRoom = (
     row: MonthlyRoomRow,
@@ -1418,18 +1427,12 @@ export function UtilitiesPage() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          <div className="flex items-center gap-1 rounded-xl border border-amber-200 bg-white px-2.5 py-1 shadow-2xs">
-            <CalendarDays className="size-3.5 text-amber-600 shrink-0" />
-            <input
-              aria-label="Billing month"
-              type="month"
-              value={selectedMonth}
-              onChange={(e) => {
-                if (e.target.value) setSelectedMonth(e.target.value)
-              }}
-              className="bg-transparent text-xs sm:text-sm font-bold text-slate-800 focus:outline-none"
-            />
-          </div>
+          <MonthPicker
+            value={selectedMonth}
+            onChange={setSelectedMonth}
+            tone="amber"
+            ariaLabel="Billing month"
+          />
         </div>
       </section>
 

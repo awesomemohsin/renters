@@ -8,6 +8,7 @@ import { SignOutButton } from './sign-out-button'
 import { TaskRemindersBanner } from './task-reminders-banner'
 import { useLanguage } from './language-provider'
 import type { TranslationKey } from '@/lib/i18n'
+import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import {
   ArrowUpRight,
   BarChart3,
@@ -81,6 +82,7 @@ export function RentersShell({
 }) {
   const pathname = usePathname() || currentPath
   const [showMoreSheet, setShowMoreSheet] = useState(false)
+  useModalBackHandler(showMoreSheet, () => setShowMoreSheet(false))
   const { lang, setLang, t } = useLanguage()
   const titleKey = pageTitleKeys[pathname]
   const headerTitle = titleKey ? t(titleKey) : title ?? t('titleOverview')

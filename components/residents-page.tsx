@@ -8,8 +8,10 @@ import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
+import { ResidentAvatar } from '@/components/resident-avatar'
 import { Button } from '@/components/ui/button'
 import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
+import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
 
 type Room = {
@@ -207,6 +209,8 @@ export function ResidentsPage() {
 
   const available = useMemo(() => rooms.filter((room) => room.status === 'vacant'), [rooms])
   const selectedRoom = rooms.find((room) => room._id === form.roomId)
+
+  useModalBackHandler(open, () => setOpen(false))
 
   const update = (key: keyof typeof empty, value: string) =>
     setForm((current) => ({ ...current, [key]: value }))
@@ -799,25 +803,14 @@ export function ResidentsPage() {
                 {/* Header: Photo + Room + Floor + Status */}
                 <div className="flex items-start justify-between gap-1">
                   <div className="flex items-center gap-2 min-w-0">
-                    {resident.profilePhoto?.url ? (
-                      <img
-                        src={resident.profilePhoto.url}
-                        alt={displayName}
-                        loading="lazy"
-                        decoding="async"
-                        className="size-8 sm:size-10 rounded-xl sm:rounded-2xl object-cover border-2 border-indigo-100 shadow-xs shrink-0"
-                      />
-                    ) : (
-                      <div
-                        className={`flex size-8 sm:size-10 items-center justify-center rounded-xl sm:rounded-2xl font-bold text-xs shadow-xs shrink-0 ${
-                          isActive
-                            ? 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white'
-                            : 'bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {resident.roomId ? formatRoomNumber(resident.roomId.roomNumber) : '—'}
-                      </div>
-                    )}
+                    <ResidentAvatar
+                      photoUrl={resident.profilePhoto?.url}
+                      roomNumber={resident.roomId?.roomNumber}
+                      name={displayName}
+                      size="md"
+                      shape="rounded"
+                      tone={isActive ? 'indigo' : 'slate'}
+                    />
                     <div className="min-w-0">
                       <h3 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug truncate">
                         {resident.roomId
