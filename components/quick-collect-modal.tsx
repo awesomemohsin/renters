@@ -18,7 +18,7 @@ import { pickNextRoomByFloor, RoomRenterPicker } from '@/components/room-renter-
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
 import { useModalBackHandler } from '@/lib/use-modal-back-handler'
-import { formatRoomNumber } from '@/lib/utils'
+import { ceilTaka, formatRoomNumber } from '@/lib/utils'
 
 export type QuickActionMode = 'rent' | 'electricity' | 'wifi' | 'all' | 'advance' | 'reading'
 
@@ -77,11 +77,6 @@ export type QuickRoomItem = {
     previousOutstanding: number
     previousOutstandingPaid?: number
   } | null
-}
-
-const ceilTaka = (v: unknown) => {
-  const n = Number(v ?? 0)
-  return !Number.isFinite(n) || n <= 0 ? 0 : Math.ceil(n - 1e-9)
 }
 
 function getCategoryDue(room: QuickRoomItem, mode: QuickActionMode): number {

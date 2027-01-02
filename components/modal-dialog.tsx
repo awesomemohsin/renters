@@ -6,7 +6,7 @@ import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 
 type ModalDialogProps = {
   open: boolean
-  onClose: () => void
+  onClose: () => boolean | void
   title?: ReactNode
   subtitle?: ReactNode
   icon?: ReactNode
@@ -40,7 +40,7 @@ export function ModalDialog({
 }: ModalDialogProps) {
   useModalBackHandler(open, () => {
     if (preventClose) return false
-    onClose()
+    return onClose()
   })
 
   if (!open) return null

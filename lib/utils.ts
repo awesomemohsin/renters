@@ -20,6 +20,15 @@ export function formatRoomNumber(roomNumber: number): string {
   return String(roomNumber).padStart(2, '0')
 }
 
+export function ceilTaka(value: unknown): number {
+  const n = Number(value ?? 0)
+  return !Number.isFinite(n) || n <= 0 ? 0 : Math.ceil(n - 1e-9)
+}
+
+export function roundMoney(value: unknown): number {
+  return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100
+}
+
 export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeftRight, ChevronRight, CircleDollarSign, DoorOpen, Pencil, StickyNote, UserPlus, Users, X, Zap, type LucideIcon } from 'lucide-react'
+import { FloorFilterPills } from '@/components/floor-filter-pills'
 import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhoneActions } from '@/components/phone-actions'
@@ -296,19 +297,8 @@ export function RoomsPage() {
         })}
       </section>
 
-      <div className="mt-2.5 sm:mt-5 grid grid-cols-6 sm:flex items-center gap-1 sm:gap-1.5" aria-label="Filter rooms by floor">
-        {floors.map((floor) => (
-          <Button
-            key={floor.value}
-            variant={selectedFloor === floor.value ? 'default' : 'outline'}
-            size="xs"
-            className="h-7 sm:h-8 px-1 sm:px-3 text-[11px] sm:text-xs"
-            onClick={() => setSelectedFloor(floor.value)}
-          >
-            <span className="sm:hidden">{floor.value === 0 ? (isBn ? 'সব' : 'All') : isBn ? `${floor.value} তলা` : `F${floor.value}`}</span>
-            <span className="hidden sm:inline">{floor.value === 0 ? (isBn ? 'সব ফ্লোর' : 'All floors') : isBn ? `${floor.value} তলা` : floor.label}</span>
-          </Button>
-        ))}
+      <div className="mt-2.5 sm:mt-5" aria-label="Filter rooms by floor">
+        <FloorFilterPills value={selectedFloor} onChange={setSelectedFloor} accent="indigo" />
       </div>
       {error && !selectedRoom && <p className="mt-2 text-xs sm:text-sm text-red-600">{error}</p>}
       <section aria-label="Rooms" className="mt-2.5 sm:mt-5 grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4">

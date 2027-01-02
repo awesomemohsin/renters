@@ -4,11 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Camera, CreditCard, Home, Loader2, Search, Sparkles, UserPlus, UserRound, X } from 'lucide-react'
 import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/collect-payment-modal'
+import { FloorFilterPills } from '@/components/floor-filter-pills'
 import { useLanguage } from '@/components/language-provider'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
 import { ResidentAvatar } from '@/components/resident-avatar'
+import { SearchInput } from '@/components/search-input'
 import { Button } from '@/components/ui/button'
 import { getResidentName, getResidentNickname, type ResidentEnFields } from '@/lib/resident-i18n'
 import { useModalBackHandler } from '@/lib/use-modal-back-handler'
@@ -742,37 +744,19 @@ export function ResidentsPage() {
 
       {/* Floor Filter Pills (Same as Home) */}
       <div className="mt-2.5 sm:mt-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="grid grid-cols-6 sm:flex items-center gap-1 sm:gap-1.5">
-          {[0, 1, 2, 3, 4, 5].map((fl) => {
-            const active = Number(floor) === fl
-            return (
-              <button
-                key={fl}
-                type="button"
-                onClick={() => setFloor(String(fl))}
-                className={`h-7 sm:h-8 rounded-full px-1 sm:px-3 text-[11px] sm:text-xs font-semibold transition text-center whitespace-nowrap ${
-                  active
-                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
-                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                {fl === 0 ? (isBn ? 'সব' : 'All') : isBn ? `${fl} তলা` : `F${fl}`}
-              </button>
-            )
-          })}
-        </div>
+        <FloorFilterPills
+          value={Number(floor) || 0}
+          onChange={(fl) => setFloor(String(fl))}
+          accent="indigo"
+        />
 
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <label className="relative flex-1 sm:w-64 min-w-0">
-            <Search aria-hidden="true" className="absolute left-2.5 top-2 sm:top-2.5 size-3.5 sm:size-4 text-slate-400" />
-            <input
-              aria-label="Search residents"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={isBn ? 'রুম, নাম বা ফোন খুঁজুন...' : 'Search room, name or phone...'}
-              className="h-8 sm:h-9 w-full rounded-xl border border-slate-200 bg-white pl-7 sm:pl-9 pr-2 text-[11px] sm:text-sm outline-none focus:border-indigo-400"
-            />
-          </label>
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder={isBn ? 'রুম, নাম বা ফোন খুঁজুন...' : 'Search room, name or phone...'}
+            className="flex-1 sm:w-64 min-w-0"
+          />
         </div>
       </div>
 
