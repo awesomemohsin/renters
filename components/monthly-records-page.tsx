@@ -608,22 +608,22 @@ export function MonthlyRecordsPage() {
       {loading && <PageLoadingOverlay />}
       {/* Compact Header & Month Selector */}
       <div className="flex flex-col justify-between gap-2 sm:gap-4 lg:flex-row lg:items-end">
-        <div>
-          <div className="hidden sm:inline-flex mb-2 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
+        <div className="hidden sm:block">
+          <div className="inline-flex mb-2 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
             <CalendarDays aria-hidden="true" className="size-3 text-slate-700" />
-            Monthly billing & due management
+            {isBn ? 'মাসিক বিল ও বকেয়া ব্যবস্থাপনা' : 'Monthly billing & due management'}
           </div>
-          <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
+          <h2 className="text-2xl lg:text-3xl font-bold tracking-tight text-slate-950">
             {isBn ? `${formatMonthLabel(selectedMonth)} বিলিং` : `${formatMonthLabel(selectedMonth)} Billing`}
           </h2>
-          <p className="hidden sm:block mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
+          <p className="mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-500">
             {isBn
               ? 'প্রতি মাসের ভাড়া ও বিদ্যুৎ বিল তৈরি করুন এবং আংশিক বা পূর্ণ পেমেন্ট আদায় করুন।'
               : 'Generate monthly bills from rent and finalized electricity shares. Collect partial or full payments with automatic carry-forward.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-3 w-full lg:w-auto">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-3 w-full lg:w-auto">
           <MonthPicker
             value={selectedMonth}
             onChange={setSelectedMonth}

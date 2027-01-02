@@ -841,10 +841,10 @@ export function WiFiManagementPage() {
   return (
     <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8">
       {loading && <PageLoadingOverlay />}
-      {/* Header + Month Picker + Add WiFi User Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-        <div>
-          <h2 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-sky-700 via-indigo-700 to-violet-700 bg-clip-text text-transparent">
+      {/* Header + Month Picker + Add WiFi User Button (Same Row on Mobile) */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-sky-700 via-indigo-700 to-violet-700 bg-clip-text text-transparent truncate">
             {lang === 'bn' ? 'ওয়াইফাই ও ডিভাইস' : 'WiFi & Devices'}
           </h2>
           <p className="hidden sm:block text-xs sm:text-sm text-slate-500 mt-0.5">
@@ -854,7 +854,7 @@ export function WiFiManagementPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <MonthPicker
             value={selectedMonth}
             onChange={setSelectedMonth}
@@ -869,7 +869,7 @@ export function WiFiManagementPage() {
             type="button"
             onClick={() => loadData(selectedMonth)}
             aria-label="Refresh WiFi"
-            className="flex size-8 sm:size-9 items-center justify-center rounded-xl border border-sky-200 bg-white text-sky-600 hover:bg-sky-50 shrink-0"
+            className="flex size-7 sm:size-9 items-center justify-center rounded-xl border border-sky-200 bg-white text-sky-600 hover:bg-sky-50 shrink-0"
           >
             <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>

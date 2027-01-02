@@ -1471,15 +1471,15 @@ export function UtilitiesPage() {
     <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-6 sm:py-8 lg:px-8">
       {(loadingConfig || loadingMonthly) && <PageLoadingOverlay />}
       {/* Compact Header + Month Selector (Same Row on Mobile) */}
-      <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-amber-600 via-orange-600 to-indigo-700 bg-clip-text text-transparent">
+      <section className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <h2 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-amber-600 via-orange-600 to-indigo-700 bg-clip-text text-transparent truncate">
               {isBn ? 'বিদ্যুৎ মিটার ও বিল' : 'Electricity & Meters'}
             </h2>
             {monthlyData && (
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${isFinalized
+                className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold shrink-0 ${isFinalized
                     ? 'bg-emerald-100 text-emerald-800'
                     : 'bg-amber-100 text-amber-800'
                   }`}
