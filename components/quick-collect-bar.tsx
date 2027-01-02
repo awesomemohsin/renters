@@ -44,11 +44,11 @@ export function QuickCollectBar({ onSelect, className = '' }: QuickCollectBarPro
     },
     {
       mode: 'advance' as QuickActionMode,
-      label: isBn ? 'অ্যাডভান্স' : 'Advance',
+      label: isBn ? 'বিদ্যুৎ অগ্রিম' : 'Elec Advance',
       icon: Wallet,
       cardCls:
-        'border-sky-200 bg-gradient-to-br from-sky-50 to-cyan-50/80 hover:from-sky-100 hover:to-cyan-100 text-sky-950 shadow-sky-500/10',
-      iconCls: 'bg-gradient-to-br from-sky-500 to-cyan-600 text-white shadow-sky-500/30',
+        'border-teal-200 bg-gradient-to-br from-teal-50 to-amber-50/60 hover:from-teal-100 hover:to-amber-100/70 text-teal-950 shadow-teal-500/10',
+      iconCls: 'bg-gradient-to-br from-teal-500 to-amber-500 text-white shadow-teal-500/30',
     },
   ]
 

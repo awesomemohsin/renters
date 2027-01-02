@@ -394,8 +394,11 @@ export function QuickCollectModal({
       btnClass: 'bg-indigo-600 hover:bg-indigo-700 text-white',
     },
     advance: {
-      title: t('quickAdvance'),
-      subtitle: t('quickAdvanceDesc'),
+      title: lang === 'bn' ? 'বিদ্যুৎ বিল অগ্রিম' : 'Electricity Advance',
+      subtitle:
+        lang === 'bn'
+          ? 'আগাম বিদ্যুৎ বিল জমা নিন (পরবর্তী বিলে অটো সমন্বয় হবে)'
+          : 'Collect advance electricity bill (applies to next electricity bill)',
       icon: Wallet,
       accent: 'bg-teal-50 text-teal-700 border-teal-200',
       btnClass: 'bg-teal-600 hover:bg-teal-700 text-white',
@@ -592,12 +595,13 @@ export function QuickCollectModal({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'record_advance',
+            billingMonth: selectedMonth,
             residentId: selectedRoom.resident._id,
             roomId: selectedRoom._id,
             amount: numAmount,
             paymentMethod,
             paymentDate: date,
-            notes: note.trim() || 'Advance payment deposit',
+            notes: note.trim() || 'বিদ্যুৎ বিল অগ্রিম (Electricity Advance)',
           }),
         })
         const json = await res.json()
