@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { AutoDismissBanner } from '@/components/auto-dismiss-banner'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FloorFilterPills } from '@/components/floor-filter-pills'
 import { useLanguage } from '@/components/language-provider'
 import { ModalDialog } from '@/components/modal-dialog'
@@ -25,10 +26,13 @@ import { MonthPicker } from '@/components/month-picker'
 import { MonthlyLedgerList } from '@/components/monthly-ledger-list'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PaymentFormControls } from '@/components/payment-form-controls'
+import { PhoneActions } from '@/components/phone-actions'
 import { ResidentAvatar } from '@/components/resident-avatar'
 import { pickNextRoomByFloor, RoomRenterPicker } from '@/components/room-renter-picker'
+import { SearchInput } from '@/components/search-input'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { WifiDisableModal } from '@/components/wifi/wifi-disable-modal'
+import { WifiPayModal } from '@/components/wifi/wifi-pay-modal'
 import { Button } from '@/components/ui/button'
 import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
@@ -122,12 +126,6 @@ export function WiFiManagementPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice(''), 3000)
-    return () => window.clearTimeout(timer)
-  }, [notice])
-
   // Filters
   const [floorFilter, setFloorFilter] = useState(0)
   const [statusFilter, setStatusFilter] = useState<'all' | 'due' | 'paid'>('all')
@@ -153,6 +151,14 @@ export function WiFiManagementPage() {
   const [disableTarget, setDisableTarget] = useState<WiFiSubscriberItem | null>(null)
   const [disabling, setDisabling] = useState(false)
   const [detailSub, setDetailSub] = useState<WiFiSubscriberItem | null>(null)
+  const [wifiConfirm, setWifiConfirm] = useState<{
+    title: string
+    message: string
+    confirmLabel: string
+    tone: 'danger' | 'primary'
+    onConfirm: () => Promise<void>
+  } | null>(null)
+  const [wifiConfirmBusy, setWifiConfirmBusy] = useState(false)
   const [deviceAction, setDeviceAction] = useState<
     null | { type: 'add' } | { type: 'remove'; index: number }
   >(null)
@@ -248,11 +254,6 @@ export function WiFiManagementPage() {
   useModalBackHandler(formOpen, () => setFormOpen(false))
   useModalBackHandler(quickCollectOpen, requestCloseQuickCollect)
   useModalBackHandler(Boolean(detailSub), () => setDetailSub(null))
-  useModalBackHandler(Boolean(payTarget), requestClosePayCard)
-  useModalBackHandler(confirmRemoveDeviceOpen, () => {
-    if (savingDeviceAction) return false
-    setConfirmRemoveDeviceOpen(false)
-  })
 
   const openQuickCollectModal = () => {
     // Include active users AND discontinued users who still have unpaid dues
@@ -581,31 +582,36 @@ export function WiFiManagementPage() {
     }
   }
 
-  const handleEnableUser = async (sub: WiFiSubscriberItem) => {
-    const ok = window.confirm(
-      lang === 'bn'
-        ? `${sub.personName} (রুম ${formatRoomNumber(sub.roomNumber)})-এর ওয়াইফাই আবার চালু করবেন (${formatBillingMonth(selectedMonth)} থেকে)?`
-        : `Re-enable WiFi for ${sub.personName} (Room ${formatRoomNumber(sub.roomNumber)}) from ${formatBillingMonth(selectedMonth)}?`,
-    )
-    if (!ok) return
-    const res = await fetch('/api/wifi/subscribers', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'enable',
-        id: sub._id,
-        billingMonth: selectedMonth,
-      }),
-    })
-    if (res.ok) {
-      setNotice(
+  const handleEnableUser = (sub: WiFiSubscriberItem) => {
+    setWifiConfirm({
+      title: lang === 'bn' ? 'ওয়াইফাই পুনরায় চালু করুন' : 'Re-enable WiFi',
+      message:
         lang === 'bn'
-          ? `${sub.personName}-এর ওয়াইফাই আবার চালু হয়েছে!`
-          : `Re-enabled WiFi for ${sub.personName}!`,
-      )
-      await loadData(selectedMonth)
-      window.dispatchEvent(new Event('renters:refresh-reminders'))
-    }
+          ? `${sub.personName} (রুম ${formatRoomNumber(sub.roomNumber)})-এর ওয়াইফাই আবার চালু করবেন (${formatBillingMonth(selectedMonth)} থেকে)?`
+          : `Re-enable WiFi for ${sub.personName} (Room ${formatRoomNumber(sub.roomNumber)}) from ${formatBillingMonth(selectedMonth)}?`,
+      confirmLabel: lang === 'bn' ? 'চালু করুন' : 'Enable',
+      tone: 'primary',
+      onConfirm: async () => {
+        const res = await fetch('/api/wifi/subscribers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'enable',
+            id: sub._id,
+            billingMonth: selectedMonth,
+          }),
+        })
+        if (res.ok) {
+          setNotice(
+            lang === 'bn'
+              ? `${sub.personName}-এর ওয়াইফাই আবার চালু হয়েছে!`
+              : `Re-enabled WiFi for ${sub.personName}!`,
+          )
+          await loadData(selectedMonth)
+          window.dispatchEvent(new Event('renters:refresh-reminders'))
+        }
+      },
+    })
   }
 
   const openDetailModal = (sub: WiFiSubscriberItem) => {
@@ -618,38 +624,43 @@ export function WiFiManagementPage() {
     setDeviceBillTiming('this_month')
   }
 
-  const handleReverseWifiPayment = async (
+  const handleReverseWifiPayment = (
     subscriber: WiFiSubscriberItem,
     paymentId: string,
     amount: number,
     date: string,
   ) => {
-    const ok = window.confirm(
-      lang === 'bn'
-        ? `${subscriber.personName}-এর ${date} তারিখের ৳${amount.toLocaleString()} ওয়াইফাই পেমেন্ট কি বাতিল (Undo) করবেন?`
-        : `Undo ৳${amount.toLocaleString()} WiFi payment from ${date} for ${subscriber.personName}?`,
-    )
-    if (!ok) return
-    const res = await fetch('/api/wifi/subscribers', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'reverse_payment',
-        id: subscriber._id,
-        paymentId,
-      }),
-    })
-    if (res.ok) {
-      setNotice(
+    setWifiConfirm({
+      title: lang === 'bn' ? 'পেমেন্ট বাতিল (Undo)' : 'Undo WiFi Payment',
+      message:
         lang === 'bn'
-          ? `৳${amount.toLocaleString()} ওয়াইফাই পেমেন্ট বাতিল করা হয়েছে।`
-          : `Reversed ৳${amount.toLocaleString()} WiFi payment.`,
-      )
-      const fresh = await loadData(selectedMonth, true)
-      const updated = fresh?.subscribers.find((s) => s._id === subscriber._id) ?? null
-      setDetailSub(updated)
-      setWifiLedgerTick((t) => t + 1)
-    }
+          ? `${subscriber.personName}-এর ${date} তারিখের ৳${amount.toLocaleString()} ওয়াইফাই পেমেন্ট কি বাতিল (Undo) করবেন?`
+          : `Undo ৳${amount.toLocaleString()} WiFi payment from ${date} for ${subscriber.personName}?`,
+      confirmLabel: lang === 'bn' ? 'বাতিল করুন' : 'Undo',
+      tone: 'danger',
+      onConfirm: async () => {
+        const res = await fetch('/api/wifi/subscribers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'reverse_payment',
+            id: subscriber._id,
+            paymentId,
+          }),
+        })
+        if (res.ok) {
+          setNotice(
+            lang === 'bn'
+              ? `৳${amount.toLocaleString()} ওয়াইফাই পেমেন্ট বাতিল করা হয়েছে।`
+              : `Reversed ৳${amount.toLocaleString()} WiFi payment.`,
+          )
+          const fresh = await loadData(selectedMonth, true)
+          const updated = fresh?.subscribers.find((s) => s._id === subscriber._id) ?? null
+          setDetailSub(updated)
+          setWifiLedgerTick((t) => t + 1)
+        }
+      },
+    })
   }
 
   const handleSaveDeviceAction = async () => {
@@ -961,16 +972,13 @@ export function WiFiManagementPage() {
         <FloorFilterPills value={floorFilter} onChange={setFloorFilter} accent="sky" />
 
         <div className="flex items-center gap-1.5">
-          <div className="relative flex-1 sm:w-56">
-            <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-sky-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={lang === 'bn' ? 'রুম, নাম বা MAC (fc-ed)...' : 'Room, name, or MAC (fc-ed)...'}
-              className="h-8 w-full rounded-full border border-sky-100 bg-white pl-7 pr-3 text-xs focus:border-sky-500 focus:outline-none"
-            />
-          </div>
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder={lang === 'bn' ? 'রুম, নাম বা MAC (fc-ed)...' : 'Room, name, or MAC (fc-ed)...'}
+            className="flex-1 sm:w-56"
+            inputClassName="border-sky-100 focus:border-sky-500"
+          />
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
@@ -1288,60 +1296,27 @@ export function WiFiManagementPage() {
 
       {/* COLLECT STANDALONE WIFI BILL MODAL */}
       {payTarget && (
-        <div
-          data-custom-unsaved-guard="true"
-          onClick={requestClosePayCard}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-4"
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-sky-100"
-          >
-            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-bold text-slate-950">
-                  {lang === 'bn' ? 'ওয়াইফাই বিল জমা নিন' : 'Collect WiFi Bill'}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Room {formatRoomNumber(payTarget.roomNumber)} · {payTarget.personName} · {formatBillingMonth(selectedMonth)}
-                </p>
-              </div>
-              <Button variant="ghost" size="icon-sm" onClick={requestClosePayCard}>
-                <X className="size-4" />
-              </Button>
-            </div>
-
-            <div className="mt-3 space-y-3">
-              <PaymentFormControls
-                amount={payAmount}
-                onAmountChange={setPayAmount}
-                dueAmount={payTarget.dueForMonth}
-                remainingAction={payRemainingAction}
-                onRemainingActionChange={setPayRemainingAction}
-                method={payMethod}
-                onMethodChange={setPayMethod}
-                date={payDate}
-                onDateChange={setPayDate}
-                notes={payNotes}
-                onNotesChange={setPayNotes}
-                saving={savingPay}
-                accent="sky"
-                formId="wifi-card-pay-form"
-                onSubmit={handleCollectPayment}
-              />
-
-              {payError && <p className="text-xs font-semibold text-rose-600">{payError}</p>}
-
-              <Button type="submit" form="wifi-card-pay-form" disabled={savingPay} className="w-full py-2.5">
-                {savingPay
-                  ? 'Saving...'
-                  : `${lang === 'bn' ? 'জমা নিশ্চিত করুন' : 'Confirm Collection'}${payAmount ? ` · ৳${Number(payAmount).toLocaleString()}` : ''}`}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <WifiPayModal
+          open={Boolean(payTarget)}
+          roomNumber={payTarget.roomNumber}
+          personName={payTarget.personName}
+          selectedMonth={selectedMonth}
+          dueAmount={payTarget.dueForMonth}
+          amount={payAmount}
+          onAmountChange={setPayAmount}
+          remainingAction={payRemainingAction}
+          onRemainingActionChange={setPayRemainingAction}
+          method={payMethod}
+          onMethodChange={setPayMethod}
+          date={payDate}
+          onDateChange={setPayDate}
+          notes={payNotes}
+          onNotesChange={setPayNotes}
+          error={payError}
+          saving={savingPay}
+          onClose={requestClosePayCard}
+          onSubmit={handleCollectPayment}
+        />
       )}
       {/* Fast Top Quick Collect WiFi Bill Modal */}
       {quickCollectOpen && (() => {
@@ -1516,23 +1491,13 @@ export function WiFiManagementPage() {
             >
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  {detailSub.profilePhotoUrl ? (
-                    <img
-                      src={detailSub.profilePhotoUrl}
-                      alt={detailSub.personName}
-                      className="size-11 rounded-full object-cover border-2 border-sky-200 shrink-0 shadow-xs"
-                    />
-                  ) : (
-                    <span
-                      className={`flex size-11 shrink-0 items-center justify-center rounded-full text-sm font-extrabold text-white shadow-xs ${
-                        detailSub.status === 'inactive'
-                          ? 'bg-slate-500'
-                          : 'bg-gradient-to-br from-sky-500 to-indigo-600'
-                      }`}
-                    >
-                      {formatRoomNumber(detailSub.roomNumber)}
-                    </span>
-                  )}
+                  <ResidentAvatar
+                    photoUrl={detailSub.profilePhotoUrl}
+                    name={detailSub.personName}
+                    roomNumber={detailSub.roomNumber}
+                    size="md"
+                    tone={detailSub.status === 'inactive' ? 'slate' : 'sky'}
+                  />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
@@ -1560,7 +1525,9 @@ export function WiFiManagementPage() {
                       {detailSub.personName}
                     </h3>
                     {detailSub.phone && (
-                      <p className="text-[11px] font-mono text-slate-500">{detailSub.phone}</p>
+                      <div className="mt-0.5">
+                        <PhoneActions phone={detailSub.phone} compact />
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1916,92 +1883,35 @@ export function WiFiManagementPage() {
         )
       })()}
 
-      {/* Remove Device Confirmation Modal */}
+      {/* Remove Device Confirmation Modal (Uses shared ConfirmDialog) */}
       {confirmRemoveDeviceOpen && detailSub && deviceAction?.type === 'remove' && (() => {
         const removedDev = detailSub.devices[deviceAction.index]
         const devTitle = removedDev
           ? `${removedDev.label}${removedDev.macRef ? ` (${removedDev.macRef})` : ''}`
           : `Device ${deviceAction.index + 1}`
+        const timingText =
+          deviceBillTiming === 'this_month'
+            ? lang === 'bn'
+              ? 'এই মাস থেকে'
+              : 'from this month'
+            : lang === 'bn'
+              ? 'পরের মাস থেকে'
+              : 'from next month'
         return (
-          <div
-            onClick={() => !savingDeviceAction && setConfirmRemoveDeviceOpen(false)}
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-3 sm:p-4"
-          >
-            <div
-              role="dialog"
-              aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl bg-white p-4 sm:p-5 shadow-2xl border border-rose-200"
-            >
-              <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
-                <div>
-                  <h3 className="text-sm sm:text-base font-extrabold text-rose-700">
-                    {lang === 'bn' ? 'ডিভাইস বাদ দেওয়ার নিশ্চিতকরণ' : 'Confirm Device Removal'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    {lang === 'bn' ? 'রুম' : 'Room'} {formatRoomNumber(detailSub.roomNumber)} · {detailSub.personName}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={savingDeviceAction}
-                  onClick={() => setConfirmRemoveDeviceOpen(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-
-              <div className="mt-3 rounded-xl border border-rose-100 bg-rose-50/60 p-2.5 text-xs text-slate-700 space-y-1">
-                <p>
-                  <span className="font-bold text-slate-900">{devTitle}</span>{' '}
-                  {lang === 'bn' ? 'ডিভাইসটি বাদ দেওয়া হবে।' : 'will be removed.'}
-                </p>
-                <p>
-                  {lang === 'bn' ? 'নতুন মাসিক বিল:' : 'New monthly bill:'}{' '}
-                  <span className="font-extrabold text-slate-950">
-                    {formatCurrency(Number(deviceNewCharge || 0))}
-                  </span>{' '}
-                  (
-                  {deviceBillTiming === 'this_month'
-                    ? lang === 'bn'
-                      ? 'এই মাস থেকে'
-                      : 'from this month'
-                    : lang === 'bn'
-                      ? 'পরের মাস থেকে'
-                      : 'from next month'}
-                  )
-                </p>
-              </div>
-
-              <div className="mt-3.5 grid grid-cols-2 gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={savingDeviceAction}
-                  onClick={() => setConfirmRemoveDeviceOpen(false)}
-                >
-                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive"
-                  disabled={savingDeviceAction}
-                  onClick={handleSaveDeviceAction}
-                >
-                  {savingDeviceAction
-                    ? lang === 'bn'
-                      ? 'বাদ হচ্ছে...'
-                      : 'Removing...'
-                    : lang === 'bn'
-                      ? 'হ্যাঁ, বাদ দিন'
-                      : 'Yes, Remove'}
-                </Button>
-              </div>
-            </div>
-          </div>
+          <ConfirmDialog
+            open={confirmRemoveDeviceOpen}
+            title={lang === 'bn' ? 'ডিভাইস বাদ দেওয়ার নিশ্চিতকরণ' : 'Confirm Device Removal'}
+            message={
+              lang === 'bn'
+                ? `রুম ${formatRoomNumber(detailSub.roomNumber)} (${detailSub.personName})-এর "${devTitle}" ডিভাইসটি বাদ দেওয়া হবে। নতুন মাসিক বিল: ${formatCurrency(Number(deviceNewCharge || 0))} (${timingText})।`
+                : `Remove "${devTitle}" from Room ${formatRoomNumber(detailSub.roomNumber)} (${detailSub.personName})? New monthly bill: ${formatCurrency(Number(deviceNewCharge || 0))} (${timingText}).`
+            }
+            confirmLabel={lang === 'bn' ? 'হ্যাঁ, বাদ দিন' : 'Yes, Remove'}
+            tone="danger"
+            busy={savingDeviceAction}
+            onConfirm={handleSaveDeviceAction}
+            onCancel={() => !savingDeviceAction && setConfirmRemoveDeviceOpen(false)}
+          />
         )
       })()}
 
@@ -2021,6 +1931,27 @@ export function WiFiManagementPage() {
           onConfirm={handleDisableUser}
         />
       )}
+
+      {/* Centered Confirmation Dialog (Replaces browser window.confirm) */}
+      <ConfirmDialog
+        open={Boolean(wifiConfirm)}
+        title={wifiConfirm?.title ?? ''}
+        message={wifiConfirm?.message ?? ''}
+        confirmLabel={wifiConfirm?.confirmLabel}
+        tone={wifiConfirm?.tone ?? 'danger'}
+        busy={wifiConfirmBusy}
+        onConfirm={async () => {
+          if (!wifiConfirm) return
+          setWifiConfirmBusy(true)
+          try {
+            await wifiConfirm.onConfirm()
+          } finally {
+            setWifiConfirmBusy(false)
+            setWifiConfirm(null)
+          }
+        }}
+        onCancel={() => setWifiConfirm(null)}
+      />
 
       {/* Unsaved WiFi Collection Protection Modal */}
       <UnsavedChangesDialog
