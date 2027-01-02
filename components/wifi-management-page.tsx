@@ -24,6 +24,7 @@ import { useLanguage } from '@/components/language-provider'
 import { ModalDialog } from '@/components/modal-dialog'
 import { MonthPicker } from '@/components/month-picker'
 import { MonthlyLedgerList } from '@/components/monthly-ledger-list'
+import { MonthlyPaymentHistory, type PaymentHistoryRow } from '@/components/monthly-payment-history'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PaymentFormControls } from '@/components/payment-form-controls'
 import { PhoneActions } from '@/components/phone-actions'
@@ -130,6 +131,7 @@ export function WiFiManagementPage() {
   const [floorFilter, setFloorFilter] = useState(0)
   const [statusFilter, setStatusFilter] = useState<'all' | 'due' | 'paid'>('all')
   const [search, setSearch] = useState('')
+  const [historyOpen, setHistoryOpen] = useState(false)
 
   // Add / Edit WiFi User Modal
   const [formOpen, setFormOpen] = useState(false)
@@ -942,17 +944,26 @@ export function WiFiManagementPage() {
           <p className="text-sm sm:text-2xl font-extrabold text-slate-900">{kpiSummary.totalDevices}</p>
         </div>
 
-        <div className="rounded-xl sm:rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/70 px-1.5 py-2 sm:p-4 text-center sm:text-left shadow-2xs">
+        <button
+          type="button"
+          onClick={() => {
+            setHistoryOpen(true)
+            setTimeout(() => {
+              document.getElementById('wifi-payment-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }, 60)
+          }}
+          className="rounded-xl sm:rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/70 px-1.5 py-2 sm:p-4 text-center sm:text-left shadow-2xs hover:border-emerald-400 transition cursor-pointer"
+        >
           <div className="hidden sm:flex size-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 mb-1.5">
             <CheckCircle2 className="size-4" />
           </div>
           <p className="text-[10px] sm:text-xs font-semibold text-emerald-800/80 truncate">
-            {lang === 'bn' ? 'আদায়' : 'Collected'}
+            {lang === 'bn' ? 'আদায় ▾' : 'Collected ▾'}
           </p>
           <p className="text-sm sm:text-2xl font-extrabold text-emerald-700 truncate">
             {formatCurrency(kpiSummary.totalCollected)}
           </p>
-        </div>
+        </button>
 
         <div className="rounded-xl sm:rounded-2xl border border-rose-200/80 bg-gradient-to-br from-white to-rose-50/70 px-1.5 py-2 sm:p-4 text-center sm:text-left shadow-2xs">
           <div className="hidden sm:flex size-8 items-center justify-center rounded-xl bg-rose-100 text-rose-600 mb-1.5">
@@ -1027,21 +1038,28 @@ export function WiFiManagementPage() {
                       </span>
                     )}
                   </div>
-                  <span
-                    className={`mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[9.5px] font-bold border whitespace-nowrap ${
-                      sub.paymentStatus === 'paid'
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : sub.paymentStatus === 'partial'
-                          ? 'bg-amber-50 text-amber-800 border-amber-200'
-                          : 'bg-rose-50 text-rose-700 border-rose-200'
-                    }`}
-                  >
-                    {sub.paymentStatus === 'paid'
-                      ? lang === 'bn'
-                        ? 'পরিশোধিত'
-                        : 'Paid'
-                      : `${lang === 'bn' ? 'বাকি' : 'Due'} ${formatCurrency(sub.dueForMonth)}`}
-                  </span>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                    <span
+                      className={`inline-block rounded-full px-1.5 py-0.5 text-[9.5px] font-bold border whitespace-nowrap ${
+                        sub.paymentStatus === 'paid'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : sub.paymentStatus === 'partial'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                      }`}
+                    >
+                      {sub.paymentStatus === 'paid'
+                        ? lang === 'bn'
+                          ? 'পরিশোধিত'
+                          : 'Paid'
+                        : `${lang === 'bn' ? 'বাকি' : 'Due'} ${formatCurrency(sub.dueForMonth)}`}
+                    </span>
+                    {sub.paidForMonth > 0 && (
+                      <span className="inline-block rounded-full bg-emerald-50/90 border border-emerald-200/80 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-700 whitespace-nowrap">
+                        {lang === 'bn' ? 'জমা' : 'Paid'} {formatCurrency(sub.paidForMonth)}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1085,6 +1103,47 @@ export function WiFiManagementPage() {
           </div>
         )}
       </div>
+
+      {/* Collapsible Monthly WiFi Collection History (Latest on top) */}
+      <MonthlyPaymentHistory
+        id="wifi-payment-history"
+        month={selectedMonth}
+        title={lang === 'bn' ? 'ওয়াইফাই আদায় হিস্ট্রি' : 'WiFi Collection History'}
+        accent="sky"
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        totalCollectedSummary={kpiSummary.totalCollected}
+        items={(() => {
+          const rows: PaymentHistoryRow[] = []
+          const subs = (data?.subscribers ?? []).filter(
+            (s) => floorFilter === 0 || s.floor === floorFilter,
+          )
+          for (const sub of subs) {
+            const billTotal = Number(sub.totalPayable ?? sub.monthCharge ?? sub.monthlyCharge ?? 0)
+            for (let idx = 0; idx < (sub.monthPayments?.length ?? 0); idx++) {
+              const p = sub.monthPayments![idx]
+              const dateStr = p.paidDate || ''
+              const ts = dateStr ? Date.parse(dateStr) || idx : idx
+              rows.push({
+                id: p._id || `${sub._id}-${idx}`,
+                roomNumber: sub.roomNumber,
+                personName: sub.personName,
+                date: dateStr,
+                sortTime: ts + idx,
+                billAmount: billTotal,
+                paidAmount: Number(p.amount || 0),
+                dueAmount: Number(sub.dueForMonth || 0),
+                method: p.method,
+                notes: p.notes,
+                category: 'wifi',
+                onClick: () => openDetailModal(sub),
+              })
+            }
+          }
+          return rows
+        })()}
+        className="mt-4"
+      />
 
       {/* ADD / EDIT WIFI USER MODAL (2-Column Compact on Mobile) */}
       {formOpen && (

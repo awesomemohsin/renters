@@ -25,6 +25,7 @@ import {
 import { AutoDismissBanner } from '@/components/auto-dismiss-banner'
 import { useLanguage } from '@/components/language-provider'
 import { MonthPicker } from '@/components/month-picker'
+import { MonthlyPaymentHistory, type PaymentHistoryRow } from '@/components/monthly-payment-history'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { pickNextRoomByFloor, RoomRenterPicker } from '@/components/room-renter-picker'
 import { FinalizeMonthModal, ReopenMonthModal } from '@/components/utilities/finalize-reopen-modals'
@@ -369,6 +370,72 @@ export function UtilitiesPage() {
     Record<string, { billAmount: string; billDate: string; billReference: string }>
   >({})
   const qbAmountInputRef = useRef<HTMLInputElement>(null)
+
+  // Lazy-loaded monthly electricity collection history dropdown
+  const [elecHistoryOpen, setElecHistoryOpen] = useState(false)
+  const [elecHistoryLoading, setElecHistoryLoading] = useState(false)
+  const [elecHistoryRows, setElecHistoryRows] = useState<PaymentHistoryRow[]>([])
+  const elecHistoryLoadedRef = useRef('')
+
+  useEffect(() => {
+    elecHistoryLoadedRef.current = ''
+    setElecHistoryRows([])
+  }, [selectedMonth])
+
+  useEffect(() => {
+    if (!elecHistoryOpen || !selectedMonth) return
+    if (elecHistoryLoadedRef.current === selectedMonth && elecHistoryRows.length > 0) return
+    let cancelled = false
+    setElecHistoryLoading(true)
+    fetch(`/api/monthly-bills/payments?month=${encodeURIComponent(selectedMonth)}`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled || !Array.isArray(json.payments)) return
+        const rowByRoom = new Map((monthlyData?.roomRows ?? []).map((r) => [r.roomNumber, r]))
+        const rows: PaymentHistoryRow[] = json.payments
+          .filter(
+            (p: { status?: string; allocations?: { electricity?: number } }) =>
+              p.status !== 'reversed' && Number(p.allocations?.electricity ?? 0) > 0,
+          )
+          .map((p: {
+            _id: string
+            roomNumber?: number
+            residentName?: string
+            paymentDate?: string
+            createdAt?: string
+            paymentMethod?: string
+            notes?: string
+            allocations?: { electricity?: number }
+          }) => {
+            const roomNo = Number(p.roomNumber ?? 0)
+            const elecPaid = Number(p.allocations?.electricity ?? 0)
+            const matchedRoom = rowByRoom.get(roomNo)
+            const elecBill = Number(matchedRoom?.allocation?.finalElectricityAmount ?? 0)
+            return {
+              id: String(p._id),
+              roomNumber: roomNo,
+              personName: p.residentName || matchedRoom?.residentName || '—',
+              date: p.paymentDate || (p.createdAt ? String(p.createdAt).slice(0, 10) : ''),
+              sortTime: p.createdAt ? Date.parse(p.createdAt) : Date.parse(p.paymentDate || '') || 0,
+              billAmount: elecBill,
+              paidAmount: elecPaid,
+              dueAmount: Math.max(0, Math.ceil(elecBill - elecPaid - 1e-9)),
+              method: p.paymentMethod,
+              notes: p.notes,
+              category: 'electricity' as const,
+            }
+          })
+        setElecHistoryRows(rows)
+        elecHistoryLoadedRef.current = selectedMonth
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setElecHistoryLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [elecHistoryOpen, selectedMonth, monthlyData?.roomRows, elecHistoryRows.length])
 
   useModalBackHandler(quickReadingOpen, () => setQuickReadingOpen(false))
   useModalBackHandler(quickBillOpen, () => setQuickBillOpen(false))
@@ -2662,11 +2729,11 @@ export function UtilitiesPage() {
                                 }
                                 className="h-6 flex-1 min-w-0 rounded-lg border border-indigo-200 bg-white px-1 text-[10px] font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
                               >
-                                <option value="per_unit">৳/u</option>
+                                <option value="per_unit">{isBn ? '৳/ইউনিট' : '৳/u'}</option>
                                 <option value="none">৳0</option>
                                 <option value="fixed">+৳</option>
-                                <option value="round_10">R10</option>
-                                <option value="custom_final">Custom</option>
+                                <option value="round_10">{isBn ? 'রাউন্ড ১০' : 'R10'}</option>
+                                <option value="custom_final">{isBn ? 'কাস্টম' : 'Custom'}</option>
                               </select>
 
                               {(inp.adjustmentType === 'fixed' || inp.adjustmentType === 'custom_final' || inp.adjustmentType === 'per_unit') && (
@@ -2775,11 +2842,13 @@ export function UtilitiesPage() {
                                   }
                                   className="h-8 rounded-lg border border-indigo-200 bg-white px-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
                                 >
-                                  <option value="per_unit">Per Unit (৳{appliedRate}/u)</option>
-                                  <option value="none">No Adjust (৳0)</option>
-                                  <option value="fixed">Fixed (+৳)</option>
-                                  <option value="round_10">Round ৳10</option>
-                                  <option value="custom_final">Custom Final</option>
+                                  <option value="per_unit">
+                                    {isBn ? `ইউনিট প্রতি (৳${appliedRate}/u)` : `Per Unit (৳${appliedRate}/u)`}
+                                  </option>
+                                  <option value="none">{isBn ? 'কোনো যোগ নেই (৳০)' : 'No Adjust (৳0)'}</option>
+                                  <option value="fixed">{isBn ? 'নির্দিষ্ট (+৳)' : 'Fixed (+৳)'}</option>
+                                  <option value="round_10">{isBn ? 'রাউন্ড ৳১০' : 'Round ৳10'}</option>
+                                  <option value="custom_final">{isBn ? 'কাস্টম ফাইনাল' : 'Custom Final'}</option>
                                 </select>
 
                                 {(inp.adjustmentType === 'fixed' || inp.adjustmentType === 'custom_final' || inp.adjustmentType === 'per_unit') && (
@@ -2967,6 +3036,19 @@ export function UtilitiesPage() {
           )}
         </div>
       </section>
+
+      {/* Collapsible Monthly Electricity Collection History (Latest on top) */}
+      <MonthlyPaymentHistory
+        id="utilities-payment-history"
+        month={selectedMonth}
+        title={isBn ? 'বিদ্যুৎ বিল আদায় হিস্ট্রি' : 'Electricity Collection History'}
+        accent="amber"
+        open={elecHistoryOpen}
+        onOpenChange={setElecHistoryOpen}
+        loading={elecHistoryLoading}
+        items={elecHistoryRows}
+        className="mt-4"
+      />
 
       {/* Quick Meter Reading Modal (Exact Homepage Quick-Reading Experience) */}
       {quickReadingOpen && monthlyData && (() => {
