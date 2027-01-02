@@ -394,8 +394,9 @@ export function UtilitiesPage() {
         const rowByRoom = new Map((monthlyData?.roomRows ?? []).map((r) => [r.roomNumber, r]))
         const rows: PaymentHistoryRow[] = json.payments
           .filter(
-            (p: { status?: string; allocations?: { electricity?: number } }) =>
-              p.status !== 'reversed' && Number(p.allocations?.electricity ?? 0) > 0,
+            (p: { status?: string; electricityAllocation?: number; advanceAllocation?: number }) =>
+              p.status !== 'reversed' &&
+              (Number(p.electricityAllocation ?? 0) > 0 || Number(p.advanceAllocation ?? 0) > 0),
           )
           .map((p: {
             _id: string
@@ -405,10 +406,13 @@ export function UtilitiesPage() {
             createdAt?: string
             paymentMethod?: string
             notes?: string
-            allocations?: { electricity?: number }
+            electricityAllocation?: number
+            advanceAllocation?: number
           }) => {
             const roomNo = Number(p.roomNumber ?? 0)
-            const elecPaid = Number(p.allocations?.electricity ?? 0)
+            const elecPaid = Number(p.electricityAllocation ?? 0)
+            const advPaid = Number(p.advanceAllocation ?? 0)
+            const isAdv = elecPaid === 0 && advPaid > 0
             const matchedRoom = rowByRoom.get(roomNo)
             const elecBill = Number(matchedRoom?.allocation?.finalElectricityAmount ?? 0)
             return {
@@ -416,13 +420,14 @@ export function UtilitiesPage() {
               roomNumber: roomNo,
               personName: p.residentName || matchedRoom?.residentName || '—',
               date: p.paymentDate || (p.createdAt ? String(p.createdAt).slice(0, 10) : ''),
+              recordedAt: p.createdAt ? String(p.createdAt) : undefined,
               sortTime: p.createdAt ? Date.parse(p.createdAt) : Date.parse(p.paymentDate || '') || 0,
-              billAmount: elecBill,
-              paidAmount: elecPaid,
-              dueAmount: Math.max(0, Math.ceil(elecBill - elecPaid - 1e-9)),
+              billAmount: isAdv ? 0 : elecBill,
+              paidAmount: isAdv ? advPaid : elecPaid,
+              dueAmount: isAdv ? 0 : Math.max(0, Math.ceil(elecBill - elecPaid - 1e-9)),
               method: p.paymentMethod,
-              notes: p.notes,
-              category: 'electricity' as const,
+              notes: isAdv ? (p.notes || (isBn ? 'বিদ্যুৎ অগ্রিম' : 'Electricity Advance')) : p.notes,
+              category: isAdv ? ('advance' as const) : ('electricity' as const),
             }
           })
         setElecHistoryRows(rows)

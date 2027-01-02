@@ -306,17 +306,21 @@ export function MonthlyRecordsPage() {
               amountReceived?: number
               paymentMethod?: string
               notes?: string
-              isAdvanceOnly?: boolean
-              allocations?: { rent?: number; electricity?: number; wifi?: number; advance?: number }
+              rentAllocation?: number
+              electricityAllocation?: number
+              wifiAllocation?: number
+              advanceAllocation?: number
             }) => {
               const matchedBill = p.billId ? billById.get(String(p.billId)) : undefined
-              const alloc = p.allocations || {}
+              const rAlloc = Number(p.rentAllocation ?? 0)
+              const eAlloc = Number(p.electricityAllocation ?? 0)
+              const aAlloc = Number(p.advanceAllocation ?? 0)
               let category: PaymentHistoryRow['category'] = 'all'
-              if (p.isAdvanceOnly || ((alloc.advance ?? 0) > 0 && !(alloc.rent ?? 0) && !(alloc.electricity ?? 0))) {
+              if (aAlloc > 0 && rAlloc === 0 && eAlloc === 0) {
                 category = 'advance'
-              } else if ((alloc.electricity ?? 0) > 0 && !(alloc.rent ?? 0)) {
+              } else if (eAlloc > 0 && rAlloc === 0) {
                 category = 'electricity'
-              } else if ((alloc.rent ?? 0) > 0 && !(alloc.electricity ?? 0)) {
+              } else if (rAlloc > 0 && eAlloc === 0) {
                 category = 'rent'
               }
               return {
@@ -324,6 +328,7 @@ export function MonthlyRecordsPage() {
                 roomNumber: Number(p.roomNumber ?? matchedBill?.roomNumber ?? 0),
                 personName: p.residentName || matchedBill?.residentName || '—',
                 date: p.paymentDate || (p.createdAt ? String(p.createdAt).slice(0, 10) : ''),
+                recordedAt: p.createdAt ? String(p.createdAt) : undefined,
                 sortTime: p.createdAt ? Date.parse(p.createdAt) : Date.parse(p.paymentDate || '') || 0,
                 billAmount: Number(matchedBill?.totalPayable ?? 0),
                 paidAmount: Number(p.amountReceived ?? 0),

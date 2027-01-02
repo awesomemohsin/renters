@@ -12,6 +12,7 @@ export type PaymentHistoryRow = {
   roomNumber: number
   personName: string
   date: string
+  recordedAt?: string
   sortTime: number
   billAmount: number
   paidAmount: number
@@ -68,6 +69,17 @@ function formatShortDate(dateStr: string): string {
   const parts = dateStr.slice(0, 10).split('-')
   if (parts.length !== 3) return dateStr
   return `${parts[2]}/${parts[1]}/${parts[0].slice(2)}`
+}
+
+function formatRecordedTime(iso?: string): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
 }
 
 /**
@@ -166,7 +178,7 @@ export function MonthlyPaymentHistory({
                   { id: 'all', bn: 'সব', en: 'All' },
                   { id: 'rent', bn: 'ভাড়া', en: 'Rent' },
                   { id: 'electricity', bn: 'বিদ্যুৎ', en: 'Electricity' },
-                  { id: 'advance', bn: 'অ্যাডভান্স', en: 'Advance' },
+                  { id: 'advance', bn: 'বিদ্যুৎ অগ্রিম', en: 'Elec Advance' },
                 ] as const
               ).map((tab) => (
                 <button
@@ -218,7 +230,12 @@ export function MonthlyPaymentHistory({
                       </span>
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-slate-500">
-                      <span>{formatShortDate(row.date)}</span>
+                      <span>
+                        {formatShortDate(row.date)}
+                        {row.recordedAt && formatRecordedTime(row.recordedAt)
+                          ? ` · ${formatRecordedTime(row.recordedAt)}`
+                          : ''}
+                      </span>
                       {row.billAmount > 0 && (
                         <span>
                           {isBn ? 'বিল:' : 'Bill:'}{' '}

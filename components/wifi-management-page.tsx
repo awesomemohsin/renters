@@ -71,6 +71,7 @@ type WiFiSubscriberItem = {
     billingMonth: string
     amount: number
     paidDate: string
+    recordedAt?: string
     method: string
     notes?: string
   }[]
@@ -1123,13 +1124,15 @@ export function WiFiManagementPage() {
             for (let idx = 0; idx < (sub.monthPayments?.length ?? 0); idx++) {
               const p = sub.monthPayments![idx]
               const dateStr = p.paidDate || ''
-              const ts = dateStr ? Date.parse(dateStr) || idx : idx
+              const recStr = p.recordedAt ? String(p.recordedAt) : undefined
+              const ts = recStr ? Date.parse(recStr) : dateStr ? Date.parse(dateStr) || idx : idx
               rows.push({
                 id: p._id || `${sub._id}-${idx}`,
                 roomNumber: sub.roomNumber,
                 personName: sub.personName,
                 date: dateStr,
-                sortTime: ts + idx,
+                recordedAt: recStr,
+                sortTime: ts || idx,
                 billAmount: billTotal,
                 paidAmount: Number(p.amount || 0),
                 dueAmount: Number(sub.dueForMonth || 0),
