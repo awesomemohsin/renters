@@ -167,7 +167,7 @@ export function RentersShell({
                 <p className="text-[10px] font-semibold text-indigo-500 uppercase tracking-wider hidden sm:block">
                   {t('appSubtitle')}
                 </p>
-                <h1 className="text-sm sm:text-base lg:text-lg font-bold tracking-tight text-slate-900 leading-tight">
+                <h1 className="text-base sm:text-lg lg:text-xl font-bold tracking-tight text-slate-900 leading-tight">
                   {headerTitle}
                 </h1>
               </div>

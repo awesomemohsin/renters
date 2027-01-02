@@ -449,7 +449,7 @@ export function LogsAndAccountsPage() {
       {/* Header & Tab Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <div>
-          <h2 className="text-base sm:text-2xl font-extrabold tracking-tight text-slate-950">
+          <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight text-slate-950">
             {lang === 'bn' ? 'লগ ইতিহাস ও লগইন অ্যাকাউন্ট' : 'Activity Logs & Login Accounts'}
           </h2>
           <p className="hidden sm:block text-xs sm:text-sm text-slate-500 mt-0.5">

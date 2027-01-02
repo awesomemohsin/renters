@@ -955,7 +955,7 @@ export function DashboardPage() {
           <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-indigo-50 to-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 border border-indigo-200/70 mb-1">
             <Sparkles className="size-3 text-indigo-600" /> {t('hubBadge')}
           </div>
-          <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-900 bg-clip-text text-transparent">
+          <h1 className="text-lg sm:text-2xl lg:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-900 bg-clip-text text-transparent">
             {lang === 'bn'
               ? `${data?.summary?.totalRooms ?? data?.rooms?.length ?? 26} রুমের হিসাব`
               : `${data?.summary?.totalRooms ?? data?.rooms?.length ?? 26} Rooms Workspace`}

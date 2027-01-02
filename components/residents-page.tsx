@@ -704,7 +704,7 @@ export function ResidentsPage() {
           <div className="hidden sm:inline-flex mb-2 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
             <UserRound aria-hidden="true" className="size-3 text-slate-700" /> {isBn ? 'ভাড়াটিয়া ব্যবস্থাপনা' : 'Resident management'}
           </div>
-          <h2 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950 truncate">
+          <h2 className="text-lg sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-950 truncate">
             {isBn ? 'সকল ভাড়াটিয়া' : 'Residents'}
           </h2>
           <p className="hidden sm:block mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-slate-500">
