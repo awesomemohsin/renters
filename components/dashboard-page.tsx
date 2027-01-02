@@ -47,14 +47,19 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { FloorFilterPills } from '@/components/floor-filter-pills'
+import { ImageLightbox } from '@/components/image-lightbox'
 import { useLanguage } from '@/components/language-provider'
 import { MonthPicker } from '@/components/month-picker'
 import { MonthlyLedgerList } from '@/components/monthly-ledger-list'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { PhoneActions } from '@/components/phone-actions'
 import { PhotoUploadField } from '@/components/photo-upload-field'
+import { QuickCollectBar } from '@/components/quick-collect-bar'
 import { QuickCollectModal, type QuickActionMode } from '@/components/quick-collect-modal'
 import { ResidentAvatar } from '@/components/resident-avatar'
+import { SearchInput } from '@/components/search-input'
 import { getResidentName, getResidentNickname, pickLocalized, type ResidentEnFields } from '@/lib/resident-i18n'
 import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 import { formatBillingMonth, formatCurrency, formatRoomNumber } from '@/lib/utils'
@@ -213,7 +218,7 @@ export function DashboardPage() {
   const [drawerRemainingAction, setDrawerRemainingAction] = useState<'due' | 'adjustment'>('due')
 
   useModalBackHandler(Boolean(activeRoom), () => setActiveRoom(null))
-  useModalBackHandler(Boolean(lightboxImage), () => setLightboxImage(null))
+  const [vacateConfirmOpen, setVacateConfirmOpen] = useState(false)
 
   // --- Renter Form State (Add Renter) ---
   const [renterName, setRenterName] = useState('')
@@ -612,13 +617,15 @@ export function DashboardPage() {
     }
   }
 
-  // Vacate current renter
-  const handleVacateRenter = async () => {
+  // Vacate current renter (opens centered ConfirmDialog)
+  const handleVacateRenter = () => {
     if (!activeRoom || !activeRoom.resident) return
-    const confirmed = window.confirm(
-      `Are you sure you want to vacate ${activeRoom.resident.fullName} from Room ${formatRoomNumber(activeRoom.roomNumber)}?\n\nTheir records, past bills, and documents will be preserved in room history permanently.`,
-    )
-    if (!confirmed) return
+    setVacateConfirmOpen(true)
+  }
+
+  const executeVacateRenter = async () => {
+    if (!activeRoom || !activeRoom.resident) return
+    setVacateConfirmOpen(false)
 
     try {
       setVacatingRenter(true)
@@ -977,53 +984,7 @@ export function DashboardPage() {
           <h2 className="text-xs sm:text-sm font-bold text-slate-800">{t('quickActionsTitle')}</h2>
           <span className="text-[11px] font-medium text-indigo-500">{t('quickActionsHint')}</span>
         </div>
-        <div className="grid grid-cols-4 gap-1.5 sm:gap-3">
-          {[
-            {
-              mode: 'rent' as QuickActionMode,
-              label: t('collectRent'),
-              icon: Home,
-              cardCls: 'border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50/80 hover:from-emerald-100 hover:to-teal-100 text-emerald-950 shadow-emerald-500/10',
-              iconCls: 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-emerald-500/30',
-            },
-            {
-              mode: 'electricity' as QuickActionMode,
-              label: t('collectElectricity'),
-              icon: Zap,
-              cardCls: 'border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50/80 hover:from-amber-100 hover:to-orange-100 text-amber-950 shadow-amber-500/10',
-              iconCls: 'bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-amber-500/30',
-            },
-            {
-              mode: 'all' as QuickActionMode,
-              label: t('collectAll'),
-              icon: Banknote,
-              cardCls: 'border-indigo-200 bg-gradient-to-br from-indigo-50 to-violet-50/80 hover:from-indigo-100 hover:to-violet-100 text-indigo-950 shadow-indigo-500/10',
-              iconCls: 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-indigo-500/30',
-            },
-            {
-              mode: 'advance' as QuickActionMode,
-              label: lang === 'bn' ? 'অ্যাডভান্স' : 'Advance',
-              icon: Wallet,
-              cardCls: 'border-sky-200 bg-gradient-to-br from-sky-50 to-cyan-50/80 hover:from-sky-100 hover:to-cyan-100 text-sky-950 shadow-sky-500/10',
-              iconCls: 'bg-gradient-to-br from-sky-500 to-cyan-600 text-white shadow-sky-500/30',
-            },
-          ].map((btn) => {
-            const Icon = btn.icon
-            return (
-              <button
-                key={btn.mode}
-                type="button"
-                onClick={() => setQuickAction(btn.mode)}
-                className={`group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2.5 rounded-2xl border px-2 py-2.5 sm:p-3.5 text-center shadow-sm transition-all active:scale-95 ${btn.cardCls}`}
-              >
-                <div className={`flex size-8 sm:size-9 items-center justify-center rounded-xl shadow-sm transition group-hover:scale-105 ${btn.iconCls}`}>
-                  <Icon className="size-4 sm:size-[18px]" />
-                </div>
-                <span className="text-[11px] sm:text-xs font-bold leading-snug">{btn.label}</span>
-              </button>
-            )
-          })}
-        </div>
+        <QuickCollectBar onSelect={setQuickAction} />
       </section>
 
       {/* ----------------- Vibrant Compact KPI Strip (2x2 Horizontal Cards on Mobile — Zero Clipping!) ----------------- */}
@@ -1099,48 +1060,16 @@ export function DashboardPage() {
 
       {/* ----------------- Filters & Floor Pills ----------------- */}
       <div className="mt-2.5 sm:mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-indigo-100 pb-2.5 sm:pb-3.5">
-        {/* Floor Pills — All 6 fit in 1 row with zero horizontal scroll */}
-        <div className="grid grid-cols-6 sm:flex gap-1 sm:gap-1.5">
-          {floors.map((floor) => (
-            <button
-              key={floor.value}
-              type="button"
-              onClick={() => setSelectedFloor(floor.value)}
-              className={`rounded-full px-1 py-1 sm:px-3.5 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-center whitespace-nowrap transition-all ${
-                selectedFloor === floor.value
-                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25'
-                  : 'bg-white border border-indigo-100 text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/50'
-              }`}
-            >
-              {floor.value === 0 ? (
-                <>
-                  <span className="sm:hidden">{lang === 'bn' ? 'সব' : 'All'}</span>
-                  <span className="hidden sm:inline">{t('allFloors')}</span>
-                </>
-              ) : lang === 'bn' ? (
-                `${floor.value} ${t('floorPrefix')}`
-              ) : (
-                <>
-                  <span className="sm:hidden">F{floor.value}</span>
-                  <span className="hidden sm:inline">{floor.label}</span>
-                </>
-              )}
-            </button>
-          ))}
-        </div>
+        <FloorFilterPills value={selectedFloor} onChange={setSelectedFloor} accent="indigo" />
 
         {/* Search & Quick Status Filters in 1 row on mobile */}
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
-          <div className="relative flex-1 sm:flex-initial">
-            <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-indigo-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t('searchPlaceholder')}
-              className="h-8 w-full rounded-full border border-indigo-100 bg-white pl-7 pr-3 text-xs placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none sm:w-56"
-            />
-          </div>
+          <SearchInput
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={t('searchPlaceholder')}
+            className="flex-1 sm:flex-initial sm:w-56"
+          />
 
           <select
             value={statusFilter}
@@ -2266,37 +2195,29 @@ export function DashboardPage() {
       )}
 
       {/* Fullscreen Image Lightbox Modal */}
-      {lightboxImage && (
-        <div
-          role="presentation"
-          onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 backdrop-blur-xs p-3 sm:p-6"
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-            className="relative max-h-[92vh] max-w-3xl w-full overflow-hidden rounded-2xl bg-white p-2.5 sm:p-3 shadow-2xl"
-          >
-            <div className="flex items-center justify-between px-1 pb-2">
-              <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">{lightboxImage.title}</span>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => setLightboxImage(null)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-            <img
-              src={lightboxImage.src}
-              alt={lightboxImage.title}
-              className="max-h-[82vh] w-auto max-w-full rounded-xl object-contain mx-auto"
-            />
-          </div>
-        </div>
-      )}
+      <ImageLightbox
+        src={lightboxImage?.src ?? null}
+        title={lightboxImage?.title}
+        onClose={() => setLightboxImage(null)}
+      />
+
+      {/* Centered Vacate Renter Confirmation */}
+      <ConfirmDialog
+        open={vacateConfirmOpen && Boolean(activeRoom?.resident)}
+        title={lang === 'bn' ? 'ভাড়াটিয়া রুম ছাড়ার নিশ্চিতকরণ' : 'Confirm Vacate Resident'}
+        message={
+          activeRoom?.resident
+            ? lang === 'bn'
+              ? `আপনি কি নিশ্চিত যে ${activeRoom.resident.fullName} (রুম ${formatRoomNumber(activeRoom.roomNumber)}) রুম ছেড়ে দিচ্ছেন? তাদের পুরনো বিল, পেমেন্ট ও ডকুমেন্ট স্থায়ীভাবে ইতিহাসে সংরক্ষিত থাকবে।`
+              : `Are you sure you want to vacate ${activeRoom.resident.fullName} from Room ${formatRoomNumber(activeRoom.roomNumber)}? Their records, past bills, and documents will be preserved in room history permanently.`
+            : ''
+        }
+        confirmLabel={lang === 'bn' ? 'হ্যাঁ, খালি করুন' : 'Yes, Vacate'}
+        tone="danger"
+        busy={vacatingRenter}
+        onConfirm={executeVacateRenter}
+        onCancel={() => setVacateConfirmOpen(false)}
+      />
     </div>
   )
 }

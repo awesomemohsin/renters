@@ -26,6 +26,7 @@ import { CollectPaymentModal, type CollectibleBillTarget } from '@/components/co
 import { useLanguage } from '@/components/language-provider'
 import { MonthPicker } from '@/components/month-picker'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
+import { QuickCollectBar } from '@/components/quick-collect-bar'
 import { QuickCollectModal, type QuickActionMode, type QuickRoomItem } from '@/components/quick-collect-modal'
 import { Button } from '@/components/ui/button'
 import { useModalBackHandler } from '@/lib/use-modal-back-handler'
@@ -231,12 +232,6 @@ export function MonthlyRecordsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-
-  useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice(''), 3000)
-    return () => window.clearTimeout(timer)
-  }, [notice])
 
   // Filters
   const [search, setSearch] = useState('')
@@ -566,55 +561,9 @@ export function MonthlyRecordsPage() {
         </div>
       </div>
 
-      {/* Fast 1-Tap Quick Collect Bar (Same as Overview!) */}
-      <section aria-label="Quick bill collection" className="mt-2.5 sm:mt-4 grid grid-cols-4 gap-1.5 sm:gap-3">
-        {[
-          {
-            mode: 'rent' as QuickActionMode,
-            label: isBn ? 'ভাড়া নিন' : 'Collect Rent',
-            icon: Home,
-            card: 'border-emerald-200/90 bg-gradient-to-br from-emerald-50 via-white to-teal-50',
-            iconBg: 'bg-gradient-to-br from-emerald-500 to-teal-600 shadow-emerald-500/25',
-          },
-          {
-            mode: 'electricity' as QuickActionMode,
-            label: isBn ? 'বিদ্যুৎ বিল' : 'Electricity',
-            icon: Zap,
-            card: 'border-amber-200/90 bg-gradient-to-br from-amber-50 via-white to-orange-50',
-            iconBg: 'bg-gradient-to-br from-amber-500 to-orange-500 shadow-amber-500/25',
-          },
-          {
-            mode: 'all' as QuickActionMode,
-            label: isBn ? 'সব বিল' : 'All Bills',
-            icon: Banknote,
-            card: 'border-indigo-200/90 bg-gradient-to-br from-indigo-50 via-white to-violet-50',
-            iconBg: 'bg-gradient-to-br from-indigo-600 to-violet-600 shadow-indigo-500/25',
-          },
-          {
-            mode: 'advance' as QuickActionMode,
-            label: isBn ? 'অ্যাডভান্স' : 'Advance',
-            icon: Wallet,
-            card: 'border-sky-200/90 bg-gradient-to-br from-sky-50 via-white to-cyan-50',
-            iconBg: 'bg-gradient-to-br from-sky-500 to-cyan-600 shadow-sky-500/25',
-          },
-        ].map((item) => {
-          const Icon = item.icon
-          return (
-            <button
-              key={item.mode}
-              type="button"
-              onClick={() => void openQuickCollect(item.mode)}
-              className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 rounded-2xl border px-2 py-2.5 sm:px-4 sm:py-3 shadow-2xs transition-all hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] ${item.card}`}
-            >
-              <span className={`flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${item.iconBg}`}>
-                <Icon className="size-4 sm:size-5" />
-              </span>
-              <span className="text-[11.5px] sm:text-sm font-bold text-slate-900 leading-tight text-center sm:text-left">
-                {item.label}
-              </span>
-            </button>
-          )
-        })}
+      {/* Fast 1-Tap Quick Collect Bar (Shared with Home!) */}
+      <section aria-label="Quick bill collection" className="mt-2.5 sm:mt-4">
+        <QuickCollectBar onSelect={(mode) => void openQuickCollect(mode)} />
       </section>
 
       {/* Electricity cycle status banner */}

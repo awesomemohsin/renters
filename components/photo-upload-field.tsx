@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react'
 import { Eye, Image as ImageIcon, ImagePlus, Loader2, RotateCw, Trash2, X } from 'lucide-react'
+import { ImageLightbox } from '@/components/image-lightbox'
 import { useLanguage } from '@/components/language-provider'
-import { useModalBackHandler } from '@/lib/use-modal-back-handler'
 
 type PhotoUploadFieldProps = {
   label: string
@@ -42,8 +42,6 @@ export function PhotoUploadField({
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [lightboxOpen, setLightboxOpen] = useState(false)
-
-  useModalBackHandler(lightboxOpen, () => setLightboxOpen(false))
 
   const rotateImageUrl90 = async (src: string): Promise<File> => {
     const res = await fetch(src)
@@ -326,56 +324,35 @@ export function PhotoUploadField({
       {error && <p className="text-[10.5px] font-semibold text-rose-600">{error}</p>}
 
       {/* Fullscreen Lightbox */}
-      {lightboxOpen && value && (
-        <div
-          role="presentation"
-          onClick={() => setLightboxOpen(false)}
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative max-h-[90vh] max-w-2xl overflow-hidden rounded-2xl bg-white p-2 shadow-2xl"
-          >
-            <div className="flex items-center justify-between gap-2 px-2 pb-2">
-              <span className="text-xs font-bold text-slate-800">{label}</span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleRotate}
-                  title={isBn ? '৯০° ঘোরান' : 'Rotate 90°'}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-                >
-                  {rotating ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCw className="size-3.5" />}
-                  {isBn ? '৯০° ঘোরান' : 'Rotate 90°'}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => fileInputRef.current?.click()}
-                  title={isBn ? 'ছবি পরিবর্তন করুন' : 'Change photo'}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
-                >
-                  <ImagePlus className="size-3.5" />
-                  {isBn ? 'বদলান' : 'Change'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLightboxOpen(false)}
-                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-            </div>
-            <img
-              src={value}
-              alt={label}
-              className="max-h-[78vh] w-auto rounded-xl object-contain mx-auto"
-            />
-          </div>
-        </div>
-      )}
+      <ImageLightbox
+        src={lightboxOpen ? value : null}
+        title={label}
+        onClose={() => setLightboxOpen(false)}
+        headerActions={
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRotate}
+              title={isBn ? '৯০° ঘোরান' : 'Rotate 90°'}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            >
+              {rotating ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCw className="size-3.5" />}
+              {isBn ? '৯০° ঘোরান' : 'Rotate 90°'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+              title={isBn ? 'ছবি পরিবর্তন করুন' : 'Change photo'}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+            >
+              <ImagePlus className="size-3.5" />
+              {isBn ? 'বদলান' : 'Change'}
+            </button>
+          </>
+        }
+      />
     </div>
   )
 }
