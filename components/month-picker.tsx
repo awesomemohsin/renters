@@ -1,15 +1,23 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { Calendar, X } from 'lucide-react'
+import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 export type MonthPickerTone = 'indigo' | 'sky' | 'amber' | 'slate'
 
-const TONE_STYLES: Record<MonthPickerTone, { border: string; icon: string }> = {
-  indigo: { border: 'border-indigo-200/80', icon: 'text-indigo-500' },
-  sky: { border: 'border-sky-200', icon: 'text-sky-600' },
-  amber: { border: 'border-amber-200', icon: 'text-amber-600' },
-  slate: { border: 'border-slate-200', icon: 'text-slate-500' },
+const TONE_STYLES: Record<MonthPickerTone, { border: string; icon: string; hover: string }> = {
+  indigo: { border: 'border-indigo-200/80', icon: 'text-indigo-500', hover: 'hover:bg-indigo-50 hover:text-indigo-700' },
+  sky: { border: 'border-sky-200', icon: 'text-sky-600', hover: 'hover:bg-sky-50 hover:text-sky-800' },
+  amber: { border: 'border-amber-200', icon: 'text-amber-600', hover: 'hover:bg-amber-50 hover:text-amber-800' },
+  slate: { border: 'border-slate-200', icon: 'text-slate-500', hover: 'hover:bg-slate-100 hover:text-slate-800' },
+}
+
+function shiftBillingMonth(yyyyMm: string, delta: number): string {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(yyyyMm.trim())
+  const base = match
+    ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1 + delta, 1))
+    : new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth() + delta, 1))
+  return `${base.getUTCFullYear()}-${String(base.getUTCMonth() + 1).padStart(2, '0')}`
 }
 
 export interface MonthPickerProps {
@@ -27,9 +35,8 @@ export interface MonthPickerProps {
 }
 
 /**
- * Unified native `<input type="month">` picker.
- * Opens the phone's native wheel/month picker on mobile and standard month picker on desktop,
- * without restricting selection to previously generated months.
+ * Unified native `<input type="month">` picker with 1-tap `<` / `>` prev/next month arrows.
+ * Opens the phone's native wheel/month picker on mobile and standard month picker on desktop.
  */
 export function MonthPicker({
   value,
@@ -46,12 +53,23 @@ export function MonthPicker({
 
   return (
     <div
-      className={`inline-flex items-center gap-1 rounded-xl border ${styles.border} bg-white px-2 py-1 shadow-2xs ${className}`}
+      className={`inline-flex items-center gap-0.5 rounded-xl border ${styles.border} bg-white px-1 py-0.5 sm:py-1 shadow-2xs shrink-0 ${className}`}
     >
-      <Calendar className={`size-3.5 shrink-0 ${styles.icon}`} />
+      {!isAll && (
+        <button
+          type="button"
+          onClick={() => onChange(shiftBillingMonth(value, -1))}
+          title="Previous month"
+          aria-label="Previous month"
+          className={`flex size-5 sm:size-6 shrink-0 items-center justify-center rounded-lg text-slate-500 transition ${styles.hover}`}
+        >
+          <ChevronLeft className="size-3.5" />
+        </button>
+      )}
 
       {isAll ? (
-        <div className="relative flex-1 min-w-0">
+        <div className="relative flex flex-1 items-center gap-1 min-w-0 px-1">
+          <Calendar className={`size-3.5 shrink-0 ${styles.icon}`} />
           <span className="block truncate py-0.5 text-xs sm:text-sm font-semibold text-slate-800">
             {allLabel}
           </span>
@@ -77,8 +95,20 @@ export function MonthPicker({
               onChange('all')
             }
           }}
-          className="min-w-0 flex-1 cursor-pointer bg-transparent py-0.5 text-xs sm:text-sm font-bold text-slate-800 focus:outline-none"
+          className="flex-1 w-[114px] sm:w-[136px] min-w-0 cursor-pointer bg-transparent px-0.5 py-0.5 text-[11px] sm:text-sm font-bold text-slate-800 focus:outline-none"
         />
+      )}
+
+      {!isAll && (
+        <button
+          type="button"
+          onClick={() => onChange(shiftBillingMonth(value, 1))}
+          title="Next month"
+          aria-label="Next month"
+          className={`flex size-5 sm:size-6 shrink-0 items-center justify-center rounded-lg text-slate-500 transition ${styles.hover}`}
+        >
+          <ChevronRight className="size-3.5" />
+        </button>
       )}
 
       {allowAll && !isAll && (

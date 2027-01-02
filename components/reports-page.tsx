@@ -375,7 +375,7 @@ export function ReportsPage() {
       {/* Top Header & Global Actions in 1 Row on Mobile */}
       <div className="flex items-center justify-between gap-2 border-b pb-2.5 sm:pb-4">
         <div className="min-w-0">
-          <h1 className="text-base sm:text-2xl lg:text-3xl font-bold tracking-tight text-foreground flex items-center gap-1.5 sm:gap-2 truncate">
+          <h1 className="text-lg sm:text-2xl lg:text-3xl font-bold tracking-tight text-foreground flex items-center gap-1.5 sm:gap-2 truncate">
             <BarChart3 className="size-4 sm:size-6 text-primary shrink-0" />
             <span className="truncate">{isBn ? 'আর্থিক রিপোর্ট' : 'Financial Reports'}</span>
           </h1>
@@ -431,7 +431,7 @@ export function ReportsPage() {
 
       {/* Compact Global Filter Bar */}
       <div className="bg-card border rounded-xl sm:rounded-2xl p-2 sm:p-3.5 shadow-2xs print:hidden">
-        <div className="grid grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-3">
+        <div className="grid grid-cols-[minmax(0,1.75fr)_minmax(0,0.65fr)_minmax(0,0.65fr)] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.2fr)] gap-1.5 sm:gap-3">
           {/* Month Filter */}
           <MonthPicker
             value={selectedMonth}
