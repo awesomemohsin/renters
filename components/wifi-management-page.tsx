@@ -1313,7 +1313,7 @@ export function WiFiManagementPage() {
               </Button>
             </div>
 
-            <form onSubmit={handleCollectPayment} className="mt-3 space-y-3">
+            <div className="mt-3 space-y-3">
               <PaymentFormControls
                 amount={payAmount}
                 onAmountChange={setPayAmount}
@@ -1328,16 +1328,18 @@ export function WiFiManagementPage() {
                 onNotesChange={setPayNotes}
                 saving={savingPay}
                 accent="sky"
+                formId="wifi-card-pay-form"
+                onSubmit={handleCollectPayment}
               />
 
               {payError && <p className="text-xs font-semibold text-rose-600">{payError}</p>}
 
-              <Button type="submit" disabled={savingPay} className="w-full py-2.5">
+              <Button type="submit" form="wifi-card-pay-form" disabled={savingPay} className="w-full py-2.5">
                 {savingPay
                   ? 'Saving...'
                   : `${lang === 'bn' ? 'জমা নিশ্চিত করুন' : 'Confirm Collection'}${payAmount ? ` · ৳${Number(payAmount).toLocaleString()}` : ''}`}
               </Button>
-            </form>
+            </div>
           </div>
         </div>
       )}
@@ -1443,7 +1445,7 @@ export function WiFiManagementPage() {
               </div>
 
               {selectedSub && (
-                <form onSubmit={handleQuickCollectSubmit} className="mt-3 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+                <div className="mt-3 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/90 px-2.5 py-1.5 text-xs">
                     <span className="font-extrabold text-sky-950 truncate">
                       {lang === 'bn' ? 'রুম' : 'Room'} {formatRoomNumber(selectedSub.roomNumber)} · {selectedSub.personName}
@@ -1472,18 +1474,20 @@ export function WiFiManagementPage() {
                     onNotesChange={setQcNotes}
                     saving={qcSaving}
                     accent="sky"
+                    formId="wifi-quick-collect-form"
+                    onSubmit={handleQuickCollectSubmit}
                   />
 
                   {qcError && <p className="text-xs font-semibold text-rose-600">{qcError}</p>}
 
-                  <Button type="submit" disabled={qcSaving} className="w-full py-2.5">
+                  <Button type="submit" form="wifi-quick-collect-form" disabled={qcSaving} className="w-full py-2.5">
                     {qcSaving
                       ? lang === 'bn'
                         ? 'সেভ হচ্ছে...'
                         : 'Saving...'
                       : `${lang === 'bn' ? 'জমা নিশ্চিত করুন' : 'Confirm Collection'}${qcAmount ? ` · ৳${Number(qcAmount).toLocaleString()}` : ''}`}
                   </Button>
-                </form>
+                </div>
               )}
             </div>
           </div>

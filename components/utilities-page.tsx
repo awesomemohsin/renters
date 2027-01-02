@@ -3034,7 +3034,7 @@ export function UtilitiesPage() {
               </div>
 
               {/* Body */}
-              <form onSubmit={handleQuickReadingSave} className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
+              <div className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
                 {/* Step 1: Shared Unified Room / Renter Picker */}
                 <RoomRenterPicker
                   items={filteredQrRows.map((row) => {
@@ -3085,7 +3085,12 @@ export function UtilitiesPage() {
                           className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-600 font-mono disabled:opacity-90"
                         />
                       </div>
-                      <div>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          goNextQuickReadingRoom()
+                        }}
+                      >
                         <label className="block text-[11px] font-bold text-slate-800 mb-1">
                           {isBn ? 'বর্তমান রিডিং (ইউনিট)' : 'Current Reading'} *
                         </label>
@@ -3107,7 +3112,7 @@ export function UtilitiesPage() {
                           placeholder={String(prevNum)}
                           className="w-full scroll-mb-24 rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-sm font-bold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
                         />
-                      </div>
+                      </form>
                     </div>
 
                     {liveUnits !== null && (
@@ -3146,7 +3151,8 @@ export function UtilitiesPage() {
                   return (
                     <div className="grid grid-cols-5 gap-2">
                       <button
-                        type="submit"
+                        type="button"
+                        onClick={(e) => void handleQuickReadingSave(e)}
                         disabled={qrSaving || (draftedCount === 0 && qrCurr === '')}
                         className="col-span-3 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 py-3 text-xs sm:text-sm font-bold text-white shadow-lg shadow-orange-500/25 transition active:scale-[0.99] disabled:opacity-50"
                       >
@@ -3168,7 +3174,7 @@ export function UtilitiesPage() {
                     </div>
                   )
                 })()}
-              </form>
+              </div>
             </div>
           </div>
         )
@@ -3235,7 +3241,7 @@ export function UtilitiesPage() {
               </div>
 
               {/* Body */}
-              <form onSubmit={handleQuickBillSave} className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
+              <div className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
                 {/* Step 1: Fast Main Meter Picker */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -3359,7 +3365,12 @@ export function UtilitiesPage() {
                       </div>
                     )}
 
-                    <div>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        goNextQuickBillMeter()
+                      }}
+                    >
                       <label className="block text-[11px] font-bold text-slate-800 mb-1">
                         {isBn ? 'মোট বিলের টাকা (৳)' : 'Total Bill Amount (৳)'} *
                       </label>
@@ -3382,7 +3393,7 @@ export function UtilitiesPage() {
                         placeholder={isBn ? 'টাকার পরিমাণ লিখুন...' : 'Enter bill amount...'}
                         className="w-full scroll-mb-24 rounded-xl border-2 border-indigo-200 bg-white px-3 py-2 text-base font-extrabold text-slate-950 font-mono focus:border-indigo-600 focus:outline-none"
                       />
-                    </div>
+                    </form>
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
@@ -3423,7 +3434,8 @@ export function UtilitiesPage() {
                   return (
                     <div className="grid grid-cols-5 gap-2">
                       <button
-                        type="submit"
+                        type="button"
+                        onClick={(e) => void handleQuickBillSave(e)}
                         disabled={qbSaving || (draftedCount === 0 && qbAmount === '')}
                         className="col-span-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 py-3 text-xs sm:text-sm font-bold text-white shadow-lg shadow-amber-500/25 transition active:scale-[0.99] disabled:opacity-50"
                       >
@@ -3445,7 +3457,7 @@ export function UtilitiesPage() {
                     </div>
                   )
                 })()}
-              </form>
+              </div>
             </div>
           </div>
         )

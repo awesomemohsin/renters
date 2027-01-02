@@ -1,6 +1,6 @@
 'use client'
 
-import type { RefObject } from 'react'
+import type { FormEvent, RefObject } from 'react'
 import { useLanguage } from '@/components/language-provider'
 import { formatCurrency } from '@/lib/utils'
 
@@ -22,6 +22,9 @@ type PaymentFormControlsProps = {
   onNotesChange: (val: string) => void
   saving?: boolean
   accent?: 'sky' | 'indigo'
+  /** Isolates the amount input in its own <form> so Android Gboard shows Go/Submit instead of Next (→|) */
+  formId?: string
+  onSubmit?: (e: FormEvent) => void
 }
 
 export function PaymentFormControls({
@@ -40,6 +43,8 @@ export function PaymentFormControls({
   onNotesChange,
   saving = false,
   accent = 'sky',
+  formId,
+  onSubmit,
 }: PaymentFormControlsProps) {
   const { lang } = useLanguage()
   const isBn = lang === 'bn'
@@ -73,24 +78,47 @@ export function PaymentFormControls({
             </button>
           )}
         </div>
-        <input
-          ref={amountInputRef}
-          type="number"
-          required
-          min="1"
-          inputMode="numeric"
-          enterKeyHint="go"
-          value={amount}
-          onChange={(e) => onAmountChange(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.key === 'Enter' || e.keyCode === 13) && !saving) {
-              e.preventDefault()
-              e.currentTarget.form?.requestSubmit()
-            }
-          }}
-          placeholder={isBn ? 'টাকা লিখুন...' : 'Enter amount...'}
-          className={`w-full rounded-xl border-2 bg-white px-3 py-2 text-base font-extrabold text-slate-950 focus:outline-none ${ringCls}`}
-        />
+        {onSubmit ? (
+          <form id={formId} onSubmit={onSubmit}>
+            <input
+              ref={amountInputRef}
+              type="number"
+              required
+              min="1"
+              inputMode="numeric"
+              enterKeyHint="go"
+              value={amount}
+              onChange={(e) => onAmountChange(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.keyCode === 13) && !saving) {
+                  e.preventDefault()
+                  e.currentTarget.form?.requestSubmit()
+                }
+              }}
+              placeholder={isBn ? 'টাকা লিখুন...' : 'Enter amount...'}
+              className={`w-full rounded-xl border-2 bg-white px-3 py-2 text-base font-extrabold text-slate-950 focus:outline-none ${ringCls}`}
+            />
+          </form>
+        ) : (
+          <input
+            ref={amountInputRef}
+            type="number"
+            required
+            min="1"
+            inputMode="numeric"
+            enterKeyHint="go"
+            value={amount}
+            onChange={(e) => onAmountChange(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.keyCode === 13) && !saving) {
+                e.preventDefault()
+                e.currentTarget.form?.requestSubmit()
+              }
+            }}
+            placeholder={isBn ? 'টাকা লিখুন...' : 'Enter amount...'}
+            className={`w-full rounded-xl border-2 bg-white px-3 py-2 text-base font-extrabold text-slate-950 focus:outline-none ${ringCls}`}
+          />
+        )}
 
         {showPartialBox && (
           <div className="mt-1.5 space-y-1 rounded-xl border border-amber-200 bg-amber-50/70 px-2 py-1.5">
