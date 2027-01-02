@@ -25,6 +25,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useLanguage } from '@/components/language-provider'
+import { MonthPicker } from '@/components/month-picker'
 import { PageLoadingOverlay } from '@/components/page-loading-overlay'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRoomNumber } from '@/lib/utils'
@@ -432,19 +433,15 @@ export function ReportsPage() {
       <div className="bg-card border rounded-xl sm:rounded-2xl p-2 sm:p-3.5 shadow-2xs print:hidden">
         <div className="grid grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-3">
           {/* Month Filter */}
-          <select
-            aria-label="Billing Month"
+          <MonthPicker
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            className="w-full h-8 sm:h-9 bg-background border border-input rounded-lg sm:rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary"
-          >
-            <option value="all">{isBn ? 'সব মাস' : 'All Months'}</option>
-            {data?.availableMonths?.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedMonth}
+            tone="slate"
+            allowAll
+            allLabel={isBn ? 'সব মাস' : 'All Months'}
+            ariaLabel="Billing Month"
+            className="w-full h-8 sm:h-9"
+          />
 
           {/* Floor Filter */}
           <select
